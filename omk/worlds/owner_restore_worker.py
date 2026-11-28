@@ -23,6 +23,7 @@ from omk.worlds import (
     incident_recovery,
     linux_restore_policy as policy,
     linux_world_restore as raw,
+    region_restore_inspection,
 )
 
 PLAN = ".omk-owner-restore-plan.json"
@@ -211,6 +212,8 @@ def execute(
 ):
     if sys.platform != "linux":
         raise ValueError("Owner world restore requires Linux")
+    if request.get("action") == "inspect-region":
+        return region_restore_inspection.inspect(request, storage, current)
     functions = {"plan": plan, "apply": apply, "verify": verify}
     if "incident" in request:
         return incident_recovery.execute(request, storage, target, current)
@@ -227,5 +230,8 @@ if __name__ == "__main__":
         result = execute(json.loads(data))
         print(json.dumps({"ok": True, "result": result}))
     except Exception as error:
-        print(json.dumps({"ok": False, "error_type": type(error).__name__}))
+        report = {"ok": False, "error_type": type(error).__name__}
+        if isinstance(error, region_restore_inspection.InspectionRefused):
+            report["region_reason"] = error.reason
+        print(json.dumps(report))
         raise SystemExit(1) from None
