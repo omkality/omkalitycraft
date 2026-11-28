@@ -3,6 +3,6 @@
   "minVersion": "0.8.5",
   "package": "net.omkality.client.mixin.chestsort",
   "compatibilityLevel": "JAVA_8",
-  "client": ["ChestSortMixin"],
+  "client": ["ChestSortMixin", "BulkTransferShortcutMixin"],
   "injectors": {"defaultRequire": 1}
 }
