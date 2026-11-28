@@ -111,6 +111,7 @@
     "client/src/net/omkality/client/mixin/books/ExtraUtilitiesBookLabelsMixin.java",
     "client/src/net/omkality/client/mixin/books/PatchouliEditionMixin.java",
     "client/src/net/omkality/client/mixin/books/RootsModifierCostLabelMixin.java",
+    "client/src/net/omkality/client/mixin/chestsort/BulkTransferShortcutMixin.java",
     "client/src/net/omkality/client/mixin/chestsort/ChestSortMixin.java",
     "client/src/net/omkality/client/mixin/controls/ControlSortLabelMixin.java",
     "client/src/net/omkality/client/mixin/defaults/DefaultOptionsKnownKeysMixin.java",
