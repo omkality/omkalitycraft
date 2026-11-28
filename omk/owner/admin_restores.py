@@ -26,7 +26,7 @@ from omk.owner.admin import (
 from omk.owner.panels import owner_volumes
 from omk.shared.nbt import MAX_BYTES
 from omk.shared.profiles import PROJECT_ROOT
-from omk.worlds import incident_players, incident_recovery
+from omk.worlds import incident_players, incident_recovery, region_restore_inspection
 
 
 def target_for(config, server, source):
@@ -38,7 +38,7 @@ def destination(target, *, unused=False):
 
 
 def worker(record, action, *, evidence_sha256=None):
-    source, target, settings = record["source"], record["target"], record["settings"]
+    source, settings = record["source"], record["settings"]
     request = {
         "action": action,
         "operation": record["operation"],
@@ -50,6 +50,8 @@ def worker(record, action, *, evidence_sha256=None):
             for k in ("max_bytes", "max_count", "staging_bytes", "reserve_bytes")
         },
     }
+    if action == "inspect-region":
+        request.update(record["selection"])
     if "expected" in record:
         request["expected"] = record["expected"]
     if "incident" in record:
@@ -84,11 +86,15 @@ def worker(record, action, *, evidence_sha256=None):
         "--mount",
         f"type=volume,source={source['data_volume']},target=/current,readonly",
         "--mount",
-        f"type=volume,source={target['data_volume']},target=/restore"
-        + ("" if action == "apply" else ",readonly"),
-        "--mount",
         f"type=bind,source={PROJECT_ROOT / 'omk'},target=/src/omk,readonly",
     ]
+    if action != "inspect-region":
+        target = record["target"]
+        mode = "" if action == "apply" else ",readonly"
+        args += [
+            "--mount",
+            f"type=volume,source={target['data_volume']},target=/restore{mode}",
+        ]
     if action == "evidence":
         args += ["--log-driver", "none"]
     for filename in ("__init__.py", "nbt.py"):
@@ -115,6 +121,13 @@ def worker(record, action, *, evidence_sha256=None):
         raise AdminError("Restore worker response exceeds limit")
     result = json.loads(text)
     if result.get("ok") is not True or not isinstance(result.get("result"), dict):
+        reason = result.get("region_reason")
+        if (
+            action == "inspect-region"
+            and isinstance(reason, str)
+            and reason in region_restore_inspection.REASONS
+        ):
+            raise AdminError(region_restore_inspection.REASONS[reason])
         kind = result.get("error_type", "InvalidResponse")
         if not isinstance(kind, str) or not re.fullmatch(r"[A-Za-z]{1,64}", kind):
             kind = "InvalidResponse"
@@ -367,6 +380,35 @@ def run(config, operation, *, verify=False, environment=None):
         return {"ok": True, "operation": operation, "stage": "staged", **result}
 
 
+def inspect_region(config, server, snapshot, minimum, maximum):
+    """Run a read-only check against a selected backup and the stopped source."""
+    from omk.worlds.world_cutover import require_clear  # noqa: PLC0415
+
+    if not isinstance(snapshot, str) or not re.fullmatch(
+        r"snapshot-[a-f0-9]{32}", snapshot
+    ):
+        raise AdminError("Invalid selected restore snapshot")
+    with backups.locked(config):
+        require_clear(config, server)
+        source = backups.target_for(config, server)
+        backups.local_engine()
+        checkpoint = backups.checkpoint(source)
+        record = {
+            "operation": uuid4().hex,
+            "source": source,
+            "settings": backups.settings(),
+            "snapshot": snapshot,
+            "selection": {"minimum": minimum, "maximum": maximum},
+        }
+        result = worker(record, "inspect-region")
+        if (
+            backups.target_for(config, server) != source
+            or backups.checkpoint(source) != checkpoint
+        ):
+            raise AdminError("Stopped source changed during region inspection")
+        return {"ok": True, "server": server, **result}
+
+
 def add_restore_parser(actions):
     parser = actions.add_parser(
         "restores", help="Owner Linux restore staging; no lifecycle or promotion"
@@ -379,11 +421,24 @@ def add_restore_parser(actions):
         "--incident",
         help="Private JSON selection for a single-player rescue or object quarantine",
     )
+    inspection = sub.add_parser(
+        "inspect-region", help="Check a historical overworld selection without changes"
+    )
+    inspection.add_argument("--server", required=True)
+    inspection.add_argument("--snapshot", required=True)
+    for flag in ("--minimum", "--maximum"):
+        inspection.add_argument(
+            flag, type=int, nargs=3, metavar=("X", "Y", "Z"), required=True
+        )
     for action in ("apply", "verify", "status"):
         sub.add_parser(action).add_argument("--operation", required=True)
 
 
 def run_restores(config, args):
+    if args.restore_action == "inspect-region":
+        return inspect_region(
+            config, args.server, args.snapshot, args.minimum, args.maximum
+        )
     if args.restore_action == "plan":
         path = getattr(args, "incident", None)
         incident = (

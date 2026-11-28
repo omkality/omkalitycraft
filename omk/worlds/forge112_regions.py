@@ -83,6 +83,57 @@ class RegionEdit:
             os.fsync(target.fileno())
 
 
+def read_region_locations(source, size):
+    """Check the Anvil sector table of a bounded seekable region stream."""
+    if not 2 * SECTOR <= size <= 1024**3 or size % SECTOR:
+        raise ValueError("Unsupported region size")
+    header = source.read(SECTOR)
+    if len(header) != SECTOR:
+        raise ValueError("Truncated region location table")
+    locations = {}
+    occupied = {0, 1}
+    for index in range(1024):
+        offset = int.from_bytes(header[index * 4 : index * 4 + 3], "big")
+        count = header[index * 4 + 3]
+        if offset == count == 0:
+            continue
+        sectors = set(range(offset, offset + count))
+        if (
+            offset < 2
+            or not count
+            or (offset + count) * SECTOR > size
+            or occupied & sectors
+        ):
+            raise ValueError("Invalid or overlapping region allocation")
+        occupied.update(sectors)
+        locations[index] = offset, count
+    return locations
+
+
+def read_chunk_record(source, location, coordinates):
+    """Read and check one Anvil chunk from a region file or a ZIP entry."""
+    offset, count = location
+    source.seek(offset * SECTOR)
+    header = source.read(5)
+    if len(header) != 5:
+        raise ValueError("Truncated chunk header")
+    length, codec = struct.unpack(">IB", header)
+    if codec != 2 or not 1 < length <= count * SECTOR - 4:
+        raise ValueError("Unsupported chunk compression")
+    compressed = source.read(length - 1)
+    if len(compressed) != length - 1:
+        raise ValueError("Truncated compressed chunk")
+    inflater = zlib.decompressobj()
+    raw = inflater.decompress(compressed, MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES or not inflater.eof or inflater.unused_data:
+        raise ValueError("Invalid or oversized chunk NBT")
+    name, root = read_nbt(raw)
+    level = value(root, "Level", 10)
+    if (value(level, "xPos", 3), value(level, "zPos", 3)) != coordinates:
+        raise ValueError("Chunk coordinates differ from region entry")
+    return name, root, raw
+
+
 class Region:
     """Read chunks from one Minecraft 1.12 Anvil region file."""
 
@@ -95,27 +146,8 @@ class Region:
         self.path = path
         self.x, self.z = map(int, match.groups())
         self.size = path.stat().st_size
-        if not 2 * SECTOR <= self.size <= 1024**3 or self.size % SECTOR:
-            raise ValueError("Unsupported region size")
         with path.open("rb") as source:
-            header = source.read(SECTOR)
-        self.locations = {}
-        occupied = {0, 1}
-        for index in range(1024):
-            offset = int.from_bytes(header[index * 4 : index * 4 + 3], "big")
-            count = header[index * 4 + 3]
-            if offset == count == 0:
-                continue
-            sectors = set(range(offset, offset + count))
-            if (
-                offset < 2
-                or not count
-                or (offset + count) * SECTOR > self.size
-                or occupied & sectors
-            ):
-                raise ValueError("Invalid or overlapping region allocation")
-            occupied.update(sectors)
-            self.locations[index] = offset, count
+            self.locations = read_region_locations(source, self.size)
 
     def chunk(self, index):
         """Decode the stored chunk at the requested region coordinates."""
@@ -125,28 +157,9 @@ class Region:
         """Read the complete chunk record and its original uncompressed bytes."""
         if index not in self.locations:
             raise ValueError("Landing chunk is not saved")
-        offset, count = self.locations[index]
+        coordinates = self.x * 32 + index % 32, self.z * 32 + index // 32
         with self.path.open("rb") as source:
-            source.seek(offset * SECTOR)
-            header = source.read(5)
-            if len(header) != 5:
-                raise ValueError("Truncated chunk header")
-            length, codec = struct.unpack(">IB", header)
-            if codec != 2 or not 1 < length <= count * SECTOR - 4:
-                raise ValueError("Unsupported chunk compression")
-            compressed = source.read(length - 1)
-        if len(compressed) != length - 1:
-            raise ValueError("Truncated compressed chunk")
-        inflater = zlib.decompressobj()
-        raw = inflater.decompress(compressed, MAX_BYTES + 1)
-        if len(raw) > MAX_BYTES or not inflater.eof or inflater.unused_data:
-            raise ValueError("Invalid or oversized chunk NBT")
-        name, root = read_nbt(raw)
-        level = value(root, "Level", 10)
-        expected = self.x * 32 + index % 32, self.z * 32 + index // 32
-        if (value(level, "xPos", 3), value(level, "zPos", 3)) != expected:
-            raise ValueError("Chunk coordinates differ from region entry")
-        return name, root, raw
+            return read_chunk_record(source, self.locations[index], coordinates)
 
     def replacement(self, index, name, root):
         """Encode a verified chunk inside its current allocation."""

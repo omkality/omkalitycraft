@@ -138,6 +138,9 @@ volume runtime**: пересоздание контейнера сохраняе
 Можно сохранить отдельный комплект с журналом, диагностикой и проверенной
 копией мира. [Журнал действий DJ2](ACTION_ATTRIBUTION.md).
 
+`restores inspect-region` проверяет участок верхнего мира остановленного DJ2
+по выбранному холодному бэкапу. [Команда и требования](REGION_RECOVERY.md#проверка-участка-перед-восстановлением).
+
 ```powershell
 uv run omk admin --config .omk-admin/operator.toml diagnostics dj2
 ```
