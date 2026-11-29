@@ -16,7 +16,7 @@ public final class OmkalityMixinLoader implements ILateMixinLoader {
                 "mixins.omkalitydj2fix.ae2.json", "mixins.omkalitydj2fix.mekanism.json",
                 "mixins.omkalitydj2fix.disconnect.json", "mixins.omkalitydj2fix.crafttweaker.json",
                 "mixins.omkalitydj2fix.ftb.json", "mixins.omkalitydj2fix.divinerpg.json",
-                "mixins.omkalitydj2fix.atum.json")
+                "mixins.omkalitydj2fix.atum.json", "mixins.omkalitydj2fix.simplevoidworld.json")
             : Collections.<String>emptyList();
     }
 }
