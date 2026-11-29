@@ -61,6 +61,11 @@ owner = "omk-metrics"
 Он проверяется по label/времени создания до и после обхода, как остальные общие
 тома, и не может совпадать с auth/game/store/staging volumes.
 
+Для [отдельной файловой системы с лимитом](RESOURCE_HISTORY.md#жёсткий-предел-тома-prometheus)
+укажите именованный том из `OMK_METRICS_TSDB_VOLUME`. В примере его label
+`omkality.project.owner` равен `omk-metrics`. При планировании диска учитывайте
+полный заранее выделенный образ ext4.
+
 Считается **всё дерево** тома: blocks/index/chunks, `wal`, `chunks_head`, временные
 и прочие файлы. Содержимое samples не читается. Лимит retention blocks не равен
 размеру тома; место WAL/head/compaction тоже входит в проектный бюджет. Это
