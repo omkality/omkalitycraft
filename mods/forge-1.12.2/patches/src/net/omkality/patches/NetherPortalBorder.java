@@ -1,5 +1,6 @@
 package net.omkality.patches;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -23,6 +24,9 @@ public final class NetherPortalBorder {
     private static Method findExisting, setPosition, entityExit, playerExit;
     private static Method blockX, blockZ;
     private static Class<?> vanilla, divine, atum;
+    private static Field simpleVoidDimension;
+    private static Method serverForWorld, loadServerWorld, sendStatus;
+    private static Constructor<?> literalText;
 
     public static void install() throws Exception {
         Class<?> teleporter = Class.forName("net.minecraft.world.Teleporter");
@@ -68,6 +72,29 @@ public final class NetherPortalBorder {
             VerifiedArtifacts.requireClass(type, "atum.2.0.20");
             atum = Class.forName(type);
         }
+        if (Loader.isModLoaded("simplevoidworld")) {
+            VerifiedArtifacts.requireClass("me.modmuss50.svw.blocks.BlockPortal", "simplevoidworld.1.2.0.9");
+            simpleVoidDimension = Class.forName("me.modmuss50.svw.Config").getField("dimID");
+            serverForWorld = world.getMethod("func_73046_m");
+            loadServerWorld = serverForWorld.getReturnType().getMethod("func_71218_a", int.class);
+            Class<?> component = Class.forName("net.minecraft.util.text.ITextComponent");
+            literalText = Class.forName("net.minecraft.util.text.TextComponentString").getConstructor(String.class);
+            sendStatus = Class.forName("net.minecraft.entity.player.EntityPlayer")
+                .getMethod("func_146105_b", component, boolean.class);
+        }
+    }
+
+    /** Reject the outward transition before Simple Void World places its platform or moves the player. */
+    public static boolean rejectSimpleVoidExit(Object world, Object portal, Object player)
+            throws ReflectiveOperationException {
+        Object target = loadServerWorld.invoke(serverForWorld.invoke(world), simpleVoidDimension.getInt(null));
+        Search bounds = new Search(target, player);
+        double x = (int) blockX.invoke(portal) + 0.5;
+        double z = (int) blockZ.invoke(portal) + 0.5;
+        if (bounds.inside(x, z, bounds.clearance)) return false;
+        Object message = literalText.newInstance("Выход за границей мира. Перенеси портал ближе к центру.");
+        sendStatus.invoke(player, message, true);
+        return true;
     }
 
     /** Snapshot only native frame transitions before Forge scales the entity position. */
