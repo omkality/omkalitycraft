@@ -56,8 +56,8 @@ token и записи в игру. AFK включён; live unsaved ticks и acc
 
 ## Доступ по приглашениям
 
-Настройка награды Twitch, расчёт баллов и ручная выдача кода в Telegram описаны
-в [памятке по наградам стрим-площадок](STREAM_ACCESS.md).
+Условия проходки, настройка награды Twitch и ручная выдача кода описаны
+в [памятке по приглашениям](STREAM_ACCESS.md).
 
 ```powershell
 uv run omk admin --config .omk-admin/operator.toml access invite
