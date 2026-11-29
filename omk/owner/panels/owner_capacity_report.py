@@ -14,11 +14,13 @@ BATCH_POINTS = 96
 OPERATION_STEP = 30
 OPERATIONS = ("hourly_backup", "cold_backup", "world_reset", "server_start")
 DISK = "project_disk_free_min_bytes"
+GC_TIME = "game_gc_p95_ms_per_second"
+GC_WINDOW = 120
+GC_TARGET_LABELS = "host,job,instance,service,release"
 
 
-def _observed(selector, job, maximum, since):
-    # Collapse old and new release labels across the report, but discard
-    # a sample if two sources claim the same service at the same time.
+def _fresh(selector, job, maximum, since):
+    """Keep only bounded samples from a fresh, successful scrape."""
     up = f'up{{job="{job}"}}'
     fresh = (
         f"(({selector} >= 0) <= {maximum}) "
@@ -27,10 +29,45 @@ def _observed(selector, job, maximum, since):
     )
     if since is not None:
         fresh = f"({fresh} and (timestamp({selector}) >= {since}))"
+    return fresh
+
+
+def _observed(selector, job, maximum, since):
+    # Collapse old and new release labels without counting overlapping sources.
+    fresh = _fresh(selector, job, maximum, since)
     return f"(sum by(host) ({fresh}) and (count by(host) ({fresh}) == 1))"
 
 
-def _selectors(host, server, since=None):
+def _gc_time(host, server, since):
+    labels = f'host="{host}",job="{server}",service="{server}"'
+    counter = f"jvm_gc_collection_seconds_sum{{{labels}}}"
+    fresh = _fresh(counter, server, 2**53, None)
+    process = _fresh(f"process_start_time_seconds{{{labels}}}", server, 2**53, None)
+    group = GC_TARGET_LABELS
+    elapsed = f"time() - {GC_WINDOW}"
+    rates = f"((rate({counter}[{GC_WINDOW}s]) >= 0) and ({fresh}))"
+    # Sum collectors only after deriving their rates. If one of the current
+    # collectors lacks a rate, the point has insufficient GC history.
+    total = (
+        f"(sum by({group}) ({rates}) and "
+        f"(count by({group}) ({rates}) == count by({group}) ({fresh})))"
+    )
+    continuous = f'min_over_time(up{{job="{server}"}}[{GC_WINDOW}s]) == 1'
+    stable = (
+        f"(({process}) > 0 and ({process}) <= ({elapsed}) "
+        f"and on(job,instance) ({continuous}))"
+    )
+    result = (
+        f"(1000 * sum by(host) ({total} and on({group}) {stable}) "
+        f"and (count by(host) ({process}) == 1))"
+    )
+    if since is not None:
+        # Keep the full rate window inside the reporting period.
+        result = f"({result} and on() (vector({elapsed}) >= {since}))"
+    return result
+
+
+def _selectors(host, server, since=None, *, gc_since=None):
     def source(metric, maximum, job="host", extra=""):
         selector = f'{metric}{{host="{host}",job="{job}"{extra}}}'
         return _observed(selector, job, maximum, since)
@@ -51,6 +88,13 @@ def _selectors(host, server, since=None):
         ),
         "game_tps_min": source("omk_game_tps", 20, server, service),
         "game_tick_mean_p95_ms": source("omk_game_tick_mean_ms", 1e9, server, service),
+        "game_heap_used_max_bytes": source(
+            "jvm_memory_bytes_used", 2**53, server, service + ',area="heap"'
+        ),
+        "game_heap_limit_max_bytes": source(
+            "jvm_memory_bytes_max", 2**53, server, service + ',area="heap"'
+        ),
+        GC_TIME: _gc_time(host, server, gc_since),
     }
 
 
@@ -90,7 +134,9 @@ def _read_batch(series, rows, host, first, last, step):
 
 
 def _read_series(settings, server, start, end, step, *, since=None):
-    selectors = _selectors(settings["host"], server, since)
+    selectors = _selectors(
+        settings["host"], server, since, gc_since=start if since is None else since
+    )
     query_text = " or ".join(
         f'label_replace({selector}, "stat", "{key}", "host", ".+")'
         for key, selector in selectors.items()
@@ -111,7 +157,7 @@ def _p95(values):
     return quantiles(values, n=100, method="inclusive")[94]
 
 
-def _activity_metrics(series, stamps):
+def _activity_metrics(series, stamps, *, gc_stamps=None):
     reductions = {
         "host_cpu_p95_percent": _p95,
         "host_cpu_steal_p95_percent": _p95,
@@ -120,11 +166,15 @@ def _activity_metrics(series, stamps):
         "game_memory_max_bytes": max,
         "game_tps_min": min,
         "game_tick_mean_p95_ms": _p95,
+        "game_heap_used_max_bytes": max,
+        "game_heap_limit_max_bytes": max,
+        GC_TIME: _p95,
     }
     metrics = {}
     for key, reduce in reductions.items():
         observed = series[key]
-        values = [observed[stamp] for stamp in stamps if stamp in observed]
+        timestamps = gc_stamps if key == GC_TIME and gc_stamps is not None else stamps
+        values = [observed[stamp] for stamp in timestamps if stamp in observed]
         metrics[key] = {
             "value": reduce(values) if values else None,
             "samples": len(values),
@@ -171,26 +221,31 @@ def _merged_windows(windows):
     return spans
 
 
+def _outside_windows(stamps, windows):
+    spans = iter(_merged_windows(windows))
+    span = next(spans, None)
+    outside = []
+    for stamp in stamps:
+        while span is not None and span[1] <= stamp:
+            span = next(spans, None)
+        if span is None or stamp < span[0]:
+            outside.append(stamp)
+    return outside
+
+
 def _summarize_idle(series, operation_windows):
     without_players = sorted(
         stamp for stamp, count in series["players"].items() if count == 0
     )
-    spans = iter(
-        _merged_windows(
-            interval for windows in operation_windows for interval in (windows or ())
-        )
+    windows = [interval for group in operation_windows for interval in (group or ())]
+    idle = _outside_windows(without_players, windows)
+    gc_idle = _outside_windows(
+        idle, ((first, last + GC_WINDOW) for first, last in windows)
     )
-    span = next(spans, None)
-    idle = []
-    for stamp in without_players:
-        while span is not None and span[1] <= stamp:
-            span = next(spans, None)
-        if span is None or stamp < span[0]:
-            idle.append(stamp)
     return {
         "samples": len(idle),
         "maintenance_samples_excluded": len(without_players) - len(idle),
-        "metrics": _activity_metrics(series, idle),
+        "metrics": _activity_metrics(series, idle, gc_stamps=gc_idle),
     }
 
 

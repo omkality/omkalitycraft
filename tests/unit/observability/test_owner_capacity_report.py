@@ -36,6 +36,9 @@ def test_capacity_summarizes_only_completed_hours(
         "game_memory_max_bytes": {0: 9000, 2: 3500, 3: 9500, 95: 2100},
         "game_tps_min": {1: 20, 95: 0, expected - 1: 18},
         "project_disk_free_min_bytes": {0: 1000, 1: 1010},
+        "game_heap_used_max_bytes": {0: 8000, 1: 1500, 2: 2800},
+        "game_heap_limit_max_bytes": {0: 9000, 1: 3000, 2: 4000},
+        "game_gc_p95_ms_per_second": {0: 90, 1: 0, 2: 20},
     }
     chunks = []
 
@@ -96,6 +99,18 @@ def test_capacity_summarizes_only_completed_hours(
         "samples": 2,
     }
     assert result["metrics"]["game_memory_max_bytes"] == {"value": 3500, "samples": 2}
+    assert result["metrics"]["game_heap_used_max_bytes"] == {
+        "value": 2800,
+        "samples": 2,
+    }
+    assert result["metrics"]["game_heap_limit_max_bytes"] == {
+        "value": 4000,
+        "samples": 2,
+    }
+    assert result["metrics"]["game_gc_p95_ms_per_second"] == {
+        "value": pytest.approx(19),
+        "samples": 2,
+    }
 
     groups = result["by_player_count"]
     assert [(group["players"], group["samples"]) for group in groups] == [
@@ -108,6 +123,9 @@ def test_capacity_summarizes_only_completed_hours(
     assert one["game_memory_max_bytes"] == {"value": 2100, "samples": 1}
     assert two["game_memory_max_bytes"] == {"value": None, "samples": 0}
     assert three["game_memory_max_bytes"] == {"value": 3500, "samples": 1}
+    assert one["game_gc_p95_ms_per_second"] == {"value": 0, "samples": 1}
+    assert two["game_gc_p95_ms_per_second"] == {"value": None, "samples": 0}
+    assert three["game_heap_used_max_bytes"] == {"value": 2800, "samples": 1}
     assert all(report.DISK not in group["metrics"] for group in groups)
 
 
@@ -125,7 +143,7 @@ def test_capacity_reports_zero_player_load_outside_recorded_operations(
     for folder, start, end in (
         ("hourly-backups", 40, 130),
         ("world-reset", 100, 180),
-        ("cold-backups", 270, 330),
+        ("cold-backups", 270, 360),
     ):
         _write_private(
             settings.private / folder / "dj2/capture-windows.json",
@@ -133,9 +151,10 @@ def test_capacity_reports_zero_player_load_outside_recorded_operations(
             {"schema": 1, "windows": [[first + start, first + end]]},
         )
     samples = {
-        "players": {0: 0, 60: 0, 120: 0, 180: 0, 240: 0, 300: 2},
+        "players": {0: 0, 60: 0, 120: 0, 180: 0, 240: 0, 300: 2, 480: 0},
         "host_cpu_p95_percent": {0: 8, 60: 99, 120: 92, 180: 12, 300: 70, 360: 88},
         "game_tps_min": {0: 20, 240: 19},
+        "game_gc_p95_ms_per_second": {180: 80, 240: 55, 480: 0},
     }
 
     def sample(_settings, _expression, *, start, end, step, **_options):
@@ -149,15 +168,15 @@ def test_capacity_reports_zero_player_load_outside_recorded_operations(
                 ],
             }
             for metric, values in samples.items()
-            if start <= first and end >= first + 360
+            if start <= first and end >= first + 480
         ]
 
     monkeypatch.setattr(report, "query", sample)
     result = report.run(path, "dj2", "24h")
-    assert result["coverage"]["without_players"] == 5
-    assert result["coverage"]["unknown"] == 1434
+    assert result["coverage"]["without_players"] == 6
+    assert result["coverage"]["unknown"] == 1433
     assert result["metrics"]["host_cpu_p95_percent"] == {"value": 70, "samples": 1}
-    assert result["idle"]["samples"] == 3
+    assert result["idle"]["samples"] == 4
     assert result["idle"]["maintenance_samples_excluded"] == 2
     assert result["idle"]["metrics"]["host_cpu_p95_percent"] == {
         "value": pytest.approx(11.8),
@@ -167,6 +186,10 @@ def test_capacity_reports_zero_player_load_outside_recorded_operations(
     assert result["idle"]["metrics"]["game_memory_max_bytes"] == {
         "value": None,
         "samples": 0,
+    }
+    assert result["idle"]["metrics"]["game_gc_p95_ms_per_second"] == {
+        "value": 0,
+        "samples": 1,
     }
 
 
