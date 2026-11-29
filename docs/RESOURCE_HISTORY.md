@@ -3,8 +3,8 @@
 Текущий backend — готовые **Prometheus 3.16.0 + Telegraf 1.40.3** в Linux Docker.
 Игровые показатели DJ2 предоставляет server-only Prometheus Exporter cpburnz
 1.0.0 для Forge 1.12.2. Версии, источники и digest/SHA256 закреплены в
-[`artifacts.json`](../deploy/metrics/artifacts.json). Это не допуск всего DJ2 к запуску
-игроков: [общая приёмка](LAUNCH_READINESS.md) и #146 остаются открытыми.
+[`artifacts.json`](../deploy/metrics/artifacts.json). Общая приёмка сервера описана
+в [инструкции запуска](LAUNCH_READINESS.md).
 
 Собственные Python sampler/SQLite store/hourly aggregation удалены. Старые
 validation и история Git сохранены; на VPS их не разворачивали. Данные аккаунтов
@@ -40,11 +40,19 @@ DNS target и фактическую release каждого сервиса. До
 (API/Drasl и т. п.) задаём `target: null` и пустой `dimension_aliases`: это не создаёт
 ложную игровую метрику онлайна и не требует Minecraft exporter от обычного API.
 
-Каждый игровой сервис запускается с собственным **стабильным cgroup parent**.
-При cgroupfs это, например, `omk-dj2`; при systemd driver можно использовать
-`omkdj2.slice`. Фактический путь надо проверить в `/sys/fs/cgroup` конкретного Docker
-host и записать в профиль; container ID не является стабильным именем сервиса.
-Пустой parent и `cgroup.events populated=0` отличаются от недоступного источника.
+Каждый игровой сервис запускается с собственной **постоянной родительской cgroup**.
+Драйвер показывает `docker info --format '{{.CgroupDriver}}'`.
+
+| Драйвер Docker | Параметр `--cgroup-parent` или `cgroup_parent` в Compose | Поле `services.dj2.cgroup` |
+| --- | --- | --- |
+| `cgroupfs` | `/omk-dj2` | `omk-dj2` |
+| `systemd` | `omkdj2.slice` | `omkdj2.slice` |
+
+В строке `0::` файла `/proc/<PID>/cgroup` на Docker-хосте сверьте, что процесс
+контейнера находится в дочерней группе. В профиле укажите путь родительской
+группы относительно `/sys/fs/cgroup`. В частной Docker-сети сохраните один
+DNS-псевдоним при пересоздании, например `dj2` для target `dj2:19565`.
+Родительская группа должна содержать только контейнеры этого сервиса.
 
 Для уже работающего контейнера можно временно привязать сбор к его текущей
 cgroup. На Docker-хосте берём путь из строки `0::` в `/proc/<PID>/cgroup`
@@ -55,9 +63,10 @@ cgroup. На Docker-хосте берём путь из строки `0::` в `/
 `promtool check rules`. Перезапускаем только Telegraf и перечитываем правила
 Prometheus по `SIGHUP`. В обоих рядах `omk_service_cpu_vcpus` и
 `omk_service_memory_bytes` проверяем наличие свежих значений с нужными
-`service` и `path`. После пересоздания игрового контейнера сверяем путь снова
-или переключаем сбор на стабильный parent. Для повторной генерации используем
-версию конфигуратора, в которой есть правила `omk-service`.
+`service` и `path`. При остановке экспортера и опустевшей cgroup текущие
+значения исчезают после обновления показаний. После пересоздания с тем же
+parent оба ряда возобновляются с теми же метками. Проверяйте оба ряда
+и `up{job="dj2"}`, особенно при переходе с временного пути на parent.
 
 В игре нужен JAR из закреплённого artifact pin. `configure` создаёт для каждого
 сервиса `<service>.exporter.cfg`: его подключаем как `config/prometheus_exporter.cfg`
@@ -77,9 +86,8 @@ Docker network; имя передаётся через `OMK_METRICS_GAME_NETWORK
 `mc_dimension_chunks_loaded` исключён из scrape: разные миры общего типа могут
 дать одинаковые labels. В CI два разных значения с такими labels не ломают сбор
 общих/JVM/tick метрик. Этой необязательной метрики в прежнем Core collector не было.
-Не форкаем JAR и не ограничиваем создание миров. Точная история по world ID для
-общих динамических типов остаётся дополнительной приёмкой #146; для текущего
-разбора доступен проверенный консольный `forge tps`.
+Для отдельного замера динамических миров с общим типом используйте
+консольный `forge tps`.
 
 После аудита владельца используем частный env из
 [`example.env`](../deploy/metrics/example.env), без коммитов с operational values:
@@ -173,12 +181,62 @@ TSDB volume с владельцем, а не копируем открытый W
 бюджету `system` без повторного прибавления к неразобранному расходу filesystem.
 Ненастроенная роль остаётся видимой в `missing_shared_roles`.
 
-Retention size **не жёсткая квота всей папки**: WAL/head/compaction требуют места
-дополнительно. Для default учитываем не менее 2 GiB общего резерва под TSDB/временные
-файлы в storage budget, отдельно Docker logs и общий запас проекта. Большое число
-series и реальные размеры проверяются на VPS; включение ещё одной сборки не решаем
-по короткому пустому lab. Нет бесконечного application queue: agent buffer ограничен,
-ресурсы контейнеров и query concurrency/time/samples ограничены через env.
+При заполнении базы retention удаляет старые блоки. WAL, head и временные
+файлы компактации могут занять дополнительное место. Для default учитываем
+не менее 2 ГиБ в бюджете `system` под TSDB и её временные файлы. Дополнительно
+учитываем Docker logs и общий запас проекта. Agent buffer, ресурсы контейнеров,
+число одновременных запросов, их время и объём выборки ограничены через env.
+
+### Жёсткий предел тома Prometheus
+
+Подключите [compose.bounded.yaml](../deploy/metrics/compose.bounded.yaml) вторым
+файлом Compose. Prometheus использует явно указанный именованный том на отдельной
+файловой системе ext4. Файловая система ограничивает все записи, включая WAL,
+head и компактацию. При каждом запуске проверяются точка монтирования и её
+ёмкость. Обычная папка, ошибочно смонтированный том и превышение заданного
+объёма останавливают запуск.
+
+Пример подготовки **нового** тома на Linux Docker под бюджет 2 ГиБ.
+Укажите своё место для образа на диске проекта.
+
+```console
+sudo sh -eu <<'SH'
+umask 077
+mkdir /var/lib/omk-metrics-tsdb
+mkdir /var/lib/omk-metrics-tsdb/data
+fallocate -l 2G /var/lib/omk-metrics-tsdb/tsdb.ext4
+mkfs.ext4 -F -m 0 -E nodiscard /var/lib/omk-metrics-tsdb/tsdb.ext4
+mount -o loop,nosuid,nodev,noexec /var/lib/omk-metrics-tsdb/tsdb.ext4 /var/lib/omk-metrics-tsdb/data
+chown 65534:65534 /var/lib/omk-metrics-tsdb/data
+SH
+docker volume create --driver local --label omkality.project.owner=omk-metrics \
+  --opt type=none --opt o=bind --opt device=/var/lib/omk-metrics-tsdb/data \
+  omk-metrics_tsdb_bounded
+```
+
+Настройте монтирование образа на хосте перед автоматическим запуском мониторинга.
+Задайте `OMK_METRICS_TSDB_VOLUME=omk-metrics_tsdb_bounded` и
+`OMK_METRICS_TSDB_BUDGET_MIB=2048` в приватном env.
+Оставьте запас для служебных записей внутри файловой системы. Например,
+при 2 ГиБ можно оставить `OMK_METRICS_RETENTION_MIB=1024`.
+[Рекомендации Prometheus по месту для компактации](https://prometheus.io/docs/prometheus/latest/storage/#right-sizing-retention-size).
+
+Для переноса существующей истории остановите только Prometheus. Скопируйте
+в новый пустой том всё содержимое прежнего тома, включая `wal` и
+`chunks_head`. Монтируйте источник только для чтения и сохраняйте владельца
+файлов `65534:65534`. Используйте прежнее имя проекта Compose. Для примера
+выше команда переключения после копирования выглядит так.
+
+```console
+docker compose -p omk-metrics --env-file /opt/omk/.omk-admin/metrics.env \
+  -f deploy/metrics/compose.yaml -f deploy/metrics/compose.bounded.yaml \
+  up -d --no-deps --force-recreate prometheus
+```
+
+После запуска запросите данные за период до переноса. Сохраните прежний том
+для возврата. Чтобы вернуть прежний том, остановите Prometheus и запустите его с прежним
+набором Compose-файлов. Запишите фактическое имя и label нового тома в
+реестр [storage estate](PROJECT_STORAGE.md#том-мониторинга).
 
 В одном native замере agent/Prometheus заняли примерно 84/35 MiB RAM, старый collector
 около 20 MiB; это краткий замер, не верхняя граница. Limits по умолчанию 128/256 MiB,
@@ -313,10 +371,17 @@ thread может зависнуть при доступном HTTP: это не
 
 ## Проверки
 
-`uv run python -m scripts.check_monitoring` проверяет настоящий promtool, конфигурацию
-Telegraf, правила zero/two/offline, TPS/mean, Docker isolation, start/health, сохранность
-исторического sample после restart, пропадание и возврат источника. CI запускает этот
-небольшой Docker стенд; полной DJ2 в CI нет.
+`uv run python -m scripts.check_monitoring` проверяет promtool, конфигурацию
+Telegraf, TPS и онлайн, изоляцию Docker и отказ запуска с обычным томом при
+включённом лимите. При пересоздании Prometheus история сохраняется. При
+пересоздании тестового экспортера метрики CPU, памяти и онлайна возвращаются
+с прежней привязкой. CI запускает этот стенд с тестовым экспортером.
+
+На отдельном стенде с полной DJ2 2.23.4 проверили перенос действующей истории
+на ext4 объёмом 512 МиБ. Ядро остановило запись в каталоге WAL с ошибкой
+`ENOSPC`. После пересоздания Forge с новым ID метрики CPU и памяти вернулись с
+прежними метками. Онлайн после запуска снова показывал измеренный ноль.
+Привязка к cgroup старого ID осталась без свежих замеров.
 
 Полная DJ2 проверена отдельно в Linux Docker: 27 условий стенда, два authenticated
 non-OP actors, ресурсный мир, источник Core для независимого сравнения, controlled
@@ -326,5 +391,5 @@ non-OP actors, ресурсный мир, источник Core для неза�
 [протоколе](validation/standard-monitoring-2026-11-13.json).
 
 Для панели мониторинга используется стандартный приватный HTTP API Prometheus.
-Корреляция с обслуживанием и приёмка многодневной нагрузки VPS остаются в #146.
+Замеры под игровой нагрузкой и сопоставление с обслуживанием записаны в [#146](https://github.com/omkality/omkalitycraft/issues/146).
 Loki/Grafana пока не устанавливаются: задачи ограниченных файловых логов не изменились.

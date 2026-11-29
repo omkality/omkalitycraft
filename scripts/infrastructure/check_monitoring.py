@@ -41,11 +41,11 @@ def execute(args, **kwargs):
 
 
 @contextmanager
-def mock_game(network, project) -> Generator[None]:
+def mock_game(network, project, parent) -> Generator[str]:
     """Synthetic HTTP metrics, not a Minecraft/gameplay acceptance."""
     fixture = ROOT / "tests/fixtures/monitoring_exporter.py"
     name = project + "-fake-game"
-    execute(
+    container = execute(
         [
             "docker",
             "create",
@@ -57,6 +57,8 @@ def mock_game(network, project) -> Generator[None]:
             network,
             "--network-alias",
             "dj2",
+            "--cgroup-parent",
+            parent,
             "--read-only",
             "--cap-drop",
             "ALL",
@@ -78,10 +80,10 @@ def mock_game(network, project) -> Generator[None]:
             "python",
             "/fake_exporter.py",
         ]
-    )
+    ).strip()
     try:
         execute(["docker", "start", name])
-        yield
+        yield container
     finally:
         row = json.loads(execute(["docker", "inspect", name]))[0]
         assert row["Config"]["Labels"]["omkality.monitoring.check"] == project
@@ -99,7 +101,18 @@ def check_health_policy(compose):
         assert row["State"]["Health"]["Status"] == "healthy"
 
 
-def exercise_runtime(compose, query, wait, target_is, start_game):
+def service_labels(query, parent):
+    labels = {}
+    path = "/cgroups/" + parent.lstrip("/")
+    for metric in ("omk_service_cpu_vcpus", "omk_service_memory_bytes"):
+        rows = query(f'{metric}{{service="dj2"}}')
+        if len(rows) != 1 or rows[0]["metric"].get("path") != path:
+            return None
+        labels[metric] = rows[0]["metric"]
+    return labels
+
+
+def exercise_runtime(compose, query, wait, target_is, start_game, parent):
     compose("up", "-d", "--build", "--wait", "--wait-timeout", "90")
     check_health_policy(compose)
     print("Monitoring smoke: host metrics", flush=True)
@@ -108,7 +121,7 @@ def exercise_runtime(compose, query, wait, target_is, start_game):
     print("Monitoring smoke: unreachable game", flush=True)
     wait(lambda: target_is("dj2", "0"))
     assert query("omk_game_online") == []  # Unreachable game is not zero online.
-    with start_game():
+    with start_game() as first:
         print("Monitoring smoke: shared dimension types", flush=True)
         wait(lambda: target_is("dj2", "1"))
         wait(
@@ -126,11 +139,14 @@ def exercise_runtime(compose, query, wait, target_is, start_game):
                 bool(rows := query("omk_game_online")) and rows[0]["value"][1] == "2"
             )
         )
+        wait(lambda: service_labels(query, parent))
+        binding = service_labels(query, parent)
+        assert binding
         at = time.time()
         before = query("mem_total", at)
         assert before and float(before[0]["value"][1]) > 0
-        compose("restart", "prometheus")
-        print("Monitoring smoke: historical sample after restart", flush=True)
+        compose("up", "-d", "--no-deps", "--force-recreate", "prometheus")
+        print("Monitoring smoke: historical sample after recreate", flush=True)
         wait(lambda: query("mem_total", at) == before)
         compose("stop", "agent")
         print("Monitoring smoke: stopped source", flush=True)
@@ -141,6 +157,25 @@ def exercise_runtime(compose, query, wait, target_is, start_game):
         check_health_policy(compose)
         print("Monitoring smoke: recovered source", flush=True)
         wait(lambda: bool(query("mem_total")))
+    print("Monitoring smoke: no game or service sample between containers", flush=True)
+    wait(lambda: target_is("dj2", "0"))
+    wait(lambda: query("omk_game_online") == [])
+    wait(
+        lambda: (
+            query('{__name__=~"omk_service_(cpu_vcpus|memory_bytes)",service="dj2"}')
+            == []
+        )
+    )
+    with start_game() as second:
+        assert first != second
+        wait(lambda: target_is("dj2", "1"))
+        wait(lambda: service_labels(query, parent) == binding)
+        wait(lambda: bool(query("omk_game_online")))
+        assert query("mem_total", at) == before
+        print(
+            "Monitoring smoke: recreated game kept service and cgroup labels",
+            flush=True,
+        )
 
 
 def runtime_overlay(folder, metrics_subnet, admin_subnet):
@@ -177,9 +212,28 @@ def runtime_error(error, compose, opener, origin):
     return str(error) + "\n" + diagnostics[-2500:]
 
 
+def configure_cgroup(source, identity):
+    driver, version = execute(
+        ["docker", "info", "--format", "{{.CgroupDriver}} {{.CgroupVersion}}"]
+    ).split()
+    if version != "2" or driver not in {"cgroupfs", "systemd"}:
+        raise RuntimeError("Monitoring smoke requires Docker with cgroup v2")
+    print(f"Monitoring smoke: cgroup v2 with {driver}", flush=True)
+    parent = (
+        f"/omk-monitoring-check-{identity}"
+        if driver == "cgroupfs"
+        else f"omkmonitoring{identity}.slice"
+    )
+    profile = json.loads(source.read_bytes())
+    profile["services"]["dj2"]["cgroup"] = parent.lstrip("/")
+    source.write_text(json.dumps(profile), encoding="utf-8")
+    return parent
+
+
 def check_runtime(source, subnets):
     identity = uuid4().hex
     project = "omk-monitoring-check-" + identity
+    parent = configure_cgroup(source, identity)
     network = project + "-game"
     game_subnet, metrics_subnet, admin_subnet = subnets or (None, None, None)
     overlay = runtime_overlay(source.parent, metrics_subnet, admin_subnet)
@@ -257,7 +311,12 @@ def check_runtime(source, subnets):
     )
     try:
         exercise_runtime(
-            compose, query, wait, target_is, lambda: mock_game(network, project)
+            compose,
+            query,
+            wait,
+            target_is,
+            lambda: mock_game(network, project, parent),
+            parent,
         )
     except Exception as error:
         raise RuntimeError(runtime_error(error, compose, opener, origin)) from error
@@ -266,6 +325,32 @@ def check_runtime(source, subnets):
         row = json.loads(execute(["docker", "network", "inspect", network]))[0]
         assert row["Labels"]["omkality.monitoring.check"] == identity
         execute(["docker", "network", "rm", network])
+
+
+def check_tsdb_guard(common):
+    result = subprocess.run(
+        [
+            *common,
+            "--user",
+            "65534:65534",
+            "--env",
+            "OMK_METRICS_TSDB_BUDGET_MIB=2048",
+            "--mount",
+            f"type=bind,source={ROOT / 'deploy/metrics/tsdb-budget.sh'},target=/run/tsdb-budget.sh,readonly",
+            "--entrypoint",
+            "/bin/sh",
+            PROMETHEUS,
+            "/run/tsdb-budget.sh",
+            "--version",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert (
+        result.returncode == 1 and "dedicated writable ext4 filesystem" in result.stderr
+    )
 
 
 def main():
@@ -306,6 +391,8 @@ def main():
                     "compose",
                     "-f",
                     str(ROOT / "deploy/metrics/compose.yaml"),
+                    "-f",
+                    str(ROOT / "deploy/metrics/compose.bounded.yaml"),
                     "config",
                     "--format",
                     "json",
@@ -314,10 +401,20 @@ def main():
                     **os.environ,
                     "OMK_METRICS_CONFIG": str(source),
                     "OMK_METRICS_GAME_NETWORK": "omk-validation-only",
+                    "OMK_METRICS_TSDB_VOLUME": "omk-validation-tsdb",
+                    "OMK_METRICS_TSDB_BUDGET_MIB": "2048",
                 },
             )
         )
         assert set(compose["services"]) == {"configure", "prometheus", "agent"}
+        assert compose["volumes"]["tsdb"] == {
+            "name": "omk-validation-tsdb",
+            "external": True,
+        }
+        assert compose["services"]["prometheus"]["entrypoint"] == [
+            "/bin/sh",
+            "/run/tsdb-budget.sh",
+        ]
         assert set(compose["services"]["agent"]["networks"]) == {"metrics"}
         probe = next(
             v
@@ -359,6 +456,7 @@ def main():
             "--mount",
             f"type=bind,source={folder},target=/etc/omk-metrics,readonly",
         ]
+        check_tsdb_guard(common)
         execute(
             [
                 *common,
@@ -397,9 +495,7 @@ def main():
             ]
         )
         check_runtime(source, args.subnets)
-    print(
-        "Monitoring config/rules, healthy Docker start, history restart and unknown-source recovery passed"
-    )
+    print("Monitoring config/rules, TSDB guard, history and cgroup bindings passed")
 
 
 if __name__ == "__main__":
