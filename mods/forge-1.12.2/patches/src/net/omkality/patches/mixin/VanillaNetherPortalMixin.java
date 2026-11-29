@@ -15,7 +15,7 @@ public abstract class VanillaNetherPortalMixin {
         require = 2, allow = 2, remap = false)
     private boolean omkality$findPortal(@Coerce Object teleporter, @Coerce Object entity, float yaw)
             throws ReflectiveOperationException {
-        return NetherPortalBorder.find(teleporter, entity, yaw, false);
+        return NetherPortalBorder.find(teleporter, entity, yaw, NetherPortalBorder.Kind.NETHER);
     }
 
     @ModifyArgs(method = "func_180620_b", at = @At(value = "INVOKE",

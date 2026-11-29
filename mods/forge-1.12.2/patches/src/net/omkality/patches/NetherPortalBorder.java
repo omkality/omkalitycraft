@@ -6,19 +6,23 @@ import java.util.Map;
 import net.minecraftforge.fml.common.Loader;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
-/** Retain native portal pairing while restricting exits to the destination border. */
+/** Search from the source frame and restrict native exits to the destination border. */
 public final class NetherPortalBorder {
+    public enum Kind { NETHER, DIVINE, ATUM }
+
     // A new portal can be built 16 blocks from the search center. The larger
     // inset also keeps the subsequent native search and a full frame inside.
     private static final double FALLBACK_INSET = 128 + 21 + 3;
     private static final double COLUMN_INSET = 3;
     private static final ThreadLocal<Search> CURRENT = new ThreadLocal<>();
+    private static final ThreadLocal<Origin> ORIGIN = new ThreadLocal<>();
 
-    private static Field destination, provider, iceikaPortal;
-    private static Field entityX, entityY, entityZ, width, yaw, motionX, motionY, motionZ;
-    private static Method dimension, worldBorder, minX, minZ, maxX, maxZ;
+    private static Field destination, provider, divinePortal;
+    private static Field entityX, entityY, entityZ, width, height, yaw, motionX, motionY, motionZ;
+    private static Method dimension, movementFactor, worldBorder, minX, minZ, maxX, maxZ;
     private static Method findExisting, setPosition, entityExit, playerExit;
-    private static Method blockName, blockX, blockZ;
+    private static Method blockX, blockZ;
+    private static Class<?> vanilla, divine, atum;
 
     public static void install() throws Exception {
         Class<?> teleporter = Class.forName("net.minecraft.world.Teleporter");
@@ -27,9 +31,12 @@ public final class NetherPortalBorder {
         Class<?> entity = Class.forName("net.minecraft.entity.Entity");
         Class<?> network = Class.forName("net.minecraft.network.NetHandlerPlayServer");
         Class<?> blockPos = Class.forName("net.minecraft.util.math.BlockPos");
+        PortalFrame.install(world, blockPos);
+        vanilla = teleporter;
         destination = field(teleporter, "field_85192_a");
         provider = world.getField("field_73011_w");
         dimension = provider.getType().getMethod("getDimension");
+        movementFactor = provider.getType().getMethod("getMovementFactor");
         worldBorder = world.getMethod("func_175723_af");
         minX = border.getMethod("func_177726_b");
         minZ = border.getMethod("func_177736_c");
@@ -39,6 +46,7 @@ public final class NetherPortalBorder {
         entityY = entity.getField("field_70163_u");
         entityZ = entity.getField("field_70161_v");
         width = entity.getField("field_70130_N");
+        height = entity.getField("field_70131_O");
         yaw = entity.getField("field_70177_z");
         motionX = entity.getField("field_70159_w");
         motionY = entity.getField("field_70181_x");
@@ -52,8 +60,58 @@ public final class NetherPortalBorder {
         if (Loader.isModLoaded("divinerpg")) {
             String type = "divinerpg.utils.DivineTeleporter";
             VerifiedArtifacts.requireClass(type, "divinerpg.1.7.1");
-            iceikaPortal = field(Class.forName(type), "portal");
-            blockName = iceikaPortal.getType().getMethod("getRegistryName");
+            divine = Class.forName(type);
+            divinePortal = field(divine, "portal");
+        }
+        if (Loader.isModLoaded("atum")) {
+            String type = "com.teammetallurgy.atum.world.teleporter.AtumTeleporter";
+            VerifiedArtifacts.requireClass(type, "atum.2.0.20");
+            atum = Class.forName(type);
+        }
+    }
+
+    /** Snapshot only native frame transitions before Forge scales the entity position. */
+    public static void capture(Object entity, Object source, Object target, Object teleporter)
+            throws ReflectiveOperationException {
+        clearOrigin();
+        Class<?> type = teleporter.getClass();
+        Kind kind = type == vanilla ? Kind.NETHER : type == divine ? Kind.DIVINE : type == atum ? Kind.ATUM : null;
+        if (kind == null) return;
+        String portal = portalName(teleporter, kind);
+        if (portal == null) return;
+        double[] point = PortalFrame.center(source, portal,
+            entityX.getDouble(entity), entityY.getDouble(entity), entityZ.getDouble(entity),
+            width.getFloat(entity), height.getFloat(entity), kind == Kind.ATUM);
+        if (point == null) return;
+        double scale = (double) movementFactor.invoke(provider.get(source))
+            / (double) movementFactor.invoke(provider.get(target));
+        if (Double.isFinite(scale) && scale > 0) {
+            ORIGIN.set(new Origin(entity, target, kind, point[0] * scale, point[1], point[2] * scale));
+        }
+    }
+
+    public static void clearOrigin() {
+        ORIGIN.remove();
+    }
+
+    private static String portalName(Object teleporter, Kind kind) throws ReflectiveOperationException {
+        switch (kind) {
+        case NETHER: return "minecraft:portal";
+        case ATUM: return "atum:portal";
+        case DIVINE:
+            String name = PortalFrame.registryName(divinePortal.get(teleporter));
+            switch (name) {
+            case "divinerpg:eden_portal":
+            case "divinerpg:wildwood_portal":
+            case "divinerpg:apalachia_portal":
+            case "divinerpg:skythern_portal":
+            case "divinerpg:mortum_portal":
+            case "divinerpg:iceika_portal":
+                return name;
+            default:
+                return null;
+            }
+        default: throw new AssertionError(kind);
         }
     }
 
@@ -68,17 +126,21 @@ public final class NetherPortalBorder {
     }
 
     public static boolean find(Object teleporter, Object entity, float rotation,
-                               boolean divine) throws ReflectiveOperationException {
+                               Kind kind) throws ReflectiveOperationException {
         Object world = destination.get(teleporter);
         int id = (int) dimension.invoke(provider.get(world));
-        boolean guarded = divine
-            ? iceikaPortal != null && "divinerpg:iceika_portal".equals(
-                String.valueOf(blockName.invoke(iceikaPortal.get(teleporter))))
-            : id == 0 || id == -1;
+        boolean guarded = kind == Kind.NETHER ? id == 0 || id == -1 : portalName(teleporter, kind) != null;
         if (!guarded) {
             return nativeSearch(teleporter, entity, rotation, null);
         }
         Search search = new Search(world, entity);
+        Origin origin = ORIGIN.get();
+        if (origin != null && origin.entity == entity && origin.world == world && origin.kind == kind) {
+            clearOrigin();
+            setPosition.invoke(entity, project(origin.x, search.minX, search.maxX), origin.y,
+                project(origin.z, search.minZ, search.maxZ));
+            search = new Search(world, entity);
+        }
         if (search.inside(search.x, search.z, FALLBACK_INSET)) {
             return nativeSearch(teleporter, entity, rotation, null);
         }
@@ -105,7 +167,7 @@ public final class NetherPortalBorder {
             return found;
         }
         // Native selection already rotated the velocity before publishing the exit.
-        search.cache.remove(search.key);
+        if (search.cache != null) search.cache.remove(search.key);
         yaw.setFloat(entity, previousYaw);
         motionX.setDouble(entity, vx);
         motionY.setDouble(entity, vy);
@@ -167,6 +229,26 @@ public final class NetherPortalBorder {
     private static double inset(double value, double lower, double upper) {
         double margin = Math.min(FALLBACK_INSET, (upper - lower) / 2.0);
         return Math.max(lower + margin, Math.min(value, upper - margin));
+    }
+
+    private static double project(double value, double lower, double upper) {
+        double margin = Math.min(16.0, (upper - lower) / 2.0);
+        return (int) Math.max(lower + margin, Math.min(value, upper - margin));
+    }
+
+    private static final class Origin {
+        final Object entity, world;
+        final Kind kind;
+        final double x, y, z;
+
+        Origin(Object entity, Object world, Kind kind, double x, double y, double z) {
+            this.entity = entity;
+            this.world = world;
+            this.kind = kind;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
     }
 
     private static final class Search {
