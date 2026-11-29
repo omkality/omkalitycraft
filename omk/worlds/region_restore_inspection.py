@@ -23,8 +23,16 @@ REASONS = {
     "format": "The saves differ in Forge format, saved mods or registry, or have unreadable level data",
     "border": "The selected area must fit within a stationary saved world border",
     "coverage": "The selected chunks must be present and readable in both saves",
+    "terrain": "The selected chunks must be fully generated in both saves",
     "whole_chunks": "Use whole chunk boundaries (minimum multiple of 16, maximum last block of a chunk)",
     "entities": "A selected chunk contains saved entities; review them before restoring",
+    "entities_selection": "Entity restoration requires all six cuboid coordinates",
+    "entity_type": "Only independent armor stands are supported inside a region with entity restoration",
+    "entity_boundary": "An entity or its attachment crosses the selected area or its saved chunk",
+    "entity_conflict": "A restored entity identity is duplicated or exists outside the selection",
+    "lighting": "The two saves do not have compatible lighting at the edges of this selection",
+    "heightmap": "The mixed column's highest light-blocking block cannot be determined from the saves",
+    "section_fields": "A changed chunk section contains unsupported saved fields",
     "size": "The restored region would exceed the supported Anvil file size",
 }
 
@@ -72,7 +80,7 @@ def _selection(minimum, maximum):
     return regions, blocks, chunks
 
 
-def _level(raw):
+def _level(raw, *, zero_air=False):
     root = nbt(raw)
     data = anvil.value(root, "Data", 10)
     if anvil.value(data, "DataVersion", 3) != anvil.DATA_VERSION:
@@ -94,11 +102,13 @@ def _level(raw):
     }
     if len(mods) != len(rows) or not mods:
         raise ValueError("Ambiguous saved mods")
-    anvil.block_registry(root)
+    ids = anvil.block_registry(root)
+    if zero_air and ids.get(0) != "minecraft:air":
+        raise ValueError("Partial sections require the standard air block ID")
     return data, identity, mods, anvil.value(fml, "Registries", 10)
 
 
-def _check_levels(archive, world, minimum, maximum):
+def _check_levels(archive, world, minimum, maximum, *, zero_air=False):
     file = world / "level.dat"
     try:
         if (
@@ -109,8 +119,8 @@ def _check_levels(archive, world, minimum, maximum):
         saved = archive.read(f"{world.name}/level.dat")
         with file.open("rb") as stream:
             current = stream.read(MAX_BYTES + 1)
-        _, saved_identity, saved_mods, saved_registry = _level(saved)
-        data, identity, mods, registry = _level(current)
+        _, saved_identity, saved_mods, saved_registry = _level(saved, zero_air=zero_air)
+        data, identity, mods, registry = _level(current, zero_air=zero_air)
     except OSError, ValueError, KeyError, zipfile.BadZipFile, zlib.error:
         raise InspectionRefused("format") from None
     if identity != saved_identity:

@@ -1,20 +1,27 @@
-"""Prepare full-chunk overworld replacements on an isolated Forge save."""
+"""Prepare region replacements on an isolated Forge overworld save."""
 
 import hashlib
 import os
 import zipfile
 import zlib
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 from omk.worlds import (
     forge112_regions as anvil,
+    region_restore_area as area,
     region_restore_inspection as inspection,
 )
+from omk.worlds.region_restore_entities import Decorations
 
 
 def bounds(region):
-    """Validate inclusive block coordinates of full chunks without widening them."""
+    """Accept inclusive whole-chunk XZ bounds or a full XYZ cuboid."""
+    if isinstance(region, (list, tuple)) and len(region) == 6:
+        minimum, maximum = list(region[:3]), list(region[3:])
+        inspection._selection(minimum, maximum)
+        return minimum, maximum
     if (
         not isinstance(region, (list, tuple))
         or len(region) != 4
@@ -75,7 +82,64 @@ def _verify_chunk(record):
     return raw
 
 
-def _rewrite(archive, entry, local, chunks):
+def _whole_chunk(incoming, location, original, historical):
+    if _verify_chunk(historical) == _verify_chunk(original):
+        return None
+    sector, count = location
+    incoming.seek(sector * anvil.SECTOR)
+    data = incoming.read(count * anvil.SECTOR)
+    if len(data) != count * anvil.SECTOR:
+        raise ValueError("Incomplete archived chunk sector")
+    return data
+
+
+@dataclass
+class Cuboid:
+    """Collect terrain and entity consistency checks before writing anything."""
+
+    entities: Decorations
+    terrain_changed: bool = False
+
+    def edit(self, original, historical, chunk):
+        minimum, maximum = self.entities.minimum, self.entities.maximum
+        current, archived, changed = area.merge(
+            original, historical, chunk, minimum, maximum
+        )
+        self.terrain_changed |= changed
+        self.entities.merge(current, archived, chunk)
+        payload = anvil.encode_chunk(*original[:2], original=original[2])
+        if payload is None:
+            return None
+        remainder = len(payload) % anvil.SECTOR
+        return payload + (b"\0" * (anvil.SECTOR - remainder) if remainder else b"")
+
+    def verify(self, archive, world):
+        if self.terrain_changed:
+            minimum, maximum = self.entities.minimum, self.entities.maximum
+
+            @cache
+            def lighting(x, z):
+                relative = f"region/r.{x // 32}.{z // 32}.mca"
+                index = x % 32 + 32 * (z % 32)
+                entry = archive.getinfo(f"{world.name}/{relative}")
+                local = anvil.Region(world / relative, world)
+                with archive.open(entry) as incoming:
+                    locations = anvil.read_region_locations(incoming, entry.file_size)
+                    _, root, _ = anvil.read_chunk_record(
+                        incoming, locations[index], (x, z)
+                    )
+                old = anvil.value(root, "Level", 10)
+                current = local.chunk(index)
+                return tuple(
+                    area.Lighting(record, anvil.sections(record))
+                    for record in (current, old)
+                )
+
+            area.check_lighting(lighting, minimum, maximum)
+        self.entities.verify(world)
+
+
+def _rewrite(archive, entry, local, chunks, cuboid):
     with local.path.open("rb") as source:
         new_header = bytearray(source.read(anvil.SECTOR))
     if len(new_header) != anvil.SECTOR:
@@ -86,17 +150,18 @@ def _rewrite(archive, entry, local, chunks):
         historical = anvil.read_region_locations(incoming, entry.file_size)
         for index in sorted(chunks, key=lambda index: historical[index][0]):
             location = historical[index]
-            original = _verify_chunk(local.record(index))
-            restored = _verify_chunk(
-                anvil.read_chunk_record(incoming, location, chunks[index])
+            original = local.record(index)
+            restored = anvil.read_chunk_record(incoming, location, chunks[index])
+            data = (
+                _whole_chunk(incoming, location, original, restored)
+                if cuboid is None
+                else cuboid.edit(original, restored, chunks[index])
             )
-            if restored == original:
+            if data is None:
                 continue
-            sector, count = location
-            incoming.seek(sector * anvil.SECTOR)
-            data = incoming.read(count * anvil.SECTOR)
-            if len(data) != count * anvil.SECTOR:
-                raise ValueError("Incomplete archived chunk sector")
+            count = len(data) // anvil.SECTOR
+            if count > 255:
+                raise inspection.InspectionRefused("size")
             address = (following_sector << 8) | count
             new_header[index * 4 : index * 4 + 4] = address.to_bytes(4, "big")
             following_sector += count
@@ -106,26 +171,37 @@ def _rewrite(archive, entry, local, chunks):
     return RegionRewrite(bytes(new_header), local.size, tuple(payloads))
 
 
-def prepare(snapshot: Path, world: Path, region):
+def prepare(snapshot: Path, world: Path, region, *, include_entities=False):
     """Compare checked sources and prepare only the selected overworld regions."""
     minimum, maximum = bounds(region)
     regions, blocks, chunks = inspection._selection(minimum, maximum)
+    cuboid = (
+        Cuboid(Decorations(include_entities, minimum, maximum))
+        if len(region) == 6
+        else None
+    )
+    if type(include_entities) is not bool or (include_entities and cuboid is None):
+        raise inspection.InspectionRefused("entities_selection")
     edits = {}
     with zipfile.ZipFile(snapshot) as archive:
-        inspection._check_levels(archive, world, minimum, maximum)
-        for (x, z), cells in regions.items():
-            relative = f"region/r.{x}.{z}.mca"
-            name = f"{world.name}/{relative}"
-            try:
+        inspection._check_levels(
+            archive, world, minimum, maximum, zero_air=cuboid is not None
+        )
+        try:
+            for (x, z), cells in regions.items():
+                relative = f"region/r.{x}.{z}.mca"
+                name = f"{world.name}/{relative}"
                 local = anvil.Region(world / relative, world)
-                update = _rewrite(archive, archive.getinfo(name), local, cells)
-            except inspection.InspectionRefused:
-                raise
-            except OSError, ValueError, KeyError, zipfile.BadZipFile, zlib.error:
-                raise inspection.InspectionRefused("coverage") from None
-            if update.restored_chunks:
-                edits[name] = update
-    return edits, {
+                update = _rewrite(archive, archive.getinfo(name), local, cells, cuboid)
+                if update.restored_chunks:
+                    edits[name] = update
+            if cuboid is not None:
+                cuboid.verify(archive, world)
+        except inspection.InspectionRefused:
+            raise
+        except OSError, ValueError, KeyError, zipfile.BadZipFile, zlib.error:
+            raise inspection.InspectionRefused("coverage") from None
+    summary = {
         "dimension": 0,
         "minimum": minimum,
         "maximum": maximum,
@@ -133,3 +209,10 @@ def prepare(snapshot: Path, world: Path, region):
         "chunks": chunks,
         "changed_chunks": sum(len(edit.restored_chunks) for edit in edits.values()),
     }
+    if cuboid is not None:
+        summary.update(
+            include_entities=include_entities,
+            restored_entities=len(cuboid.entities.restored),
+            replaced_entities=len(cuboid.entities.replaced),
+        )
+    return edits, summary

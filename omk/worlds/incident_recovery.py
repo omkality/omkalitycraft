@@ -95,7 +95,10 @@ def _edits(request, selected, latest, base_manifest, current, world, runtime):
     if "region" not in request:
         return _incident_edits(request, current, world, runtime)
     edits, area = region_restore_chunks.prepare(
-        selected / "archive.zip", world, request["region"]
+        selected / "archive.zip",
+        world,
+        request["region"],
+        include_entities=request.get("include_entities", False),
     )
     details = {
         "region": area,

@@ -35,6 +35,17 @@ def check_editable(name, root, raw):
         raise ValueError("Unreviewed or non-round-trippable Anvil chunk")
 
 
+def encode_chunk(name, root, *, original=None):
+    """Return a typed, round-tripped Anvil payload, or None if unchanged."""
+    raw = write_nbt(name, root)
+    if raw == original:
+        return None
+    if read_nbt(raw) != (name, root):
+        raise ValueError("Edited chunk failed typed readback")
+    encoded = zlib.compress(raw)
+    return struct.pack(">IB", len(encoded) + 1, 2) + encoded
+
+
 @dataclass(frozen=True)
 class RegionEdit:
     """Sector replacements within a region copied from the verified backup."""
@@ -163,11 +174,7 @@ class Region:
 
     def replacement(self, index, name, root):
         """Encode a verified chunk inside its current allocation."""
-        raw = write_nbt(name, root)
-        if read_nbt(raw) != (name, root):
-            raise ValueError("Edited chunk failed typed readback")
-        encoded = zlib.compress(raw)
-        payload = struct.pack(">IB", len(encoded) + 1, 2) + encoded
+        payload = encode_chunk(name, root)
         offset, count = self.locations[index]
         if len(payload) > count * SECTOR:
             raise ValueError("Edited chunk exceeds its original Anvil allocation")
