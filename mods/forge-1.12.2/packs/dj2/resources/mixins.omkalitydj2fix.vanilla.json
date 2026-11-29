@@ -5,7 +5,7 @@
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "VanillaPistonMixin", "VanillaLiquidMixin", "VanillaMixingMixin", "VanillaBedMixin",
-    "VanillaPlayerDisconnectMixin", "VanillaNetherPortalMixin",
+    "VanillaPlayerDisconnectMixin", "VanillaNetherPortalMixin", "PortalTransferMixin",
     "VanillaPublicChatMixin", "VanillaChatCommandsMixin",
     "VanillaActionEditsMixin", "VanillaActivationMixin", "WorkbenchHotbarMixin"
   ],
