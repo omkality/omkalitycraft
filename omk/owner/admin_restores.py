@@ -57,8 +57,9 @@ def worker(record, action, *, evidence_sha256=None):
     }
     if action == "inspect-region":
         request.update(record["selection"])
-    if "region" in record:
-        request["region"] = record["region"]
+    request.update(
+        {key: record[key] for key in ("region", "include_entities") if key in record}
+    )
     if "expected" in record:
         request["expected"] = record["expected"]
     if "incident" in record:
@@ -172,6 +173,7 @@ def read_record(config, operation):
         "snapshot",
         "incident",
         "region",
+        "include_entities",
         "created_at",
         "operator_root",
         "checkpoint",
@@ -300,7 +302,16 @@ def _work(config, record, action):
     return worker(record, action)
 
 
-def plan(config, server, snapshot, environment=None, *, incident=None, region=None):
+def plan(
+    config,
+    server,
+    snapshot,
+    environment=None,
+    *,
+    incident=None,
+    region=None,
+    include_entities=False,
+):
     from omk.worlds.world_cutover import require_clear  # noqa: PLC0415
 
     if not isinstance(snapshot, str) or not re.fullmatch(
@@ -319,6 +330,10 @@ def plan(config, server, snapshot, environment=None, *, incident=None, region=No
             region_restore_chunks.bounds(region)
         except ValueError as error:
             raise AdminError(str(error)) from None
+    if type(include_entities) is not bool or (
+        include_entities and (region is None or len(region) != 6)
+    ):
+        raise AdminError(region_restore_inspection.REASONS["entities_selection"])
     with backups.locked(config):
         require_clear(config, server)
         source = backups.target_for(config, server)
@@ -355,6 +370,8 @@ def plan(config, server, snapshot, environment=None, *, incident=None, region=No
             record["incident"] = incident
         if region is not None:
             record["region"] = region
+        if include_entities:
+            record["include_entities"] = True
         record["destination"] = _destination(target, record)
         record["expected"] = _work(config, record, "plan")
         _stable(config, record)
@@ -442,9 +459,14 @@ def add_restore_parser(actions):
     selection.add_argument(
         "--region",
         type=int,
-        nargs=4,
-        metavar=("MIN_X", "MIN_Z", "MAX_X", "MAX_Z"),
-        help="Stage selected whole overworld chunks on a separate volume",
+        nargs="+",
+        metavar="COORD",
+        help="Use MIN_X MIN_Z MAX_X MAX_Z or MIN_X MIN_Y MIN_Z MAX_X MAX_Y MAX_Z",
+    )
+    planning.add_argument(
+        "--include-entities",
+        action="store_true",
+        help="Restore independent armor stands within a six-coordinate region",
     )
     inspection = sub.add_parser(
         "inspect-region", help="Check a historical overworld selection without changes"
@@ -477,6 +499,7 @@ def run_restores(config, args):
             args.snapshot,
             incident=incident,
             region=getattr(args, "region", None),
+            include_entities=getattr(args, "include_entities", False),
         )
     if args.restore_action == "status":
         return {"ok": True, **read_record(config, args.operation)}
