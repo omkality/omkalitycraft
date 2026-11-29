@@ -23,6 +23,9 @@ REASONS = {
     "format": "The saves differ in Forge format, saved mods or registry, or have unreadable level data",
     "border": "The selected area must fit within a stationary saved world border",
     "coverage": "The selected chunks must be present and readable in both saves",
+    "whole_chunks": "Use whole chunk boundaries (minimum multiple of 16, maximum last block of a chunk)",
+    "entities": "A selected chunk contains saved entities; review them before restoring",
+    "size": "The restored region would exceed the supported Anvil file size",
 }
 
 

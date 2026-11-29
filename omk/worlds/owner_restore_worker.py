@@ -215,7 +215,7 @@ def execute(
     if request.get("action") == "inspect-region":
         return region_restore_inspection.inspect(request, storage, current)
     functions = {"plan": plan, "apply": apply, "verify": verify}
-    if "incident" in request:
+    if "incident" in request or "region" in request:
         return incident_recovery.execute(request, storage, target, current)
     if request.get("action") not in functions:
         raise ValueError("Unknown owner restore action")
