@@ -26,7 +26,12 @@ from omk.owner.admin import (
 from omk.owner.panels import owner_volumes
 from omk.shared.nbt import MAX_BYTES
 from omk.shared.profiles import PROJECT_ROOT
-from omk.worlds import incident_players, incident_recovery, region_restore_inspection
+from omk.worlds import (
+    incident_players,
+    incident_recovery,
+    region_restore_chunks,
+    region_restore_inspection,
+)
 
 
 def target_for(config, server, source):
@@ -52,6 +57,8 @@ def worker(record, action, *, evidence_sha256=None):
     }
     if action == "inspect-region":
         request.update(record["selection"])
+    if "region" in record:
+        request["region"] = record["region"]
     if "expected" in record:
         request["expected"] = record["expected"]
     if "incident" in record:
@@ -123,7 +130,7 @@ def worker(record, action, *, evidence_sha256=None):
     if result.get("ok") is not True or not isinstance(result.get("result"), dict):
         reason = result.get("region_reason")
         if (
-            action == "inspect-region"
+            (action == "inspect-region" or "region" in record)
             and isinstance(reason, str)
             and reason in region_restore_inspection.REASONS
         ):
@@ -164,6 +171,7 @@ def read_record(config, operation):
         "settings",
         "snapshot",
         "incident",
+        "region",
         "created_at",
         "operator_root",
         "checkpoint",
@@ -205,7 +213,7 @@ def _stable(config, record):
 def _destination(target, record):
     return (
         destination(target, unused=True)
-        if "incident" in record
+        if "incident" in record or "region" in record
         else destination(target)
     )
 
@@ -292,16 +300,23 @@ def _work(config, record, action):
     return worker(record, action)
 
 
-def plan(config, server, snapshot, environment=None, *, incident=None):
+def plan(config, server, snapshot, environment=None, *, incident=None, region=None):
     from omk.worlds.world_cutover import require_clear  # noqa: PLC0415
 
     if not isinstance(snapshot, str) or not re.fullmatch(
         r"snapshot-[a-f0-9]{32}", snapshot
     ):
         raise AdminError("Invalid selected restore snapshot")
+    if incident is not None and region is not None:
+        raise AdminError("Select either an incident or a region")
     if incident is not None:
         try:
             incident_players.validate(incident)
+        except ValueError as error:
+            raise AdminError(str(error)) from None
+    if region is not None:
+        try:
+            region_restore_chunks.bounds(region)
         except ValueError as error:
             raise AdminError(str(error)) from None
     with backups.locked(config):
@@ -338,6 +353,8 @@ def plan(config, server, snapshot, environment=None, *, incident=None):
         }
         if incident is not None:
             record["incident"] = incident
+        if region is not None:
+            record["region"] = region
         record["destination"] = _destination(target, record)
         record["expected"] = _work(config, record, "plan")
         _stable(config, record)
@@ -417,9 +434,17 @@ def add_restore_parser(actions):
     planning = sub.add_parser("plan")
     planning.add_argument("--server", required=True)
     planning.add_argument("--snapshot", required=True)
-    planning.add_argument(
+    selection = planning.add_mutually_exclusive_group()
+    selection.add_argument(
         "--incident",
         help="Private JSON selection for a single-player rescue or object quarantine",
+    )
+    selection.add_argument(
+        "--region",
+        type=int,
+        nargs=4,
+        metavar=("MIN_X", "MIN_Z", "MAX_X", "MAX_Z"),
+        help="Stage selected whole overworld chunks on a separate volume",
     )
     inspection = sub.add_parser(
         "inspect-region", help="Check a historical overworld selection without changes"
@@ -446,7 +471,13 @@ def run_restores(config, args):
             if path is not None
             else None
         )
-        return plan(config, args.server, args.snapshot, incident=incident)
+        return plan(
+            config,
+            args.server,
+            args.snapshot,
+            incident=incident,
+            region=getattr(args, "region", None),
+        )
     if args.restore_action == "status":
         return {"ok": True, **read_record(config, args.operation)}
     return run(config, args.operation, verify=args.restore_action == "verify")
