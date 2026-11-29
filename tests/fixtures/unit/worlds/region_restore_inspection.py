@@ -7,10 +7,22 @@ import pytest
 from omk.backups.backup_store import BackupPolicy, BackupStore
 from omk.backups.stopped_world_backup import inventory
 from omk.shared.nbt import Tag
+from omk.worlds import (
+    forge112_regions as anvil,
+    owner_restore_worker,
+)
 from tests.fixtures.unit.worlds.incident_recovery import chunk, compounds, region
 from tests.fixtures.unit.worlds.resource_reset_inventory import encoded
 
 POLICY = BackupPolicy(64 * 1024**2, 3, 32 * 1024**2, 1)
+
+
+def publish_world(store, world, archive):
+    files = inventory(world, world_name=world.name, path_policy="linux-server")
+    with zipfile.ZipFile(archive, "w") as output:
+        for name in sorted(files):
+            output.write(world.parent / name, name)
+    return store.publish(archive, files)
 
 
 def write_level(world, *, seed=123, version=1343, mod_version="2.23.4", border=1024.0):
@@ -67,12 +79,7 @@ def region_inputs(tmp_path):
     storage = tmp_path / "backups"
     storage.mkdir()
     store = BackupStore.create(storage / "store", POLICY, path_policy="linux-server")
-    archive = tmp_path / "archive.zip"
-    files = inventory(historical, world_name="world", path_policy="linux-server")
-    with zipfile.ZipFile(archive, "w") as output:
-        for name in sorted(files):
-            output.write(historical.parent / name, name)
-    snapshot = store.publish(archive, files)
+    snapshot = publish_world(store, historical, tmp_path / "archive.zip")
     request = {
         "action": "inspect-region",
         "world": "world",
@@ -83,3 +90,35 @@ def region_inputs(tmp_path):
         "policy": vars(POLICY),
     }
     return request, storage, current, store.root / snapshot["id"] / "archive.zip"
+
+
+@pytest.fixture
+def region_candidate(region_inputs, monkeypatch):
+    """Two verified checkpoints and an empty candidate with matching runtime."""
+    request, storage, world, _ = region_inputs
+    source = world.parent
+    target = source.parent / "candidate"
+    target.mkdir()
+    for base in (source, target):
+        (base / "server.properties").write_text("level-name=world\n", encoding="utf-8")
+    current = anvil.Region(world / "region/r.-1.0.mca", world)
+    replacements = []
+    for index, tick in ((30, 17), (31, 42)):
+        name, root, _ = current.record(index)
+        root["Level"].value["LastUpdate"] = Tag(4, tick)
+        replacements.append(current.replacement(index, name, root))
+    anvil.RegionEdit(tuple(replacements)).apply(current.path)
+    store = BackupStore(storage / "store", POLICY, path_policy="linux-server")
+    latest = publish_world(store, world, source.parent / "latest.zip")
+    monkeypatch.setattr(owner_restore_worker.sys, "platform", "linux")
+    return (
+        {
+            **request,
+            "operation": "a" * 32,
+            "region": [-32, 0, -17, 15],
+        },
+        storage,
+        target,
+        source,
+        latest["id"],
+    )

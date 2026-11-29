@@ -22,6 +22,7 @@ from omk.worlds import (
     incident_players,
     linux_restore_policy as access,
     linux_world_restore as raw,
+    region_restore_chunks,
 )
 
 PLAN = ".omk-incident-plan.json"
@@ -44,7 +45,7 @@ def _access_digest(root):
     )
 
 
-def _latest_snapshot(request, storage, policy):
+def _backup_paths(request, storage, policy):
     if {p.name for p in storage.iterdir()} != {"store"}:
         raise ValueError("Backup publication is incomplete")
     store = BackupStore(
@@ -54,15 +55,59 @@ def _latest_snapshot(request, storage, policy):
         path_policy="linux-server",
     )
     snapshots = store._snapshots()
-    if not snapshots or snapshots[-1][1].name != request["snapshot"]:
+    if not snapshots:
+        raise ValueError("No verified current backup")
+    latest = snapshots[-1][1]
+    if "region" not in request and latest.name != request["snapshot"]:
         raise ValueError("Incident stage requires the latest verified current backup")
-    snapshot = snapshots[-1][1]
-    return snapshot / "archive.zip", _json_read(snapshot / "manifest.json")
+    selected = next(
+        (path for _, path, _ in snapshots if path.name == request["snapshot"]), None
+    )
+    if selected is None:
+        raise ValueError("Selected recovery backup is unavailable")
+    return selected, latest
+
+
+def _incident_edits(request, current, world, runtime):
+    spec = request["incident"]
+    view = incident_players.view_distance(current, world)
+    _label, level = incident_players.document(world / "level.dat", world)
+    if (
+        anvil.value(anvil.value(level, "Data", 10), "DataVersion", 3)
+        != incident_players.DATA_VERSION
+    ):
+        raise ValueError("The saved world is not in Forge 1.12.2 format")
+    edits, moved, original = incident_players.player_edits(
+        current, world, spec, runtime, view
+    )
+    affected = spec.get("quarantine")
+    context = {}
+    if affected and affected["kind"] != "inventory":
+        path, patch, original, context = incident_objects.edit(
+            current, world, affected, level, runtime
+        )
+        edits[path] = patch
+    payload = None if original is None else write_nbt("", original)
+    return edits, {"incident": spec, "move": moved}, payload, context
+
+
+def _edits(request, selected, latest, base_manifest, current, world, runtime):
+    if "region" not in request:
+        return _incident_edits(request, current, world, runtime)
+    edits, area = region_restore_chunks.prepare(
+        selected / "archive.zip", world, request["region"]
+    )
+    details = {
+        "region": area,
+        "current_snapshot": latest.name,
+        "current_archive_sha256": base_manifest["sha256"],
+    }
+    return edits, details, None, {}
 
 
 def _inputs(request, identity, storage, target, current):
-    spec = request["incident"]
-    incident_players.validate(spec)
+    if "incident" in request:
+        incident_players.validate(request["incident"])
     for path in (storage, current):
         _directory(path)
     if any(
@@ -71,9 +116,13 @@ def _inputs(request, identity, storage, target, current):
     ):
         raise ValueError("Incident stage inputs alias")
     policy = BackupPolicy(**request["policy"])
-    archive, manifest = _latest_snapshot(request, storage, policy)
+    selected, latest = _backup_paths(request, storage, policy)
+    base_manifest = _json_read(latest / "manifest.json")
+    manifest = (
+        base_manifest if selected == latest else _json_read(selected / "manifest.json")
+    )
     files, source = source_summary(current, request)
-    if files != manifest["files"]:
+    if files != base_manifest["files"]:
         raise ValueError("Stopped world differs from its latest verified backup")
     runtime = runtime_files(current)
     if digest(runtime) != source["runtime_sha256"] or runtime_files(target) != runtime:
@@ -86,34 +135,18 @@ def _inputs(request, identity, storage, target, current):
             "Incident candidate access lists differ from the stopped source"
         )
     world = current / request["world"]
-    view = incident_players.view_distance(current, world)
-    _label, level = incident_players.document(world / "level.dat", world)
-    if (
-        anvil.value(anvil.value(level, "Data", 10), "DataVersion", 3)
-        != incident_players.DATA_VERSION
-    ):
-        raise ValueError("The saved world is not in Forge 1.12.2 format")
-
-    edits, moved, original = incident_players.player_edits(
-        current, world, spec, runtime, view
+    edits, details, payload, context = _edits(
+        request, selected, latest, base_manifest, current, world, runtime
     )
-    affected = spec.get("quarantine")
-    context = {}
-    if affected and affected["kind"] != "inventory":
-        path, patch, original, context = incident_objects.edit(
-            current, world, affected, level, runtime
-        )
-        edits[path] = patch
     if not edits.keys() <= files.keys():
         raise ValueError("Incident edit is outside backup inventory")
     changes = {
-        name: edit.record(current / name, files[name]["bytes"])
-        if isinstance(edit, anvil.RegionEdit)
-        else _file(edit)
+        name: _file(edit)
+        if isinstance(edit, bytes)
+        else edit.record(current / name, files[name]["bytes"])
         for name, edit in edits.items()
     }
     result = {**files, **changes}
-    payload = None if original is None else write_nbt("", original)
     evidence = None
     if payload is not None:
         evidence = {
@@ -124,7 +157,7 @@ def _inputs(request, identity, storage, target, current):
         }
     plan = {
         **identity,
-        "incident": spec,
+        **details,
         "snapshot": request["snapshot"],
         "archive_sha256": manifest["sha256"],
         "source": source,
@@ -133,7 +166,6 @@ def _inputs(request, identity, storage, target, current):
             name: {"before": files[name], "after": row} for name, row in changes.items()
         },
         "world_inventory_sha256": digest(result),
-        "move": moved,
         "quarantine": evidence,
         "settings_sha256": digest(
             {k: request[k] for k in ("policy", "world_max_bytes")}
@@ -148,7 +180,7 @@ def _inputs(request, identity, storage, target, current):
         or shutil.disk_usage(target).free < required + policy.reserve_bytes
     ):
         raise OSError("Incident staging or disk reserve budget would be violated")
-    return archive, files, result, edits, plan, payload
+    return latest / "archive.zip", files, result, edits, plan, payload
 
 
 def _verify(request, target, source, planned, result):
@@ -168,11 +200,16 @@ def _verify(request, target, source, planned, result):
         _access_digest(root) != planned["access_sha256"] for root in (source, target)
     ):
         raise ValueError("Incident access lists changed after planning")
+    summary = (
+        {"region": planned["region"]}
+        if "region" in planned
+        else {"move": planned["move"]}
+    )
     return {
         "operation": request["operation"],
         "plan_sha256": digest(planned),
         "world_inventory_sha256": digest(files),
-        "move": planned["move"],
+        **summary,
         "quarantine": planned["quarantine"],
         "staged": True,
         "promoted": False,
