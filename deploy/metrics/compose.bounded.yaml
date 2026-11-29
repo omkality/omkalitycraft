@@ -1,0 +1,22 @@
+# Requires a prepared ext4-backed named volume. The base file stays usable
+# with an existing unbounded TSDB during migration.
+services:
+  prometheus:
+    entrypoint: ["/bin/sh", "/run/tsdb-budget.sh"]
+    environment:
+      OMK_METRICS_TSDB_BUDGET_MIB: "${OMK_METRICS_TSDB_BUDGET_MIB:?Set the total TSDB filesystem budget in MiB}"
+    volumes:
+      - type: volume
+        source: tsdb
+        target: /prometheus
+        volume: {nocopy: true}
+      - type: bind
+        source: ./tsdb-budget.sh
+        target: /run/tsdb-budget.sh
+        read_only: true
+        bind: {create_host_path: false}
+
+volumes:
+  tsdb:
+    external: true
+    name: ${OMK_METRICS_TSDB_VOLUME:?Use the prepared bounded TSDB volume}
