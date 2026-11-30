@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "date": "2026-11-30",
+  "scope": "Local Docker Forge and Drasl, protocol player, loopback HAProxy, synthetic NBT migration",
+  "dj2_pack": "2.23.4",
+  "fix_versions": [
+    "0.1.20",
+    "0.1.21",
+    "0.1.20"
+  ],
+  "candidate_launch": "explicit start of a separately prepared lab container",
+  "same_live_proxy_and_player_uuid": true,
+  "distinct_game_volumes": 3,
+  "pending_maintenance_refused_opening": 3,
+  "unready_source_refused_admission": 3,
+  "cold_backup_after_graceful_owner_stop": {
+    "original": {
+      "seconds": 25.62,
+      "matched_stopped_source": true
+    },
+    "updated": {
+      "seconds": 25.76,
+      "matched_stopped_source": true
+    },
+    "restored": {
+      "seconds": 25.79,
+      "matched_stopped_source": true
+    }
+  },
+  "confirmed_closed_handoffs": 2,
+  "handoff_write_acknowledgement_reconciled": true,
+  "verified_upgrade_candidate_before_opening": true,
+  "restore_file_verification_seconds": 58.9,
+  "restored_forge_readiness_seconds": 114.1,
+  "restored_progress": {
+    "schema": 1,
+    "inventory_emeralds": 7,
+    "xp_level": 17,
+    "completed_quests": [
+      1
+    ],
+    "home_team_and_claim_match_initial_archive": true
+  },
+  "upgraded_snapshot": {
+    "schema": 2,
+    "inventory_emeralds": 9,
+    "xp_level": 20,
+    "completed_quests": [
+      1,
+      2
+    ]
+  },
+  "focused_checks": {
+    "linux_passed": 271,
+    "windows_passed": 158,
+    "windows_skipped": 113
+  },
+  "disposable_scopes_removed": true
+}
