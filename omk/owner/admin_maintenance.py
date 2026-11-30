@@ -534,11 +534,13 @@ def request_stop(config, record, value, environment):
 
 
 def request_start(config, record, backup_operation):
+    from omk.deployment.candidate_slots import require_project_clear  # noqa: PLC0415
     from omk.owner.admin_reset_staging import require_clear  # noqa: PLC0415
     from omk.worlds.world_cutover import for_window, start_proof  # noqa: PLC0415
 
     if record["stage"] != "stopped":
         raise AdminError("Unsupported maintenance stage or action")
+    require_project_clear(config, record["server"])
     installation = for_window(config, record["operation"])
     if installation is None:
         require_clear(config, record["operation"])

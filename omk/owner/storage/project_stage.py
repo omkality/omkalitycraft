@@ -14,13 +14,12 @@ import shutil
 import sys
 import tarfile
 import zipfile
-from pathlib import PurePosixPath
 
 from omk.backups.backup_archive import validate_inventory, verify_archive
 from omk.backups.backup_store import _directory, _sync_directory
 from omk.backups.offsite_process import OffsiteError
 from omk.distribution import component_archive as archive
-from omk.owner.storage import dj2_release_source, project_export
+from omk.owner.storage import dj2_release_source, project_export, project_files
 from omk.shared.fs import regular, resolved
 from omk.worlds.linux_world_restore import _copy as copy_file
 
@@ -257,34 +256,6 @@ class _RuntimeReader:
         return self.incoming.extractfile(member)
 
 
-def _check_game_files(game, files, modes, world_files, settings, *, required_dirs=()):
-    _directory(game)
-    expected_dirs = set(required_dirs)
-    for name in (*files, *world_files, *required_dirs):
-        expected_dirs.update(
-            str(p) for p in PurePosixPath(name).parents if str(p) != "."
-        )
-    found_files, found_dirs = set(), set()
-    for path in game.rglob("*"):
-        if path.is_symlink() or path.is_junction():
-            raise OffsiteError("Linked project stage entry")
-        name = path.relative_to(game).as_posix()
-        (found_dirs if path.is_dir() else found_files).add(name)
-    if found_files != set(files) | set(world_files) or found_dirs != expected_dirs:
-        raise OffsiteError("Project stage layout differs from its plan")
-    if (
-        archive.inventory(game, files, settings["runtime_bytes"]) != files
-        or archive.inventory(game, world_files, settings["world_bytes"]) != world_files
-    ):
-        raise OffsiteError("Project stage bytes differ from selected archives")
-    if any(
-        (game / name).stat().st_mode & 0o777 != mode for name, mode in modes.items()
-    ):
-        raise OffsiteError("Project runtime mode differs from its archive")
-    if any((game / name).stat().st_mode & 0o777 != 0o600 for name in world_files):
-        raise OffsiteError("Project world file lost its private mode")
-
-
 def stage(source, target, *, expected):
     """Copy once; any partial or uncertain output is retained, never overwritten."""
     _roots(source, target)
@@ -306,7 +277,7 @@ def stage(source, target, *, expected):
         for name, entry in world_files.items():
             copy_file(incoming, name, game, entry)
     _bound(source, target, actual)
-    _check_game_files(game, files, modes, world_files, actual["settings"])
+    project_files.check_game_files(game, files, modes, world_files, actual["settings"])
     if {p.name for p in target.iterdir()} != {PLAN, GAME} or _digest(
         _read(target / PLAN, target)
     ) != _digest(actual):
@@ -326,5 +297,7 @@ def verify(source, target, *, expected):
         _read(target / DONE, target)
     ) != _digest(receipt):
         raise OffsiteError("Project stage has no complete bound receipt")
-    _check_game_files(target / GAME, files, modes, world_files, actual["settings"])
+    project_files.check_game_files(
+        target / GAME, files, modes, world_files, actual["settings"]
+    )
     return {"verified": True, **receipt}

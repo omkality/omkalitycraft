@@ -1,9 +1,10 @@
 # Проверочный запуск подготовленной копии
 
 `omk admin resource-resets slot-*` управляет отдельным Docker-контейнером вокруг
-проверенного `runtime-ready` кандидата. Это утилита владельца: игровой и RCON-порты
-публикуются только на `127.0.0.1`. Исходный сервер остаётся остановленным.
-Публичный адрес, proxy и профиль лаунчера команды не переключают.
+подготовленного ресурсного мира. `omk admin project-candidates` запускает
+проверенную копию отката выпуска. Игровой и RCON-порты публикуются только на
+`127.0.0.1`. Исходный сервер остаётся остановленным. Публичный адрес, proxy и
+профиль лаунчера команды не переключают.
 
 ## Подготовка
 
@@ -127,6 +128,29 @@ uv run omk admin --config .omk-admin/operator.toml maintenance start --operation
 `abandon` запрещён; пока родитель не `abandoned`, исходник не стартует и окно
 нельзя отменить. Этот путь возвращает прежний сервер, а не продвигает кандидата.
 
+## Кандидат отката выпуска
+
+Подготовьте [проверенную копию отката](PROJECT_RETURN.md#копия-на-отдельном-томе-для-проверки-запуска).
+`R` обозначает запись возврата, `V` обозначает её отдельный том, `S` берётся из
+результата `plan`. Пароль RCON у копии должен совпадать с приватной настройкой
+RCON в конфигурации владельца. Старый образ Java из архива должен быть в
+локальном Docker.
+
+```console
+uv run omk admin --config .omk-admin/operator.toml project-candidates plan --return-operation R --volume V
+uv run omk admin --config .omk-admin/operator.toml project-candidates create --operation S
+uv run omk admin --config .omk-admin/operator.toml project-candidates start --operation S
+uv run omk admin --config .omk-admin/operator.toml project-candidates status --operation S
+uv run omk admin --config .omk-admin/operator.toml project-candidates stop --operation S
+uv run omk admin --config .omk-admin/operator.toml project-candidates release --operation S
+```
+
+Для проверки игры подключитесь к указанному `game_address`. При потере ответа
+вызовите `status`, затем `project-candidates reconcile --operation S`.
+После штатной остановки `release` убирает контейнер и оставляет том и лог
+владельцу. До освобождения кандидата команды владельца блокируют запуск
+исходного сервера и открытие входа через `ingress`.
+
 ## Ресурсы и хранение
 
 Значения читаются из окружения с безопасными defaults и проверкой диапазона.
@@ -163,9 +187,8 @@ PlaneFix может создавать известный fake OP `[Minecraft]` 
 
 Публичное переключение адреса и восстановление после неудачного cutover,
 online-эвакуация/закрытие переходов, остальные serializers/transport adapters,
-wipe произвольных измерений и GUI-проверка здесь не реализованы. Текущий путь
-ограничен отдельно подготовленным ресурсным миром DJ2; профили других сборок
-не объявляются проверенными.
+wipe произвольных измерений и GUI-проверка описываются отдельно от пробных
+запусков. Поддерживаемый шаблон предназначен для DJ2 на Forge 1.12.2.
 
 ## Приёмка — 11 ноября 2026
 
