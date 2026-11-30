@@ -3,25 +3,36 @@
 import gzip
 import hashlib
 import io
+import re
+import zipfile
 import zlib
 from pathlib import Path
 
-from omk.backups.backup_archive import regular_file
+from omk.backups.backup_archive import regular_file, verify_archive
+from omk.backups.backup_store import read_snapshot_manifest
 from omk.shared.nbt import MAX_BYTES, read_nbt
 
 CRITICAL = frozenset(
     {"minecraft:blocks", "minecraft:items", "minecraft:entities", "minecraft:biomes"}
 )
 MAX_DETAILS = 100
+MAX_BACKUP_EXPANDED_BYTES = 1024**4
+BACKUP_LAYOUTS = (("archive.zip", "manifest.json"), ("world.zip", "world.json"))
 
 
 def add_upgrade_commands(sub):
     upgrade = sub.add_parser("upgrade", help="Read-only modpack upgrade checks")
     audit = upgrade.add_subparsers(dest="action", required=True).add_parser(
-        "registry-audit", help="Compare stopped copies of Forge level.dat"
+        "registry-audit",
+        help="Compare stopped Forge level.dat files or backup directories",
     )
     for name in ("source", "target"):
-        audit.add_argument("--" + name, type=Path, required=True)
+        audit.add_argument(
+            "--" + name,
+            type=Path,
+            required=True,
+            help="A stopped level.dat copy or a directory with a world ZIP and its manifest",
+        )
 
 
 def _ordinary_path(path):
@@ -56,12 +67,71 @@ def _name(value):
 
 
 def read_registries(path):
-    """Read bounded gzip NBT from an operator-supplied stopped level.dat copy."""
+    """Read a stopped level.dat copy directly or from a verified snapshot."""
     path = _ordinary_path(Path(path))
+    if path.is_dir():
+        return _read_backup(path)
     if not 0 < regular_file(path) <= MAX_BYTES:
         raise ValueError("Oversized registry input")
     with path.open("rb") as file:
         raw = file.read(MAX_BYTES + 1)
+    return _read_level(raw)
+
+
+def _read_backup(directory):
+    pairs = [
+        (directory / archive, directory / manifest)
+        for archive, manifest in BACKUP_LAYOUTS
+        if (directory / archive).exists() and (directory / manifest).exists()
+    ]
+    if len(pairs) != 1:
+        raise ValueError("Expected one complete world backup and its manifest")
+    archive, metadata = pairs[0]
+    manifest = read_snapshot_manifest(archive, metadata)
+    files = manifest["files"]
+    if not isinstance(files, dict):
+        raise ValueError("Invalid world backup inventory")
+    levels = [
+        name for name in files if re.fullmatch(r"[A-Za-z0-9_-]{1,64}/level\.dat", name)
+    ]
+    if len(levels) != 1:
+        raise ValueError("Expected one world root in the backup")
+    level = levels[0]
+    prefix = level.removesuffix("level.dat")
+    if any(not name.startswith(prefix) for name in files):
+        raise ValueError("Unexpected file outside the backup world root")
+    level_entry = files[level]
+    size = level_entry.get("bytes") if isinstance(level_entry, dict) else None
+    if type(size) is not int or not 0 < size <= MAX_BYTES:
+        raise ValueError("Invalid backup level size")
+    before = archive.stat()
+    digest = verify_archive(
+        archive,
+        files,
+        manifest["sha256"],
+        max_expanded_bytes=MAX_BACKUP_EXPANDED_BYTES,
+        path_policy="linux-server",
+    )
+    with zipfile.ZipFile(archive) as packed:
+        info = packed.getinfo(level)
+        if info.file_size != size:
+            raise ValueError("Invalid backup level size")
+        with packed.open(info) as stream:
+            raw = stream.read(MAX_BYTES + 1)
+    after = archive.stat()
+    if (
+        any(
+            getattr(before, key) != getattr(after, key)
+            for key in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        )
+        or len(raw) != size
+        or hashlib.sha256(raw).hexdigest() != level_entry["sha256"]
+    ):
+        raise ValueError("World backup changed while reading its level")
+    return {**_read_level(raw), "backup_sha256": digest}
+
+
+def _read_level(raw):
     if len(raw) > MAX_BYTES:
         raise ValueError("Oversized registry input")
     with gzip.GzipFile(fileobj=io.BytesIO(raw)) as file:
@@ -117,7 +187,7 @@ def compare_registries(source, target):
     review = bool(before.keys() - after.keys()) or any(
         group["removed"]["count"] for group in groups.values()
     )
-    return {
+    report = {
         "ok": not review,
         "read_only": True,
         "upgrade_accepted": False,
@@ -127,6 +197,14 @@ def compare_registries(source, target):
         "detail_limit_per_change": MAX_DETAILS,
         "registries": groups,
     }
+    archives = {
+        key: recorded["backup_sha256"]
+        for key, recorded in (("source", source), ("target", target))
+        if "backup_sha256" in recorded
+    }
+    if archives:
+        report["backup_sha256"] = archives
+    return report
 
 
 def audit_registry_files(args):
@@ -134,7 +212,17 @@ def audit_registry_files(args):
         return compare_registries(
             read_registries(args.source), read_registries(args.target)
         )
-    except OSError, ValueError, EOFError, UnicodeError, TypeError, zlib.error:
+    except (
+        OSError,
+        ValueError,
+        EOFError,
+        UnicodeError,
+        TypeError,
+        KeyError,
+        NotImplementedError,
+        zipfile.BadZipFile,
+        zlib.error,
+    ):
         return {
             "ok": False,
             "read_only": True,
