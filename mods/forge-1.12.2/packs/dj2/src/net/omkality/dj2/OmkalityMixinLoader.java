@@ -3,6 +3,7 @@ package net.omkality.dj2;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.relauncher.FMLLaunchHandler;
 import net.minecraftforge.fml.relauncher.Side;
 import zone.rong.mixinbooter.ILateMixinLoader;
@@ -16,7 +17,13 @@ public final class OmkalityMixinLoader implements ILateMixinLoader {
                 "mixins.omkalitydj2fix.ae2.json", "mixins.omkalitydj2fix.mekanism.json",
                 "mixins.omkalitydj2fix.disconnect.json", "mixins.omkalitydj2fix.crafttweaker.json",
                 "mixins.omkalitydj2fix.ftb.json", "mixins.omkalitydj2fix.divinerpg.json",
-                "mixins.omkalitydj2fix.atum.json", "mixins.omkalitydj2fix.simplevoidworld.json")
+                "mixins.omkalitydj2fix.atum.json", "mixins.omkalitydj2fix.simplevoidworld.json",
+                "mixins.omkalitydj2fix.chisel.json")
             : Collections.<String>emptyList();
+    }
+
+    @Override
+    public boolean shouldMixinConfigQueue(String config) {
+        return !"mixins.omkalitydj2fix.chisel.json".equals(config) || Loader.isModLoaded("chisel");
     }
 }
