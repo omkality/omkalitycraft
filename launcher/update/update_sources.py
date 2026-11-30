@@ -5,7 +5,8 @@ from urllib.parse import urlsplit
 
 from launcher.releases import PLATFORMS
 
-GITHUB_RELEASES = "https://github.com/omkality/omkalitycraft/releases/download/"
+GITHUB_RELEASE_PAGE = "https://github.com/omkality/omkalitycraft/releases"
+GITHUB_RELEASES = f"{GITHUB_RELEASE_PAGE}/download/"
 GITHUB_ASSET_HOST = "release-assets.githubusercontent.com"
 
 

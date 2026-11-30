@@ -45,6 +45,7 @@ from launcher.accounts import (
 from launcher.branding import install_branding, title_header
 from launcher.controller import InstallationResult, InstallController
 from launcher.dashboard import Dashboard
+from launcher.discord_presence import DiscordPresence
 from launcher.game import GameProcess, GameRunner
 from launcher.install import Installer, ReleaseClient
 from launcher.memory import MIN_MB, Preferences
@@ -60,6 +61,7 @@ from launcher.ui.macos_dock import set_launcher_dock_visible
 from launcher.ui.nickname import NicknameField
 from launcher.ui.social import SocialFooter
 from launcher.ui.theme import ASSETS, STYLE, install_font
+from launcher.version import VERSION
 from launcher.widgets import BusyButton
 from omk.accounts import MIN_PASSWORD_LENGTH
 from omk.accounts.drasl import DraslClient, DraslError
@@ -205,6 +207,7 @@ class LauncherWindow(QMainWindow):
         runner: GameRunner | None = None,
         update_warning: str = "",
         status_origin: str | None = None,
+        discord_application_id: str | None = None,
     ) -> None:
         super().__init__()
         self._painted = False
@@ -219,6 +222,13 @@ class LauncherWindow(QMainWindow):
         self.installation: InstallController | None = None
         self.game: GameProcess | None = None
         self.game_pack: str | None = None
+        self.discord_presence = (
+            DiscordPresence(self, discord_application_id, VERSION)
+            if discord_application_id
+            else None
+        )
+        if self.discord_presence is not None:
+            QApplication.instance().aboutToQuit.connect(self.discord_presence.stop)
         self._hidden_for_game = False
         self._close_after_install = False
         self._busy_button: BusyButton | None = None
@@ -450,6 +460,8 @@ class LauncherWindow(QMainWindow):
             card.action.setText("Игра запущена")
             card.action.setEnabled(False)
             self.skin_preview.animation.pause()
+            if self.discord_presence is not None and self.game.poll() is None:
+                self.discord_presence.start(self.game.process.pid)
             self.game_timer.start()
             self._hidden_for_game = self.isVisible() and not self._close_after_install
             if self._hidden_for_game:
@@ -477,7 +489,11 @@ class LauncherWindow(QMainWindow):
         if game is None:
             return
         code = game.poll()
-        if code is None or not game.diagnostics_done.is_set():
+        if code is None:
+            return
+        if self.discord_presence is not None:
+            self.discord_presence.stop()
+        if not game.diagnostics_done.is_set():
             return
         crash_directory = game.log_path.parent if code else None
         if game.crash_report is not None:
