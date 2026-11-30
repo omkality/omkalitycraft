@@ -125,5 +125,10 @@ def prepared(tmp_path, monkeypatch):
     )
     raw.stage(base.out, target, expected=expected)
     return SimpleNamespace(
-        source=base.out, target=target, current=current, raw=expected, old=old
+        source=base.out,
+        target=target,
+        current=current,
+        raw=expected,
+        old=old,
+        capture_inputs=base,
     )

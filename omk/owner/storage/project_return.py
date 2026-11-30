@@ -137,6 +137,7 @@ def plan(
     checkpoint,
     environment=None,
     operation=None,
+    source_repository=None,
 ):
     """Persist independently selected identity before the first target write."""
     if server not in config.servers or config.servers[server] != current:
@@ -172,6 +173,7 @@ def plan(
             world=world,
             selection=selection,
             settings=settings,
+            source_repository=source_repository,
         )
         if _fence(checkpoint) != fence or _current(current, world) != current_hash:
             raise AdminError("Project return source changed during planning")

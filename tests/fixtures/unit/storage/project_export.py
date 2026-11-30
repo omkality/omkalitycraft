@@ -1,8 +1,10 @@
 """Test dependencies for project export."""
 
 import copy
+import hashlib
 import json
 import sqlite3
+import subprocess
 import sys
 import zipfile
 from types import SimpleNamespace
@@ -141,3 +143,59 @@ def release_context(clients):
         "client_manifests": {p: s.release.digest for p, s in clients.snapshots.items()},
         "declared_state_contract": "dj2-2.23.4-world-v1",
     }
+
+
+@pytest.fixture
+def reviewed_server_source(tmp_path):
+    repository = tmp_path / "reviewed-source"
+    repository.mkdir()
+    source = repository / "mods/forge-1.12.2"
+    profile = (
+        b"schema=1\nid=omkalitycraft.dj2\nrequired.extensions=omkalitydj2fix@0.1.21\n"
+    )
+    jars = {"core": b"test-core", "dj2fix": b"test-dj2fix"}
+    profile_file = source / "packs/dj2/profile.properties"
+    profile_file.parent.mkdir(parents=True)
+    profile_file.write_bytes(profile)
+    versions = source / "versions.json"
+    versions.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "artifacts": {
+                    name: {"sha256": hashlib.sha256(data).hexdigest()}
+                    for name, data in jars.items()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    git = ["git", "-C", str(repository)]
+    for arguments in (
+        ["init", "-q"],
+        ["-c", "core.autocrlf=false", "add", "--", "mods"],
+        [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "Test DJ2 source",
+        ],
+    ):
+        subprocess.run([*git, *arguments], check=True, capture_output=True)
+    commit = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    return SimpleNamespace(
+        repository=repository,
+        commit=commit,
+        pins=versions,
+        profile=profile_file,
+        runtime={
+            "mods/OmkalityCore-0.3.18.jar": jars["core"],
+            "mods/1.12.2/OmkalityPackFix.jar": jars["dj2fix"],
+            "config/omkalitycore-profile.properties": profile.replace(b"\n", b"\r\n"),
+        },
+    )
