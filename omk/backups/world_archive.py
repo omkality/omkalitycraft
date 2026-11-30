@@ -5,12 +5,11 @@ import stat
 from pathlib import PurePosixPath
 from zipfile import ZipFile, ZipInfo
 
-from omk.backups.backup_archive import validate_path_policy
+from omk.backups.backup_archive import backup_path_parts, validate_path_policy
 
 MAX_FILES = 20000
 MAX_TOTAL = 512 * 1024**2
 MAX_FILE = 128 * 1024**2
-RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.I)
 
 
 def world_archive_entries(
@@ -37,20 +36,12 @@ def world_archive_entries(
     prefixes: dict[str, str] = {}
     size = 0
     for info in entries:
-        parts = info.filename.split("/")
+        parts = backup_path_parts(info.filename, path_policy=path_policy)
         if (
             len(parts) < 2
             or parts[0] != world_name
             or info.orig_filename != info.filename
             or info.is_dir()
-            or "\\" in info.filename
-            or any(
-                part in ("", ".", "..")
-                or any(ord(c) < 32 or c in ':*?"<>|' for c in part)
-                or part.endswith((".", " "))
-                or (path_policy == "portable" and RESERVED.match(part))
-                for part in parts
-            )
             or stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG)
             or info.flag_bits & 1
         ):

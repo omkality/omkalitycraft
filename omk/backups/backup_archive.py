@@ -38,6 +38,28 @@ def validate_path_policy(value):
     return value
 
 
+def backup_path_parts(name, *, path_policy) -> list[str]:
+    """Split a safe entry path using the caller's validated backup path policy."""
+    parts = name.split("/") if isinstance(name, str) else []
+    # DJ2's Forge serializers use namespaced filenames in these Linux saves.
+    namespaced = path_policy == "linux-server" and tuple(parts[1:]) in LINUX_SAVED_DATA
+    if (
+        not parts
+        or len(name.encode("utf-8")) > 1024
+        or any(
+            part in ("", ".", "..")
+            or len(part.encode("utf-8")) > 255
+            or any(ord(c) < 32 or c in '\\*?"<>|' for c in part)
+            or (":" in part and (not namespaced or index != 3))
+            or part.endswith((".", " "))
+            or (path_policy == "portable" and RESERVED.match(part))
+            for index, part in enumerate(parts)
+        )
+    ):
+        raise ValueError("Unsafe backup inventory path")
+    return parts
+
+
 def validate_inventory(
     files,
     *,
@@ -56,25 +78,7 @@ def validate_inventory(
         raise ValueError("Invalid backup inventory")
     total, names, prefixes = 0, set(), {}
     for name, entry in files.items():
-        parts = name.split("/") if isinstance(name, str) else []
-        # DJ2's Forge serializers use namespaced filenames in these Linux saves.
-        namespaced = (
-            path_policy == "linux-server" and tuple(parts[1:]) in LINUX_SAVED_DATA
-        )
-        if (
-            not parts
-            or len(name.encode("utf-8")) > 1024
-            or any(
-                part in ("", ".", "..")
-                or len(part.encode("utf-8")) > 255
-                or any(ord(c) < 32 or c in '\\*?"<>|' for c in part)
-                or (":" in part and (not namespaced or index != 3))
-                or part.endswith((".", " "))
-                or (path_policy == "portable" and RESERVED.match(part))
-                for index, part in enumerate(parts)
-            )
-        ):
-            raise ValueError("Unsafe backup inventory path")
+        parts = backup_path_parts(name, path_policy=path_policy)
         folded = name if case_sensitive else name.casefold()
         if folded in names:
             raise ValueError("Ambiguous backup path")

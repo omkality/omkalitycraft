@@ -157,6 +157,26 @@ def test_zip_and_staged_projection_match_but_claim_progress_is_excluded(
         gate.read_zip(archive)
 
 
+def test_linux_zip_accepts_reviewed_atum_and_aether_filenames(tmp_path, records):
+    archive = tmp_path / "world.zip"
+    zip_world(archive, records)
+    with zipfile.ZipFile(archive, "a") as file:
+        file.writestr("lab-world/DIM17/data/atum:ruin.dat", b"structure")
+        file.writestr("lab-world/DIM17/data/atum:tomb.dat", b"structure")
+        file.writestr(
+            "lab-world/Dim-Aether/data/aether_legacy:cold_aercloud.dat", b"cloud"
+        )
+
+    assert gate.read_zip(archive, path_policy="linux-server") == records
+    with pytest.raises(ValueError):
+        gate.read_zip(archive)
+
+    with zipfile.ZipFile(archive, "a") as file:
+        file.writestr("lab-world/DIM17/data/atum:other.dat", b"unreviewed")
+    with pytest.raises(ValueError):
+        gate.read_zip(archive, path_policy="linux-server")
+
+
 def test_start_rechecks_actual_data_instead_of_trusting_a_marker(
     tmp_path, records, monkeypatch
 ):
