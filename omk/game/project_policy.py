@@ -12,7 +12,10 @@ import tarfile
 from pathlib import PurePosixPath
 
 from omk.backups.backup_store import _directory
-from omk.owner.storage import project_stage as raw
+from omk.owner.storage import (
+    project_files,
+    project_stage as raw,
+)
 from omk.shared.fs import resolved
 from omk.shared.java_properties import parse_properties as _properties
 from omk.worlds import linux_restore_policy as shared
@@ -191,7 +194,7 @@ def _space(target, payload, raw_expected):
 
 
 def _verify_files(target, payload, runtime, modes, world, raw_expected):
-    raw._check_game_files(
+    project_files.check_game_files(
         target / raw.GAME, runtime, modes, world, raw_expected["settings"]
     )
     for name, value in payload.items():

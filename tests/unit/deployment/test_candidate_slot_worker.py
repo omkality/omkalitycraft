@@ -1,10 +1,13 @@
+import sys
+
 import pytest
 
 from omk.backups.cold_backup_worker import digest
+from omk.backups.offsite_process import OffsiteError
 from omk.deployment import candidate_slot_worker as worker
-from tests.fixtures.unit.deployment.candidate_slot_worker import inputs
+from tests.fixtures.unit.deployment.candidate_slot_worker import inputs, project_inputs
 
-__all__ = ["inputs"]
+__all__ = ["inputs", "project_inputs"]
 
 
 def test_readonly_proof_binds_ports_runtime_receipt_and_artifacts(inputs):
@@ -23,6 +26,31 @@ def test_readonly_proof_binds_ports_runtime_receipt_and_artifacts(inputs):
         for p in root.rglob("*")
         if p.is_file()
     }
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux candidate volume modes")
+def test_project_proof_rechecks_both_inventories_before_boot(project_inputs):
+    request, root = project_inputs
+    proof = worker.execute(request, target=root)
+    assert proof["runtime_receipt_sha256"] == digest(request["project"])
+    assert proof["binding_sha256"] == digest(request["binding"])
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux candidate volume modes")
+@pytest.mark.parametrize(
+    ("name", "alter", "error"),
+    [
+        ("world/level.dat", lambda path: path.write_bytes(b"changed"), "content"),
+        ("world/level.dat", lambda path: path.chmod(0o644), "private mode"),
+        ("forge.jar", lambda path: path.write_bytes(b"changed"), "content"),
+        (".omk/tmp/extra", lambda path: path.mkdir(), "layout"),
+    ],
+)
+def test_project_proof_refuses_changed_volume(project_inputs, name, alter, error):
+    request, root = project_inputs
+    alter(root / name)
+    with pytest.raises(OffsiteError, match=error):
+        worker.execute(request, target=root)
 
 
 @pytest.mark.parametrize(

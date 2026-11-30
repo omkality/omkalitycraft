@@ -3,11 +3,14 @@ from unittest.mock import patch
 import pytest
 
 from omk.deployment import candidate_slots as slots
-from omk.owner import admin_reset_staging as staging
+from omk.owner import (
+    admin_maintenance as maintenance,
+    admin_reset_staging as staging,
+)
 from omk.owner.admin import AdminError
-from tests.fixtures.unit.deployment.candidate_slots import lab
+from tests.fixtures.unit.deployment.candidate_slots import lab, project_lab
 
-__all__ = ["lab"]
+__all__ = ["lab", "project_lab"]
 
 REAL_CREATION = slots.creation
 
@@ -99,6 +102,57 @@ def test_complete_owned_loopback_lifecycle_retains_world_and_log(lab):
         state["runtime_complete"]
         and staging.execute(cfg, resource, "abandon")["stage"] == "abandoned"
     )
+
+
+def test_project_candidate_uses_the_previous_image_and_its_own_volume(project_lab):
+    cfg, returned, volume, state, _, _ = project_lab
+    plan = slots.plan_project(cfg, returned, volume, {})
+    assert plan["return_operation"] == returned
+    assert plan["loopback_only"] and not plan["ready_for_players"]
+    slot = plan["operation"]
+    with pytest.raises(AdminError, match="Release the project candidate"):
+        maintenance.request_start(cfg, {"stage": "stopped", "server": "dj2"}, None)
+    with pytest.raises(AdminError, match="another owner workflow"):
+        slots.execute(cfg, slot, "status", {})
+    for action, stage in (
+        ("create", "created"),
+        ("start", "running"),
+        ("stop", "stopped"),
+        ("release", "released"),
+    ):
+        result = slots.execute(cfg, slot, action, {}, project=True)
+        assert result["stage"] == stage and not result["promoted"]
+    assert state["commands"] == ["create", "start", "stop", "rm"]
+    assert slots.log_path(cfg, slots.read(cfg, slot)).is_file()
+    slots.require_project_clear(cfg, "dj2")
+
+
+@pytest.mark.parametrize("change", ["checkpoint", "volume", "bytes"])
+def test_project_candidate_drift_blocks_start(project_lab, monkeypatch, change):
+    cfg, returned, volume, state, checkpoint, _ = project_lab
+    slot = slots.plan_project(cfg, returned, volume, {})["operation"]
+    slots.execute(cfg, slot, "create", {}, project=True)
+    if change == "checkpoint":
+        checkpoint["started"] = "changed"
+    elif change == "volume":
+        state["destination"]["created"] = "changed"
+    else:
+        monkeypatch.setattr(slots, "runtime_proof", lambda *a: {"sealed": False})
+    with pytest.raises(AdminError, match=r"changed|differs"):
+        slots.execute(cfg, slot, "start", {}, project=True)
+    assert state["commands"] == ["create"]
+
+
+def test_project_candidate_cannot_alias_registered_volume_or_use_partial_copy(
+    project_lab,
+):
+    cfg, returned, volume, state, _, proof = project_lab
+    with pytest.raises(AdminError, match="aliases"):
+        slots.plan_project(cfg, returned, "data", {})
+    proof["candidate"]["stage"] = "copy-requested"
+    with pytest.raises(AdminError, match="verified return copy"):
+        slots.plan_project(cfg, returned, volume, {})
+    assert not state["commands"]
 
 
 @pytest.mark.parametrize("action", ["create", "start", "stop", "release"])

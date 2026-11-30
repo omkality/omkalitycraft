@@ -452,6 +452,7 @@ def _add_tui_operation_parsers(actions):
 
 def add_admin_commands(sub):
     from omk.accounts.account_recovery import add_recovery_parser  # noqa: PLC0415
+    from omk.deployment.candidate_slots import add_project_parser  # noqa: PLC0415
     from omk.deployment.ingress import add_parser as add_ingress_parser  # noqa: PLC0415
     from omk.owner.admin_actions import add_action_parser  # noqa: PLC0415
     from omk.owner.admin_backups import add_backup_parser  # noqa: PLC0415
@@ -513,6 +514,7 @@ def add_admin_commands(sub):
     add_maintenance_parser(actions)
     add_restore_parser(actions)
     add_resource_reset_parser(actions)
+    add_project_parser(actions)
     add_ingress_parser(actions)
     add_cutover_parser(actions)
     add_storage_parser(actions)
@@ -589,6 +591,10 @@ def _execute_admin(config, args):
         from omk.owner.admin_resource_reset import run_resource_reset  # noqa: PLC0415
 
         result = run_resource_reset(config, args)
+    elif args.admin_action == "project-candidates":
+        from omk.deployment.candidate_slots import run_project  # noqa: PLC0415
+
+        result = run_project(config, args)
     elif args.admin_action == "maintenance":
         from omk.owner.admin_maintenance import run_maintenance  # noqa: PLC0415
 
@@ -701,6 +707,7 @@ def run_admin(args):
         "maintenance": "maintenance_action",
         "restores": "restore_action",
         "resource-resets": "resource_reset_action",
+        "project-candidates": "project_candidate_action",
         "ingress": "ingress_action",
         "world-cutovers": "cutover_action",
         "storage": "storage_action",
