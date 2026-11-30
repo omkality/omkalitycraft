@@ -1,4 +1,6 @@
-use crate::protocol::{InvitationEntry, Overview, TPS_WINDOWS, TpsHistory, TpsWindow};
+use crate::protocol::{
+    ConsoleResult, InvitationEntry, Overview, TPS_WINDOWS, TpsHistory, TpsWindow,
+};
 use crate::save_world;
 use ratatui::{
     Frame,
@@ -17,6 +19,7 @@ const ACCENT: Color = Color::Rgb(114, 205, 220);
 const WARN: Color = Color::Rgb(237, 184, 104);
 const ERROR: Color = Color::Rgb(235, 114, 119);
 const STATS_ERROR_DURATION: Duration = Duration::from_secs(5);
+pub const ROSTER_UNAVAILABLE: &str = "Игроки проекта\n\nСписок игроков временно недоступен.";
 const MAIN_MENU: &str = "1  Игроки проекта\n2  Forge TPS по измерениям\n3  Сохранить мир\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\nl  Активные приглашения\nw  Вайп миров\n\nPgUp/PgDn — прокрутка ответа.";
 
 pub enum Confirmation {
@@ -169,12 +172,30 @@ impl App {
         matches!(command.as_str(), "roster" | "permanent-bans").then_some(command)
     }
 
-    pub fn viewing_backups(&self) -> bool {
-        self.detail.is_none()
-            && self
-                .section
-                .as_ref()
-                .is_some_and(|(command, _)| command == "backup-status")
+    pub fn live_section(&self) -> Option<&'static str> {
+        if self.detail.is_some() {
+            return None;
+        }
+        match self.section.as_ref()?.0.as_str() {
+            "roster" => Some("roster"),
+            "backup-status" => Some("backup-status"),
+            _ => None,
+        }
+    }
+
+    pub fn accept_section_refresh(&mut self, value: ConsoleResult) {
+        let command = value.command.as_str();
+        if self.live_section() != Some(command) || self.server() != Some(value.server_id.as_str()) {
+            return;
+        }
+        let message = match command {
+            "roster" => value
+                .membership_message()
+                .unwrap_or_else(|| ROSTER_UNAVAILABLE.into()),
+            "backup-status" if value.ok => value.output,
+            _ => return,
+        };
+        self.refresh_section(command, message);
     }
 
     pub fn refresh_section(&mut self, command: &str, message: String) {
