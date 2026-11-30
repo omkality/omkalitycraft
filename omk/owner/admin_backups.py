@@ -24,6 +24,8 @@ IMAGE = "python:3.14.2-slim@sha256:1a3c6dbfd2173971abba880c3cc2ec4643690901f6ad6
 RESOURCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 PINS = re.compile(r"[^\s,]+@sha256:[a-f0-9]{64}")
 _HELD = threading.local()
+TARGET_FILE = "backups.toml"
+NEXT_TARGET_FILE = "backups-next.toml"
 
 
 class OwnerBusy(OSError):
@@ -60,14 +62,14 @@ def settings(environment=None):
     return result
 
 
-def target_for(config, server):
-    if server not in config.servers:
-        raise AdminError("Server is not in the operator allowlist")
-    path = config.private / "backups.toml"
+def read_targets(config, *, replacement=False):
+    """Read a bounded owner binding or its separately prepared replacement."""
+    name = NEXT_TARGET_FILE if replacement else TARGET_FILE
+    path = config.private / name
     if not regular(path, config.private) or (
         os.name != "nt" and path.stat().st_mode & 0o077
     ):
-        raise AdminError("Use a private mode-600 .omk-admin/backups.toml")
+        raise AdminError("Use a private mode-600 .omk-admin/" + name)
     with path.open("rb") as file:
         raw = file.read(65537)
     if len(raw) > 65536:
@@ -96,7 +98,15 @@ def target_for(config, server):
         raise AdminError(
             "Each configured server requires distinct source/store volumes and container"
         )
-    item = doc["servers"].get(server, {})
+    return raw, entries
+
+
+def target_for(config, server, *, replacement=False):
+    """Resolve one explicit, validated backup target under the owner allowlist."""
+    if server not in config.servers:
+        raise AdminError("Server is not in the operator allowlist")
+    _, entries = read_targets(config, replacement=replacement)
+    item = entries.get(server, {})
     keys = {
         "container",
         "data_volume",
