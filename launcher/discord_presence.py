@@ -1,17 +1,16 @@
 """Publish game activity to the optional local Discord desktop client."""
 
+import asyncio
 import json
 import os
 import re
-import time
-from collections.abc import Iterator
+from contextlib import suppress
 from pathlib import Path
 from struct import Struct
 from threading import Event
 from uuid import uuid4
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool
-from PySide6.QtNetwork import QLocalSocket
 
 from launcher.update.update_sources import GITHUB_RELEASE_PAGE
 
@@ -19,7 +18,6 @@ APPLICATION_ID = "1576877479401099334"
 _HEADER = Struct("<II")
 _MAX_PAYLOAD = 64 * 1024
 _HANDSHAKE, _FRAME, _CLOSE, _PING, _PONG = range(5)
-_CONNECTED = QLocalSocket.LocalSocketState.ConnectedState
 _HANDSHAKE_SECONDS = 5
 _RETRY_SECONDS = 10
 
@@ -27,7 +25,7 @@ _RETRY_SECONDS = 10
 def _endpoints() -> list[str]:
     names = [f"discord-ipc-{index}" for index in range(10)]
     if os.name == "nt":
-        return names
+        return [rf"\\.\pipe\{name}" for name in names]
     roots = [os.getenv(key) for key in ("XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP")]
     directories = dict.fromkeys(
         Path(path) for path in [*roots, "/tmp"] if path and Path(path).is_absolute()
@@ -40,24 +38,26 @@ def _endpoints() -> list[str]:
     ]
 
 
-def _send(socket: QLocalSocket, opcode: int, body: bytes) -> None:
-    socket.write(_HEADER.pack(opcode, len(body)) + body)
-    socket.flush()
-    if socket.bytesToWrite():
-        socket.waitForBytesWritten(200)
+async def _connect(endpoint: str) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    if os.name != "nt":
+        return await asyncio.open_unix_connection(endpoint)
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader()
+    protocol = asyncio.StreamReaderProtocol(reader)
+    transport, _ = await loop.create_pipe_connection(lambda: protocol, endpoint)
+    return reader, asyncio.StreamWriter(transport, protocol, reader, loop)
 
 
-def _frames(buffer: bytearray) -> Iterator[tuple[int, bytes]]:
-    while len(buffer) >= _HEADER.size:
-        opcode, size = _HEADER.unpack_from(buffer)
-        if size > _MAX_PAYLOAD:
-            raise ValueError("Oversize Discord IPC frame")
-        end = _HEADER.size + size
-        if len(buffer) < end:
-            return
-        body = bytes(buffer[_HEADER.size : end])
-        del buffer[:end]
-        yield opcode, body
+async def _send(writer: asyncio.StreamWriter, opcode: int, body: bytes) -> None:
+    writer.write(_HEADER.pack(opcode, len(body)) + body)
+    await writer.drain()
+
+
+async def _receive(reader: asyncio.StreamReader) -> tuple[int, bytes]:
+    opcode, size = _HEADER.unpack(await reader.readexactly(_HEADER.size))
+    if size > _MAX_PAYLOAD:
+        raise ValueError("Oversize Discord IPC frame")
+    return opcode, await reader.readexactly(size)
 
 
 def _json(obj: dict) -> bytes:
@@ -80,9 +80,11 @@ class _Session(QRunnable):
             ],
         }
 
-    def _set_activity(self, socket: QLocalSocket, activity: dict | None) -> None:
-        _send(
-            socket,
+    async def _set_activity(
+        self, writer: asyncio.StreamWriter, activity: dict | None
+    ) -> None:
+        await _send(
+            writer,
             _FRAME,
             _json(
                 {
@@ -93,53 +95,69 @@ class _Session(QRunnable):
             ),
         )
 
-    def _report(self, socket: QLocalSocket) -> None:
-        _send(socket, _HANDSHAKE, _json({"v": 1, "client_id": self.client_id}))
-        ready = False
-        deadline = time.monotonic() + _HANDSHAKE_SECONDS
-        buffer = bytearray()
+    async def _report(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        published = False
         try:
-            while not self.stopped.is_set() and socket.state() == _CONNECTED:
-                if not ready and time.monotonic() >= deadline:
-                    return
-                if not socket.bytesAvailable() and not socket.waitForReadyRead(200):
-                    continue
-                buffer.extend(socket.readAll().data())
-                for opcode, body in _frames(buffer):
+            async with asyncio.timeout(_HANDSHAKE_SECONDS) as handshake:
+                await _send(
+                    writer, _HANDSHAKE, _json({"v": 1, "client_id": self.client_id})
+                )
+                while not self.stopped.is_set():
+                    opcode, body = await _receive(reader)
                     if opcode == _CLOSE:
                         return
                     if opcode == _PING:
-                        _send(socket, _PONG, body)
-                    elif not ready and opcode == _FRAME:
+                        await _send(writer, _PONG, body)
+                    elif not published and opcode == _FRAME:
                         message = json.loads(body)
                         if (
                             isinstance(message, dict)
                             and message.get("cmd") == "DISPATCH"
                             and message.get("evt") == "READY"
+                            and not self.stopped.is_set()
                         ):
-                            if self.stopped.is_set():
-                                return
-                            self._set_activity(socket, self.activity)
-                            ready = True
-        except ValueError, RecursionError:
-            return
+                            published = True
+                            await self._set_activity(writer, self.activity)
+                            handshake.reschedule(None)
         finally:
-            if ready and socket.state() == _CONNECTED:
-                self._set_activity(socket, None)
+            if published and not writer.is_closing():
+                with suppress(OSError):
+                    async with asyncio.timeout(0.3):
+                        await self._set_activity(writer, None)
 
-    def run(self) -> None:
-        """Probe and talk to Discord on a worker so launch stays independent of IPC."""
+    async def _connect_and_report(self) -> None:
         while not self.stopped.is_set():
             for endpoint in _endpoints():
-                if self.stopped.is_set():
-                    return
-                socket = QLocalSocket()
-                socket.setReadBufferSize(_MAX_PAYLOAD + _HEADER.size)
-                socket.connectToServer(endpoint)
-                if socket.state() == _CONNECTED or socket.waitForConnected(200):
-                    self._report(socket)
-                socket.abort()
-            self.stopped.wait(_RETRY_SECONDS)
+                try:
+                    async with asyncio.timeout(0.5):
+                        reader, writer = await _connect(endpoint)
+                except OSError:
+                    continue
+                try:
+                    await self._report(reader, writer)
+                except EOFError, OSError, ValueError, RecursionError:
+                    pass
+                finally:
+                    writer.close()
+                    with suppress(OSError):
+                        async with asyncio.timeout(0.3):
+                            await writer.wait_closed()
+            await asyncio.sleep(_RETRY_SECONDS)
+
+    async def _while_playing(self) -> None:
+        task = asyncio.create_task(self._connect_and_report())
+        while not self.stopped.is_set() and not task.done():
+            await asyncio.sleep(0.1)
+        if not task.done():
+            task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    def run(self) -> None:
+        """Run async local I/O without blocking Qt or game launch."""
+        asyncio.run(self._while_playing())
 
 
 class DiscordPresence:

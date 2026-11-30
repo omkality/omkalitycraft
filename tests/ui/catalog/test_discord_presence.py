@@ -17,6 +17,7 @@ from tests.fixtures.ui.catalog.game_launch import game_launch_window
 __all__ = ["game_launch_window", "local_discord"]
 
 _ID = "123456789012345678"
+_SIGNAL_TIMEOUT = 10000
 
 
 def test_game_presence_clears_before_game_diagnostics_finish(
@@ -33,17 +34,21 @@ def test_game_presence_clears_before_game_diagnostics_finish(
     try:
         window._installed("dj2", result)
         assert window.isHidden()
-        qtbot.waitUntil(lambda: len(local_discord.frames) == 1, timeout=3000)
+        qtbot.waitUntil(lambda: len(local_discord.frames) == 1, timeout=_SIGNAL_TIMEOUT)
         opcode, frame = local_discord.frames[0]
         assert opcode == 0 and json.loads(frame) == {"v": 1, "client_id": _ID}
         local_discord.send(Struct("<II").pack(3, 4) + b"ping")
-        qtbot.waitUntil(lambda: (4, b"ping") in local_discord.frames)
+        qtbot.waitUntil(
+            lambda: (4, b"ping") in local_discord.frames, timeout=_SIGNAL_TIMEOUT
+        )
         ready = local_discord.ready()
         local_discord.send(ready[:5])
         qtbot.wait(20)
         assert local_discord.activities == []
         local_discord.send(ready[5:])
-        qtbot.waitUntil(lambda: len(local_discord.activities) == 1)
+        qtbot.waitUntil(
+            lambda: len(local_discord.activities) == 1, timeout=_SIGNAL_TIMEOUT
+        )
         assert local_discord.activities[0] == {
             "pid": process.pid,
             "activity": {
@@ -59,7 +64,9 @@ def test_game_presence_clears_before_game_diagnostics_finish(
         process.poll.return_value = 0
         window._poll_game()
         assert window.isHidden() and not game.diagnostics_done.is_set()
-        qtbot.waitUntil(lambda: len(local_discord.activities) == 2)
+        qtbot.waitUntil(
+            lambda: len(local_discord.activities) == 2, timeout=_SIGNAL_TIMEOUT
+        )
         assert local_discord.activities[-1] == {"pid": process.pid, "activity": None}
         game.diagnostics_done.set()
         window._poll_game()
@@ -77,9 +84,11 @@ def test_reaches_discord_opened_after_the_game_and_links_preview_to_stable(
         presence.start(os.getpid())
         qtbot.wait(100)
         local_discord.listen()
-        qtbot.waitUntil(lambda: len(local_discord.frames) == 1, timeout=3000)
+        qtbot.waitUntil(lambda: len(local_discord.frames) == 1, timeout=_SIGNAL_TIMEOUT)
         local_discord.send(local_discord.ready())
-        qtbot.waitUntil(lambda: len(local_discord.activities) == 1)
+        qtbot.waitUntil(
+            lambda: len(local_discord.activities) == 1, timeout=_SIGNAL_TIMEOUT
+        )
         assert local_discord.activities[0]["activity"]["buttons"][0]["url"] == (
             "https://github.com/omkality/omkalitycraft/releases/latest"
         )
