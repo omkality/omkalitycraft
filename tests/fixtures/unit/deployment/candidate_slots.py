@@ -13,6 +13,8 @@ from omk.deployment import (
 from omk.owner import admin_reset_staging as staging
 from omk.owner.admin import AdminError
 from omk.owner.panels import owner_volumes
+from omk.owner.storage import project_return
+from tests.fixtures.unit.backups.owner_restores import write_targets
 from tests.fixtures.unit.worlds.owner_reset_runtime import flow as runtime_flow
 
 
@@ -186,3 +188,43 @@ def lab(tmp_path, monkeypatch):
     monkeypatch.setattr(slots.time, "monotonic", lambda: next(ticks))
     monkeypatch.setattr(slots.time, "sleep", lambda _: None)
     return cfg, resource, state, spec
+
+
+@pytest.fixture
+def project_lab(lab, monkeypatch):
+    cfg, _, state, _ = lab
+    latest = "java@sha256:" + "e" * 64
+    source = {**slots.backups.target_for(cfg, "dj2"), "image": latest}
+    checkpoint = slots.backups.checkpoint(source)
+    previous = slots.template.image(latest)["id"]
+    operation = "f" * 32
+    volume = "project-return"
+    state["destination"].update(volume=volume, owner=operation)
+    proof = {
+        "phase": "files-verified",
+        "server": "dj2",
+        "fence_sha256": digest(checkpoint),
+        "candidate": {
+            "stage": "files-verified",
+            "fence_sha256": digest(state["destination"]),
+        },
+        "raw": {
+            "selection": {"release_identity": {"game_image_id": previous}},
+            "world": "world",
+            "settings": {"runtime_bytes": 1000, "world_bytes": 2000},
+        },
+        "policy": {"runtime_after_sha256": "1" * 64, "world_after_sha256": "2" * 64},
+    }
+    write_targets(cfg, "backups.toml", {"dj2": source})
+    monkeypatch.setattr(slots.backups, "target_for", lambda *_: dict(source))
+    monkeypatch.setattr(project_return, "read", lambda *_: copy.deepcopy(proof))
+
+    def checked_target(target, *, store_target=None):
+        if target != source:
+            assert target["image"] == previous
+            assert target["label"] == slots.project_candidate_slot.VOLUME_LABEL
+            assert store_target == source
+        return copy.deepcopy(checkpoint)
+
+    monkeypatch.setattr(slots.backups, "checkpoint", checked_target)
+    return cfg, operation, volume, state, checkpoint, proof

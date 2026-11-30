@@ -7,19 +7,53 @@ import sys
 from pathlib import Path
 
 from omk.backups.cold_backup_worker import digest
+from omk.owner.storage import project_files
 from omk.worlds.linux_restore_policy import _read
 from omk.worlds.reset import resource_reset_runtime
 
 PROFILE_ROOT = Path("/src/profiles/runtime")
 
 
+def _verify_project(request, target):
+    if (
+        not isinstance(request, dict)
+        or set(request)
+        != {"world", "runtime_bytes", "world_bytes", "runtime_sha256", "world_sha256"}
+        or not isinstance(request["world"], str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", request["world"])
+        or any(
+            type(request[key]) is not int or not 1 <= request[key] <= 1024**4
+            for key in ("runtime_bytes", "world_bytes")
+        )
+        or any(
+            not isinstance(request[key], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", request[key])
+            for key in ("runtime_sha256", "world_sha256")
+        )
+    ):
+        raise ValueError("Invalid project candidate proof request")
+    project_files.verify_candidate(
+        target,
+        request["world"],
+        request,
+        runtime_sha256=request["runtime_sha256"],
+        world_sha256=request["world_sha256"],
+    )
+    return request
+
+
 def execute(
     request, source=Path("/server"), storage=Path("/backup"), target=Path("/target")
 ):
-    if not isinstance(request, dict) or set(request) != {"runtime", "binding"}:
+    if not isinstance(request, dict) or set(request) not in (
+        {"runtime", "binding"},
+        {"project", "binding"},
+    ):
         raise ValueError("Invalid slot proof request")
-    receipt = resource_reset_runtime.execute(
-        request["runtime"], source, storage, target
+    receipt = (
+        _verify_project(request["project"], target)
+        if "project" in request
+        else resource_reset_runtime.execute(request["runtime"], source, storage, target)
     )
     binding = request["binding"]
     if set(binding) != {
