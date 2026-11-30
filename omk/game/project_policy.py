@@ -191,7 +191,9 @@ def _space(target, payload, raw_expected):
 
 
 def _verify_files(target, payload, runtime, modes, world, raw_expected):
-    raw._check_files(target, runtime, modes, world, raw_expected["settings"])
+    raw._check_game_files(
+        target / raw.GAME, runtime, modes, world, raw_expected["settings"]
+    )
     for name, value in payload.items():
         if shared._read(target / raw.GAME, name, limit=shared.ftb.MAX_BYTES) != value:
             raise ValueError("Project authority payload differs from current policy")
@@ -226,7 +228,8 @@ def stage(source, target, current, *, raw_expected, expected):
     return {"policy_staged": True, **FLAGS}
 
 
-def verify(source, target, current, *, raw_expected, expected):
+def verify_game_inventory(source, target, current, *, raw_expected, expected):
+    """Verify the completed copy and return its runtime files, modes and world files."""
     binding, payload, runtime, modes, world = _record(
         source, target, current, raw_expected, expected.get("adapter")
     )
@@ -238,6 +241,13 @@ def verify(source, target, current, *, raw_expected, expected):
         {"plan_sha256": raw.archive.digest(target / PLAN), "binding": binding, **FLAGS},
     )
     _verify_files(target, payload, runtime, modes, world, raw_expected)
+    return runtime, modes, world
+
+
+def verify(source, target, current, *, raw_expected, expected):
+    verify_game_inventory(
+        source, target, current, raw_expected=raw_expected, expected=expected
+    )
     return {"verified": True, **FLAGS}
 
 

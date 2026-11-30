@@ -30,3 +30,11 @@ def operation(policy_prepared):
     )
     p.operation = result["operation"]
     return p
+
+
+@pytest.fixture
+def candidate_destination(operation):
+    operation.candidate = operation.target.parent / "candidate-volume"
+    operation.candidate.mkdir(mode=0o700)
+    operation.candidate_fence = {"volume": "candidate-docker-volume", "mounts": []}
+    return operation
