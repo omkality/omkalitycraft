@@ -51,11 +51,21 @@ operation = project_return.plan(
     config, "dj2", export, target, current_server,
     world=world, selection=trusted_selection, settings=frozen_export_limits,
     checkpoint=checked_docker_fence,
+    source_repository=trusted_checkout,
 )["operation"]
 project_return.run(config, operation, checkpoint=checked_docker_fence)
 # После неизвестного результата сначала inspect, а не повтор run:
 project_return.verify(config, operation, checkpoint=checked_docker_fence)
 ```
+
+При передаче `source_repository` для DJ2 план сверяет оба JAR проекта и
+серверный профиль из выбранного архива с указанным Git-коммитом. Расхождение
+останавливает подготовку до записи журнала и файлов назначения. Для этого
+контроля Git читает только локальные объекты. Сверенные пути и контрольные
+суммы сохраняются в `raw.server_source`. При применении и проверке они
+повторно сверяются с архивом, поэтому checkout нужен только на этапе
+планирования. Старые планы и архивы остаются читаемыми.
+[Привязка выпуска к исходникам](PROJECT_EXPORT.md#привязка-серверного-выпуска)
 
 | Фаза | Что разрешено |
 |---|---|
@@ -100,8 +110,8 @@ portable identifier check и 21 явный Linux skip. Ruff/Black. Реальн�
 записи intent до входа в worker. Journal ENOSPC здесь моделируется исключением;
 это не новый опыт отключения диска или питания.
 
-Доверенный release producer/client provenance, production lifecycle integration,
-ingress promotion и полный acceptance #171 остаются отдельными требованиями.
+Происхождение остальных компонентов выпуска, совместимость сохранений,
+переключение рабочего сервера и полный прогон #171 требуют отдельной проверки.
 Календарь, public player manifest/Release и VPS до аудита не включаются.
 
 ## Реальная игровая репетиция

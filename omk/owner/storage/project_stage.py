@@ -20,7 +20,7 @@ from omk.backups.backup_archive import validate_inventory, verify_archive
 from omk.backups.backup_store import _directory, _sync_directory
 from omk.backups.offsite_process import OffsiteError
 from omk.distribution import component_archive as archive
-from omk.owner.storage import project_export
+from omk.owner.storage import dj2_release_source, project_export
 from omk.shared.fs import regular, resolved
 from omk.worlds.linux_world_restore import _copy as copy_file
 
@@ -178,11 +178,13 @@ def _empty(target):
         )
 
 
-def plan(source, target, *, operation, world, selection, settings):
+def plan(
+    source, target, *, operation, world, selection, settings, source_repository=None
+):
     """Read-only preflight; caller persists this plan before requesting writes."""
     _roots(source, target)
     _empty(target)
-    expected, _files, _modes, _world_files = _derive(
+    expected, files, _modes, _world_files = _derive(
         source,
         target,
         operation=operation,
@@ -190,6 +192,12 @@ def plan(source, target, *, operation, world, selection, settings):
         selection=selection,
         settings=settings,
     )
+    if source_repository is not None:
+        expected["server_source"] = dj2_release_source.verify(
+            source_repository,
+            expected["selection"]["release_identity"]["source_commit"],
+            files,
+        )
     _space(target, expected)
     return expected
 
@@ -197,7 +205,7 @@ def plan(source, target, *, operation, world, selection, settings):
 def _bound(source, target, expected):
     if (
         not isinstance(expected, dict)
-        or set(expected) != _FIELDS
+        or set(expected) - {"server_source"} != _FIELDS
         or type(expected["schema"]) is not int
         or expected["schema"] != 1
     ):
@@ -207,6 +215,10 @@ def _bound(source, target, expected):
         target,
         **{k: expected[k] for k in ("operation", "world", "selection", "settings")},
     )
+    if "server_source" in expected:
+        actual["server_source"] = dj2_release_source.recheck(
+            expected["server_source"], files
+        )
     if _digest(actual) != _digest(expected):
         raise OffsiteError("Project stage plan or source changed")
     return actual, files, modes, world_files
