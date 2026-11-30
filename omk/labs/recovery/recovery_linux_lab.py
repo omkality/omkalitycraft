@@ -7,11 +7,11 @@ import tarfile
 import zipfile
 from uuid import uuid4
 
+from omk.backups.backup_archive import RESERVED
 from omk.backups.world_archive import (
     MAX_FILE,
     MAX_FILES,
     MAX_TOTAL,
-    RESERVED,
     world_archive_entries,
 )
 from omk.labs.dj2.dj2_linux_lab import (

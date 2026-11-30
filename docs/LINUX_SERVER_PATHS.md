@@ -14,10 +14,11 @@ basename (`CON`, `NUL`, `AUX`, `COM1` и подобные) как непрозр
 обратные слеши, управляющие символы, завершающие точки/пробелы, лимиты числа
 файлов/размеров/хешей/CRC проверяются в обоих режимах.
 
-Политика `linux-server` сохраняет три имени с пространством имён, которые
-создаёт DJ2. Это `atum:ruin.dat` и `atum:tomb.dat` в `DIM17/data`,
-а также `aether_legacy:cold_aercloud.dat` в `Dim-Aether/data`.
-Двоеточия в других путях по-прежнему запрещены.
+Политика `linux-server` разрешает `atum:girafi_tomb.dat`, `atum:lighthouse.dat`,
+`atum:mineshaft.dat`, `atum:pyramid.dat`, `atum:ruin.dat` и `atum:tomb.dat`
+в `DIM17/data`, а также `aether_legacy:cold_aercloud.dat` в `Dim-Aether/data`.
+Создание архива и проверка прав FTB при откате используют один список
+разрешённых путей. В остальных путях двоеточия запрещены.
 
 Linux owner cold worker использует новую политику явно. Она не управляется
 пользователем лаунчера или произвольным env override. `owner.json` нового store:
