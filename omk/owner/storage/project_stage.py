@@ -257,11 +257,10 @@ class _RuntimeReader:
         return self.incoming.extractfile(member)
 
 
-def _check_files(target, files, modes, world_files, settings):
-    game = target / GAME
+def _check_game_files(game, files, modes, world_files, settings, *, required_dirs=()):
     _directory(game)
-    expected_dirs = set()
-    for name in (*files, *world_files):
+    expected_dirs = set(required_dirs)
+    for name in (*files, *world_files, *required_dirs):
         expected_dirs.update(
             str(p) for p in PurePosixPath(name).parents if str(p) != "."
         )
@@ -307,7 +306,7 @@ def stage(source, target, *, expected):
         for name, entry in world_files.items():
             copy_file(incoming, name, game, entry)
     _bound(source, target, actual)
-    _check_files(target, files, modes, world_files, actual["settings"])
+    _check_game_files(game, files, modes, world_files, actual["settings"])
     if {p.name for p in target.iterdir()} != {PLAN, GAME} or _digest(
         _read(target / PLAN, target)
     ) != _digest(actual):
@@ -327,5 +326,5 @@ def verify(source, target, *, expected):
         _read(target / DONE, target)
     ) != _digest(receipt):
         raise OffsiteError("Project stage has no complete bound receipt")
-    _check_files(target, files, modes, world_files, actual["settings"])
+    _check_game_files(target / GAME, files, modes, world_files, actual["settings"])
     return {"verified": True, **receipt}

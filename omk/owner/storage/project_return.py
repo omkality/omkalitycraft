@@ -6,6 +6,7 @@ writes are inspected, never repeated. No auth restore or boot/promotion permit.
 """
 
 import json
+import os
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,8 +17,9 @@ from omk.game import project_policy as policy
 from omk.owner import admin_backups as owner
 from omk.owner.admin import AdminError, _private_path, _read_json, _write_private
 from omk.owner.storage import project_stage as raw
-from omk.shared.fs import resolved
+from omk.shared.fs import regular, resolved
 
+CANDIDATE_DIRECTORIES = (".omk/tmp", ".omk/java-home")
 PHASES = {
     "planned",
     "raw-requested",
@@ -70,12 +72,12 @@ def _fence(checkpoint):
     return raw._digest(value)
 
 
-def _locations(config, source, target, current):
-    for p in (source, target, current, config.private):
+def _locations(config, source, target, current, *additional_roots):
+    roots = (source, target, current, config.private, *additional_roots)
+    for p in roots:
         _directory(p)
         if not p.is_absolute() or resolved(p) != p.absolute():
             raise AdminError("Project return requires explicit unlinked roots")
-    roots = (source, target, current, config.private)
     if any(
         a.is_relative_to(b) or b.is_relative_to(a)
         for i, a in enumerate(roots)
@@ -97,7 +99,7 @@ def read(config, operation):
     r = _read_json(path(config, operation), config.private)
     expected = IMMUTABLE | {"intent_sha256", "phase"}
     if (
-        set(r) - expected - {"policy"}
+        set(r) - expected - {"policy", "candidate"}
         or not expected <= set(r)
         or type(r["schema"]) is not int
         or r["schema"] != 1
@@ -109,12 +111,25 @@ def read(config, operation):
         or ("policy" in r) != (r["phase"] in {"policy-requested", "files-verified"})
     ):
         raise AdminError("Invalid project return journal")
+    if "candidate" in r:
+        candidate = r["candidate"]
+        if (
+            r["phase"] != "files-verified"
+            or not isinstance(candidate, dict)
+            or set(candidate) != {"root", "fence_sha256", "stage"}
+            or not isinstance(candidate["root"], str)
+            or not Path(candidate["root"]).is_absolute()
+            or not isinstance(candidate["fence_sha256"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", candidate["fence_sha256"])
+            or candidate["stage"] not in ("copy-requested", "files-verified")
+        ):
+            raise AdminError("Invalid project return candidate record")
     return r
 
 
 def status(config, operation):
     r = read(config, operation)
-    return {
+    result = {
         "operation": operation,
         "server": r["server"],
         "phase": r["phase"],
@@ -122,6 +137,9 @@ def status(config, operation):
         **policy.FLAGS,
         "current_policy_reconciled": r["phase"] == "files-verified",
     }
+    if "candidate" in r:
+        result["candidate_stage"] = r["candidate"]["stage"]
+    return result
 
 
 def plan(
@@ -271,5 +289,126 @@ def verify(config, operation, *, checkpoint):
                 source, target, current, raw_expected=r["raw"], expected=r["policy"]
             )
             _stable(config, r, checkpoint)
+            _save(config, r, "files-verified")
+    return status(config, operation)
+
+
+class _CandidateInput:
+    def __init__(self, game):
+        self.game = game
+
+    def open(self, name):
+        path = self.game / name
+        if not regular(path, self.game) or path.stat().st_nlink != 1:
+            raise AdminError("Unsafe staged file in project candidate copy")
+        return path.open("rb")
+
+
+def _candidate_inventory(config, r, candidate, checkpoint, *, start=False):
+    if r["phase"] != "files-verified":
+        raise AdminError("A candidate requires the verified project return")
+    source, target, current = _stable(config, r, checkpoint, start=start)
+    _locations(config, source, target, current, candidate)
+    if candidate.stat().st_mode & 0o077:
+        raise AdminError("Project candidate requires a private destination")
+    if start:
+        raw._empty(candidate)
+    inventory = policy.verify_game_inventory(
+        source, target, current, raw_expected=r["raw"], expected=r["policy"]
+    )
+    if {".omk", *CANDIDATE_DIRECTORIES}.intersection(inventory[0]):
+        raise AdminError("Project candidate runtime directory conflicts with a file")
+    return target / raw.GAME, inventory
+
+
+def _candidate_fences(r, checkpoint, candidate_checkpoint):
+    if (
+        _fence(checkpoint) != r["fence_sha256"]
+        or _fence(candidate_checkpoint) != r["candidate"]["fence_sha256"]
+    ):
+        raise AdminError("Project return or candidate ownership changed")
+
+
+def _check_candidate_files(candidate, inventory, settings):
+    runtime, modes, world = inventory
+    raw._check_game_files(
+        candidate, runtime, modes, world, settings, required_dirs=CANDIDATE_DIRECTORIES
+    )
+    if any(
+        (candidate / name).stat().st_mode & 0o777 != 0o700
+        for name in CANDIDATE_DIRECTORIES
+    ):
+        raise AdminError("Project candidate runtime directories must be private")
+
+
+def prepare_candidate(
+    config, operation, candidate, *, checkpoint, candidate_checkpoint
+):
+    """Copy a verified return to a separate empty owned game volume, once.
+
+    The caller supplies read-only fences for the return and exclusive destination.
+    A successful copy permits inspection, with boot and admission handled separately.
+    """
+    with owner.locked(config):
+        r = read(config, operation)
+        if "candidate" in r:
+            raise AdminError("Project candidate copy already requested; verify it")
+        fence = _fence(candidate_checkpoint)
+        game, inventory = _candidate_inventory(
+            config, r, candidate, checkpoint, start=True
+        )
+        runtime, modes, world = inventory
+        files = runtime | world
+        settings = r["raw"]["settings"]
+        raw._space(
+            candidate,
+            {
+                "bytes": sum(entry["bytes"] for entry in files.values()),
+                "files": len(files),
+                "settings": settings,
+            },
+        )
+        r["candidate"] = {
+            "root": str(candidate),
+            "fence_sha256": fence,
+            "stage": "copy-requested",
+        }
+        _candidate_fences(r, checkpoint, candidate_checkpoint)
+        raw._empty(candidate)
+        _save(config, r, "files-verified")
+        reader = _CandidateInput(game)
+        for name, entry in files.items():
+            raw.copy_file(reader, name, candidate, entry)
+            if name in modes:
+                with (candidate / name).open("rb") as file:
+                    os.fchmod(file.fileno(), modes[name])
+                    os.fsync(file.fileno())
+        for name in CANDIDATE_DIRECTORIES:
+            directory = candidate / name
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            directory.chmod(0o700)
+            _sync_directory(directory)
+            _sync_directory(directory.parent)
+        _sync_directory(candidate)
+        _check_candidate_files(candidate, inventory, settings)
+        _candidate_fences(r, checkpoint, candidate_checkpoint)
+        r["candidate"]["stage"] = "files-verified"
+        _save(config, r, "files-verified")
+    return status(config, operation)
+
+
+def verify_candidate(config, operation, *, checkpoint, candidate_checkpoint):
+    """Confirm the untouched candidate or reconcile a lost copy response."""
+    with owner.locked(config):
+        r = read(config, operation)
+        if "candidate" not in r:
+            raise AdminError("Project return has no requested candidate copy")
+        _candidate_fences(r, checkpoint, candidate_checkpoint)
+        candidate = Path(r["candidate"]["root"])
+        _, inventory = _candidate_inventory(config, r, candidate, checkpoint)
+        _check_candidate_files(candidate, inventory, r["raw"]["settings"])
+        _candidate_fences(r, checkpoint, candidate_checkpoint)
+        if r["candidate"]["stage"] == "copy-requested":
+            r["candidate"]["stage"] = "files-verified"
             _save(config, r, "files-verified")
     return status(config, operation)
