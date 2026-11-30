@@ -316,16 +316,14 @@ fn interactive(
     let mut name_lookup: Option<Pending> = None;
     let mut background: Option<Pending> = None;
     let mut next_refresh = Instant::now() + Duration::from_secs(5);
-    let mut next_backup_refresh = next_refresh;
+    let mut next_section_refresh = next_refresh;
     #[cfg(windows)]
     let mut clipboard_copy: Option<ClipboardCopy> = None;
     loop {
         if let Some(work) = &background {
             match work.receiver.try_recv() {
-                Ok(Ok(Reply::Console(value))) if value.ok && value.command == "backup-status" => {
-                    if app.server() == Some(value.server_id.as_str()) && app.viewing_backups() {
-                        app.refresh_section("backup-status", value.output);
-                    }
+                Ok(Ok(Reply::Console(value))) => {
+                    app.accept_section_refresh(value);
                     background = None;
                 }
                 Ok(Ok(Reply::Overview(value, history))) if value.ok => {
@@ -457,8 +455,10 @@ fn interactive(
                         }
                         Ok(Reply::Console(v)) => {
                             app.failed = !v.ok;
+                            if matches!(v.command.as_str(), "roster" | "backup-status") {
+                                next_section_refresh = Instant::now() + Duration::from_secs(5);
+                            }
                             let message = if v.command == "backup-status" {
-                                next_backup_refresh = Instant::now() + Duration::from_secs(5);
                                 if v.ok {
                                     v.output
                                 } else {
@@ -466,6 +466,8 @@ fn interactive(
                                 }
                             } else if let Some(list) = v.membership_message() {
                                 list
+                            } else if v.command == "roster" {
+                                ui::ROSTER_UNAVAILABLE.into()
                             } else if v.ok {
                                 format!(
                                     "Сервер: {}\nКоманда: {}\n\nОтвет сервера:\n{}{}",
@@ -838,6 +840,7 @@ fn interactive(
                     KeyCode::Left | KeyCode::Right if pending.is_none() => {
                         let len = app.overview.as_ref().map_or(0, |v| v.server_ids.len());
                         if len > 0 {
+                            let previous = app.selected_server;
                             app.selected_server = (app.selected_server
                                 + if key.code == KeyCode::Right {
                                     1
@@ -845,6 +848,10 @@ fn interactive(
                                     len - 1
                                 })
                                 % len;
+                            if previous != app.selected_server {
+                                drop(background.take());
+                                next_section_refresh = Instant::now();
+                            }
                             request = Some(Request::Overview(
                                 app.server().map(str::to_owned),
                                 app.window(),
@@ -852,6 +859,7 @@ fn interactive(
                         }
                     }
                     KeyCode::Char('r') => {
+                        next_section_refresh = Instant::now();
                         request = Some(Request::Overview(
                             app.server().map(str::to_owned),
                             app.window(),
@@ -889,18 +897,19 @@ fn interactive(
                 }
             }
         }
-        if app.viewing_backups()
-            && Instant::now() >= next_backup_refresh
+        if Instant::now() >= next_section_refresh
             && background.is_none()
             && pending.is_none()
-            && let (Some(b), Some(server)) = (&backend, app.server())
+            && request.is_none()
+            && let (Some(b), Some(server), Some(command)) =
+                (&backend, app.server(), app.live_section())
         {
-            next_backup_refresh = Instant::now() + Duration::from_secs(5);
+            next_section_refresh = Instant::now() + Duration::from_secs(5);
             background = Some(Pending::start(
                 b.clone(),
                 Request::Console {
                     server: server.into(),
-                    command: "backup-status".into(),
+                    command: command.into(),
                 },
             ));
         }
@@ -928,6 +937,11 @@ fn interactive(
         if pending.is_none()
             && let (Some(b), Some(request)) = (&backend, request)
         {
+            if matches!(&request, Request::Console { .. })
+                && background.as_ref().is_some_and(|work| !work.overview)
+            {
+                drop(background.take());
+            }
             next_refresh = Instant::now() + Duration::from_secs(5);
             pending = Some(Pending::start(b.clone(), request));
             app.loading = true;
