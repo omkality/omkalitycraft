@@ -22,8 +22,9 @@ import org.lwjgl.input.Keyboard;
 public final class StorageSortInput {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void keyboard(GuiScreenEvent.KeyboardInputEvent.Pre event) {
+        GuiScreen screen = event.getGui();
         if (Keyboard.getEventKey() != Keyboard.KEY_Z || !Keyboard.getEventKeyState()
-            || !storage(event.getGui())) {
+            || isMeTerminal(screen) || !storage(screen)) {
             return;
         }
         event.setCanceled(true);
@@ -54,6 +55,17 @@ public final class StorageSortInput {
         return screen instanceof GuiContainer && Loader.isModLoaded("inventorytweaks")
             && Minecraft.func_71410_x().field_71439_g != null
             && InvTweaks.getCurrentContainerManager().hasSection(ContainerSection.CHEST);
+    }
+
+    private static boolean isMeTerminal(GuiScreen screen) {
+        // AE2 appends virtual display slots after the player inventory. Inventory
+        // Tweaks' unknown-container fallback then misclassifies player slots as CHEST.
+        for (Class<?> type = screen.getClass(); type != null; type = type.getSuperclass()) {
+            if ("appeng.client.gui.implementations.GuiMEMonitorable".equals(type.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private StorageSortInput() {}
