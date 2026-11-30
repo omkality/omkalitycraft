@@ -1,4 +1,4 @@
-"""Owner admission barrier for one immutable source; no candidate promotion."""
+"""Owner admission barrier and closed handoff of one active loopback source."""
 
 import hashlib
 import json
@@ -9,7 +9,11 @@ from uuid import uuid4
 
 from omk.backups.backup_store import _sync_directory
 from omk.deployment import ingress_config as deployment
-from omk.deployment.ingress_template import LABEL, valid_maintenance_reason
+from omk.deployment.ingress_template import (
+    LABEL,
+    backend_name,
+    valid_maintenance_reason,
+)
 from omk.labs.recovery.recovery_console import RecoveryConsole
 from omk.owner import (
     admin_backups as backups,
@@ -84,7 +88,7 @@ def worker(
         "schema": 1,
         "action": action,
         "config_sha256": value["config_sha256"],
-        "backend": target["container"],
+        "backend": backend_name(spec, target["container"]),
         "port": spec["backend_port"],
         "rcon_port": value["rcon_port"],
         "source_required": source_required,
@@ -182,12 +186,14 @@ def read(config, operation):
         "updated_at",
         "result",
     }
+    if r.get("wanted") == "rebind":
+        keys.add("replacement")
     if (
         type(r.get("schema")) is not int
         or r["schema"] != 1
         or r.get("operation") != operation
         or set(r) - {"reason"} != keys
-        or r["wanted"] not in {"open", "closed"}
+        or r["wanted"] not in {"open", "closed", "rebind"}
         or (
             "reason" in r
             and (r["wanted"] != "closed" or not valid_maintenance_reason(r["reason"]))
@@ -196,6 +202,10 @@ def read(config, operation):
         or r["server"] not in config.servers
     ):
         raise AdminError("Invalid ingress journal")
+    if r["wanted"] == "rebind":
+        from omk.deployment import ingress_rebind  # noqa: PLC0415
+
+        ingress_rebind.validate_record(r)
     return r
 
 
@@ -298,8 +308,8 @@ def operator_disk(config, server, target, binding):
     return proof
 
 
-def source_ready(config, server, value):
-    binding = maintenance.binding(config, server)
+def running_source(value, binding):
+    """Confirm that this exact source boot reached Forge readiness."""
     source = maintenance.snapshot(value["target"], binding)
     if not source["running"] or source["container"] != value["proxy"]["source_id"]:
         raise AdminError("Ingress opening requires the same running source")
@@ -318,6 +328,12 @@ def source_ready(config, server, value):
         )
     ):
         raise AdminError("Source boot lacks clean readiness")
+    return source
+
+
+def source_ready(config, server, value):
+    binding = maintenance.binding(config, server)
+    source = running_source(value, binding)
     console, password = maintenance.credential(config, server)
     RecoveryConsole(console, password).ready()
     adapter = nightly.adapter(config, server)
@@ -355,7 +371,7 @@ def backend_address(value):
 def plan(config, server, wanted, environment=None, *, _operation=None, reason=None):
     with backups.locked(config):
         operation = backups.planned_id(config, "ingress", _operation)
-        if wanted not in {"open", "closed"}:
+        if wanted not in {"open", "closed", "rebind"}:
             raise AdminError("Invalid ingress target state")
         if reason is not None and (
             wanted != "closed"
@@ -366,6 +382,10 @@ def plan(config, server, wanted, environment=None, *, _operation=None, reason=No
         policy = maintenance.settings(environment)
         if len(records(config)) >= policy["journal_count"]:
             raise AdminError("Archive terminal ingress history before planning")
+        if wanted == "rebind":
+            from omk.deployment import ingress_rebind  # noqa: PLC0415
+
+            return ingress_rebind.plan(config, server, operation, policy)
         if wanted == "open":
             operations_clear(config, server)
         value, before = capture(config, server)
@@ -434,12 +454,23 @@ def confirm(config, r):
         time.sleep(r["lifecycle"]["poll_milliseconds"] / 1000)
 
 
+def require_fresh(r):
+    """Reject a new write against an expired ingress plan."""
+    age = (datetime.now(UTC) - datetime.fromisoformat(r["created_at"])).total_seconds()
+    if not 0 <= age <= r["lifecycle"]["plan_ttl_seconds"]:
+        raise AdminError("Ingress plan expired")
+
+
 def execute(config, operation, action):
     with backups.locked(config):
         r = read(config, operation)
         if action == "status":
             return status(r)
         journal_history.writable(config, "ingress", operation)
+        if r["wanted"] == "rebind":
+            from omk.deployment import ingress_rebind  # noqa: PLC0415
+
+            return ingress_rebind.execute(config, r, action)
         if action == "cancel":
             value = current(config, r, allow_new_boot=True)
             if r["stage"] in TERMINAL or not worker(config, value)["closed"]:
@@ -452,11 +483,7 @@ def execute(config, operation, action):
             return confirm(config, r)
         if action != "apply" or r["stage"] != "planned":
             raise AdminError("Ingress command was already attempted or is unsupported")
-        age = (
-            datetime.now(UTC) - datetime.fromisoformat(r["created_at"])
-        ).total_seconds()
-        if not 0 <= age <= r["lifecycle"]["plan_ttl_seconds"]:
-            raise AdminError("Ingress plan expired")
+        require_fresh(r)
         value = current(config, r)
         opening = r["wanted"] == "open"
         if opening:
@@ -502,13 +529,13 @@ def abandon_close_plan(config, operation):
 
 def add_parser(actions):
     sub = actions.add_parser(
-        "ingress", help="Owner loopback admission barrier; no promotion"
+        "ingress", help="Owner loopback admission and closed source handoff"
     ).add_subparsers(dest="ingress_action", required=True)
     for name in ("prepare", "inspect"):
         sub.add_parser(name).add_argument("--server", required=True)
     p = sub.add_parser("plan")
     p.add_argument("--server", required=True)
-    p.add_argument("--state", choices=["open", "closed"], required=True)
+    p.add_argument("--state", choices=["open", "closed", "rebind"], required=True)
     p.add_argument("--reason", choices=["maintenance", "restart", "wipe"])
     for name in ("apply", "verify", "status", "cancel"):
         sub.add_parser(name).add_argument("--operation", required=True)

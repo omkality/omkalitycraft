@@ -5,6 +5,7 @@ import json
 import os
 import re
 import tomllib
+from functools import partial
 from pathlib import Path
 
 from omk.backups.cold_backup_worker import digest
@@ -38,7 +39,7 @@ def validate_entries(config, entries):
     for item in entries.values():
         if (
             not isinstance(item, dict)
-            or set(item) - {"maintenance_messages"} != required
+            or set(item) - {"backend", "maintenance_messages"} != required
             or type(item.get("maintenance_messages", False)) is not bool
         ):
             raise AdminError("Invalid ingress entry")
@@ -57,6 +58,13 @@ def validate_entries(config, entries):
             )
         ):
             raise AdminError("Invalid explicit ingress resource")
+        if "backend" in item and (
+            not isinstance(item["backend"], str)
+            or not re.fullmatch(
+                r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", item["backend"]
+            )
+        ):
+            raise AdminError("Invalid stable ingress backend name")
         if item["network"] in {"host", "bridge", "none"} or not (
             re.fullmatch(r"omkality\.[a-z0-9_.-]{1,64}", item["network_label"])
             or item["network_label"] == "com.docker.compose.project"
@@ -84,7 +92,7 @@ def validate_entries(config, entries):
     return containers, controls, ports
 
 
-def definition(config, server):
+def definition(config, server, *, replacement=False):
     path = _private_path(config.private, "ingress.toml")
     if not regular(path, config.private) or (
         os.name != "nt" and path.stat().st_mode & 0o077
@@ -106,8 +114,14 @@ def definition(config, server):
     containers, controls, ports = validate_entries(config, doc["servers"])
     forbidden = set()
     source_names = set()
-    for name in owner_volumes.document(config, "backups.toml"):
-        t = backups.target_for(config, name)
+    if replacement:
+        _, targets = backups.read_targets(config, replacement=True)
+        lookup = partial(backups.target_for, replacement=True)
+    else:
+        targets = owner_volumes.document(config, backups.TARGET_FILE)
+        lookup = backups.target_for
+    for name in targets:
+        t = lookup(config, name)
         forbidden.update((t["data_volume"], t["store_volume"]))
         source_names.add(t["container"])
     for filename in owner_volumes.FILES:
@@ -278,13 +292,39 @@ def _maintenance_container(spec, image):
     return data["Id"]
 
 
-def capture(config, server, policy=None):
+def _unique_backend_alias(source, network, spec, name):
+    if "backend" not in spec or not source["State"]["Running"]:
+        return
+    members = json.loads(backups.docker("network", "inspect", network["id"]))[0][
+        "Containers"
+    ]
+    if source["Id"] not in (members or {}) or len(members) > 128:
+        raise AdminError("Cannot verify stable backend alias in the private bridge")
+    peers = set(members) - {source["Id"]}
+    if not peers:
+        return
+    rows = json.loads(backups.docker("inspect", "--type", "container", *sorted(peers)))
+    if {row["Id"] for row in rows} != peers:
+        raise AdminError("Private bridge membership changed")
+    for row in rows:
+        endpoint = row["NetworkSettings"]["Networks"].get(spec["network"], {})
+        peer_names = [
+            row["Name"].removeprefix("/"),
+            *(endpoint.get("Aliases") or []),
+            *(endpoint.get("DNSNames") or []),
+        ]
+        if name in {peer_name.casefold() for peer_name in peer_names}:
+            raise AdminError("Stable backend alias belongs to another container")
+
+
+def capture(config, server, policy=None, *, replacement=False):
     from omk.deployment import candidate_slot_spec  # noqa: PLC0415
     from omk.owner import admin_maintenance as maintenance  # noqa: PLC0415
 
     backups.local_engine()
-    spec = definition(config, server)
-    target = backups.target_for(config, server)
+    options = {"replacement": True} if replacement else {}
+    spec = definition(config, server, **options)
+    target = backups.target_for(config, server, **options)
     binding = maintenance.binding(config, server)
     policy = template.settings() if policy is None else policy
     if spec["backend_port"] == binding["rcon_container_port"]:
@@ -292,7 +332,20 @@ def capture(config, server, policy=None):
     source = json.loads(
         backups.docker("inspect", "--type", "container", target["container"])
     )[0]
-    maintenance.snapshot(target, binding)
+    boot = maintenance.snapshot(target, binding)
+    if (
+        boot["container"] != source["Id"]
+        or boot["running"] != source["State"]["Running"]
+    ):
+        raise AdminError("Source lifecycle changed during ingress inspection")
+    if "backend" in spec and any(
+        mount.get("Target") == "/srv"
+        and (mount.get("VolumeOptions") or {}).get("Subpath")
+        for mount in source["HostConfig"].get("Mounts") or []
+    ):
+        raise AdminError(
+            "Stable ingress backends must use the root of their game volume"
+        )
     if set(source["NetworkSettings"]["Networks"]) != {spec["network"]} or any(
         b.get("HostIp") not in {"127.0.0.1", "::1"}
         for bindings in (source["HostConfig"].get("PortBindings") or {}).values()
@@ -300,6 +353,16 @@ def capture(config, server, policy=None):
     ):
         raise AdminError(
             "The game source must have private networking and loopback-only published ports"
+        )
+    name = template.backend_name(spec, target["container"])
+    endpoint = source["NetworkSettings"]["Networks"][spec["network"]]
+    if (
+        boot["running"]
+        and name != target["container"]
+        and name not in (endpoint.get("Aliases") or [])
+    ):
+        raise AdminError(
+            "Running source lacks the configured stable Docker network alias"
         )
     folder = _private_path(config.private, spec["config_dir"])
     path = folder / "haproxy.cfg"
@@ -330,6 +393,7 @@ def capture(config, server, policy=None):
         != network["id"]
     ):
         raise AdminError("Source private bridge identity changed")
+    _unique_backend_alias(source, network, spec, name)
     volumes = json.loads(backups.docker("volume", "inspect", spec["control_volume"]))
     if (
         len(volumes) != 1

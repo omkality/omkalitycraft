@@ -102,9 +102,14 @@ def docker_log_config(policy):
     }
 
 
+def backend_name(spec, container):
+    """Use the stable Docker DNS name when one was explicitly configured."""
+    return spec.get("backend", container)
+
+
 def render(spec, policy, backend):
     # The backend name is validated by the controller, never arbitrary HAProxy text.
-    route = f"server source {backend}:{spec['backend_port']} check inter 1s"
+    route = f"server source {backend_name(spec, backend)}:{spec['backend_port']} check inter 1s"
     fallback = (
         f"    server maintenance unix@{MAINTENANCE_SOCKET} backup\n"
         if spec.get("maintenance_messages")

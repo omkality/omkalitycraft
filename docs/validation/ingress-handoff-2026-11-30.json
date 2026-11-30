@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "date": "2026-11-30",
+  "scope": "Journaled ingress handoff between prepared local Forge/Drasl sources using a synthetic NBT format change",
+  "dj2_pack": "2.23.4",
+  "fix_versions": [
+    "0.1.20",
+    "0.1.21",
+    "0.1.20"
+  ],
+  "client_scope": "Minecraft Forge protocol lab actor and locally signed manifest fixture",
+  "subnet_scope": "Disposable Docker bridge and a loopback-only HAProxy frontend",
+  "same_live_proxy_with_three_distinct_backends": true,
+  "confirmed_open_close_operations": 6,
+  "confirmed_closed_binding_operations": 2,
+  "atomic_write_response_loss_reconciled": true,
+  "duplicate_case_insensitive_docker_dns_name_rejected": true,
+  "blocked_status_samples_while_direct_forge_responded": {
+    "original": 14,
+    "restored": 85,
+    "updated": 95
+  },
+  "previous_proof_rejected_after_each_backend_change": true,
+  "same_online_mode_uuid_all_phases": true,
+  "same_drasl_container_and_state_volume": true,
+  "existing_sessions_survived_admission_close": true,
+  "distinct_successful_game_volumes": 3,
+  "saves": {
+    "original": {
+      "world_sha256": "db147de16ac52d2434559c7b51d64c05e41bb06b10d1e66ce7f8de3790dcb439",
+      "fixture_sha256": "dee66a4a5289869d78b35f82d47084d3f5564a7cc240b79cf0d71ff92c872394",
+      "schema": 1,
+      "fixture_value": 17,
+      "emeralds": 7,
+      "xp_level": 17,
+      "quests": [
+        1
+      ],
+      "forge_ready_seconds": 118
+    },
+    "updated": {
+      "world_sha256": "7c8f2f23eedfecf54cd7e6718fe68ad9567a964baa7fec196940ce620727299a",
+      "fixture_sha256": "70cd6ba53ca05d67fe067e3dd9445d6f227d2fe3a155833a814f08056fe0a7c4",
+      "schema": 2,
+      "fixture_value": 17,
+      "emeralds": 9,
+      "xp_level": 20,
+      "quests": [
+        1,
+        2
+      ],
+      "forge_ready_seconds": 112.2
+    },
+    "restored": {
+      "world_sha256": "83933516b32d3d328e5da0b1595aa324afe71158a8bfec1700679d017cb63564",
+      "fixture_sha256": "dee66a4a5289869d78b35f82d47084d3f5564a7cc240b79cf0d71ff92c872394",
+      "schema": 1,
+      "fixture_value": 17,
+      "emeralds": 7,
+      "xp_level": 17,
+      "quests": [
+        1
+      ],
+      "forge_ready_seconds": 112.1
+    }
+  },
+  "rollback_journal_seconds": 70.7,
+  "registry_groups_compared": 46,
+  "ftb_team_home_and_claim_preserved": true,
+  "disposable_scopes_removed": true,
+  "focused_checks": {
+    "linux": 386,
+    "windows": 330,
+    "windows_skipped": 56
+  }
+}
