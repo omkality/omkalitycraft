@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "date": "2026-11-30",
+  "scope": "Loopback HAProxy cutover with actual Forge/Drasl and a private synthetic incompatible NBT save",
+  "dj2_pack": "2.23.4",
+  "fix_versions": [
+    "0.1.20",
+    "0.1.21",
+    "0.1.20"
+  ],
+  "client_scope": "Minecraft Forge protocol lab actor and locally signed manifest fixture",
+  "subnet_scope": "Disposable Docker bridge and a loopback-only HAProxy frontend",
+  "same_live_proxy_with_three_distinct_backends": true,
+  "confirmed_open_close_operations": 6,
+  "blocked_status_samples_while_direct_forge_responded": {
+    "original": 8,
+    "restored": 58,
+    "updated": 62
+  },
+  "previous_proof_rejected_after_each_backend_change": true,
+  "same_online_mode_uuid_all_phases": true,
+  "same_drasl_container_and_state_volume": true,
+  "existing_sessions_survived_admission_close": true,
+  "distinct_successful_game_volumes": 3,
+  "saves": {
+    "original": {
+      "world_sha256": "66095ff688b961e64da67e5854f1f90130e4173529adbd3878347f4e5c2590bc",
+      "fixture_sha256": "dee66a4a5289869d78b35f82d47084d3f5564a7cc240b79cf0d71ff92c872394",
+      "schema": 1,
+      "fixture_value": 17,
+      "emeralds": 7,
+      "xp_level": 17,
+      "quests": [
+        1
+      ],
+      "forge_ready_seconds": 117.5
+    },
+    "updated": {
+      "world_sha256": "d46f9e2ea85b9b66142303eaa68f751cd513e2a0053b4cc8913442d2410ce9b4",
+      "fixture_sha256": "70cd6ba53ca05d67fe067e3dd9445d6f227d2fe3a155833a814f08056fe0a7c4",
+      "schema": 2,
+      "fixture_value": 17,
+      "emeralds": 9,
+      "xp_level": 20,
+      "quests": [
+        1,
+        2
+      ],
+      "forge_ready_seconds": 113.3
+    },
+    "restored": {
+      "world_sha256": "b97c214d394e86213d4a68db1ccccc94188a1dfafcf5bed49e893a009234c72d",
+      "fixture_sha256": "dee66a4a5289869d78b35f82d47084d3f5564a7cc240b79cf0d71ff92c872394",
+      "schema": 1,
+      "fixture_value": 17,
+      "emeralds": 7,
+      "xp_level": 17,
+      "quests": [
+        1
+      ],
+      "forge_ready_seconds": 111.2
+    }
+  },
+  "incompatible_copy_rejected": {
+    "exit_code": 0,
+    "ready": false,
+    "schema_file_unchanged": true,
+    "seconds": 86.1
+  },
+  "rollback_journal_seconds": 64.9,
+  "registry_groups_compared": 46,
+  "ftb_team_home_and_claim_preserved": true,
+  "disposable_scopes_removed": true,
+  "focused_checks": {
+    "linux": 361,
+    "windows": 283,
+    "windows_skipped": 78
+  }
+}
