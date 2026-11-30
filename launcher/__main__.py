@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 from launcher.accounts import AccountService
 from launcher.app import LauncherLocks, LauncherWindow
 from launcher.branding import install_branding
+from launcher.discord_presence import APPLICATION_ID
 from launcher.game import GameRunner
 from launcher.install import Installer, ReleaseClient
 from launcher.paths import default_data_dir
@@ -169,6 +170,7 @@ def main() -> int:
             runner=GameRunner(root, report_origin=report_origin),
             status_origin=config["api_url"],
             update_warning=update_warning,
+            discord_application_id=APPLICATION_ID,
         )
         window.setWindowTitle(f"OmkalityCraft · {VERSION}")
 
