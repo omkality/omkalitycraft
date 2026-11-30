@@ -198,7 +198,8 @@ def volume(target, store=False):
     }
 
 
-def checkpoint(target):
+def checkpoint(target, *, store_target=None):
+    """Verify a cleanly stopped game and its independently owned backup store."""
     # Only metadata whitelist below enters the journal; never Config.Env/Args.
     rows = json.loads(docker("inspect", "--type", "container", target["container"]))
     if len(rows) != 1:
@@ -230,7 +231,7 @@ def checkpoint(target):
     if active.strip():
         raise AdminError("Source volume is mounted by a running container")
     source = volume(target)
-    store = volume(target, True)
+    store = volume(target if store_target is None else store_target, True)
     log_config = host.get("LogConfig", {})
     options = log_config.get("Config", {})
     maximum = re.fullmatch(r"([0-9]{1,5})([km])", options.get("max-size", ""))

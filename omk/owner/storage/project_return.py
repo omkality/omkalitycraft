@@ -9,17 +9,20 @@ import json
 import os
 import re
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 from omk.backups.backup_store import _directory, _sync_directory
 from omk.game import project_policy as policy
 from omk.owner import admin_backups as owner
 from omk.owner.admin import AdminError, _private_path, _read_json, _write_private
-from omk.owner.storage import project_stage as raw
+from omk.owner.storage import (
+    project_files,
+    project_stage as raw,
+)
 from omk.shared.fs import regular, resolved
 
-CANDIDATE_DIRECTORIES = (".omk/tmp", ".omk/java-home")
+CANDIDATE_DIRECTORIES = project_files.CANDIDATE_DIRECTORIES
 PHASES = {
     "planned",
     "raw-requested",
@@ -118,7 +121,10 @@ def read(config, operation):
             or not isinstance(candidate, dict)
             or set(candidate) != {"root", "fence_sha256", "stage"}
             or not isinstance(candidate["root"], str)
-            or not Path(candidate["root"]).is_absolute()
+            or not (
+                PurePosixPath(candidate["root"]).is_absolute()
+                or Path(candidate["root"]).is_absolute()
+            )
             or not isinstance(candidate["fence_sha256"], str)
             or not re.fullmatch(r"[a-f0-9]{64}", candidate["fence_sha256"])
             or candidate["stage"] not in ("copy-requested", "files-verified")
@@ -331,7 +337,7 @@ def _candidate_fences(r, checkpoint, candidate_checkpoint):
 
 def _check_candidate_files(candidate, inventory, settings):
     runtime, modes, world = inventory
-    raw._check_game_files(
+    project_files.check_game_files(
         candidate, runtime, modes, world, settings, required_dirs=CANDIDATE_DIRECTORIES
     )
     if any(

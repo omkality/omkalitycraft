@@ -11,7 +11,10 @@ from uuid import uuid4
 
 from omk.backups.backup_store import _sync_directory
 from omk.backups.cold_backup_worker import digest
-from omk.deployment import candidate_slot_spec as template
+from omk.deployment import (
+    candidate_slot_spec as template,
+    project_candidate_slot,
+)
 from omk.labs.recovery.recovery_console import (
     ConsoleConfig,
     ConsoleError,
@@ -60,7 +63,6 @@ def read(config, operation):
         "schema",
         "operation",
         "server",
-        "resource_operation",
         "parent_sha256",
         "spec",
         "policy",
@@ -83,12 +85,35 @@ def read(config, operation):
         or not required <= set(r)
         or set(r)
         - required
-        - {"initial", "boot", "stop_boot", "checkpoint", "release_logs"}
+        - {
+            "initial",
+            "boot",
+            "stop_boot",
+            "checkpoint",
+            "release_logs",
+            "resource_operation",
+            "project_return",
+        }
         or r.get("stage") not in STAGES
-        or not isinstance(r.get("resource_operation"), str)
-        or not re.fullmatch(r"[a-f0-9]{32}", r["resource_operation"])
+        or len(set(r) & {"resource_operation", "project_return"}) != 1
     ):
         raise AdminError("Invalid candidate slot journal")
+    if "resource_operation" in r:
+        if not isinstance(r["resource_operation"], str) or not re.fullmatch(
+            r"[a-f0-9]{32}", r["resource_operation"]
+        ):
+            raise AdminError("Invalid candidate resource operation")
+    else:
+        selection = r["project_return"]
+        if (
+            not isinstance(selection, dict)
+            or set(selection) != {"operation", "volume"}
+            or not isinstance(selection["operation"], str)
+            or not re.fullmatch(r"[a-f0-9]{32}", selection["operation"])
+            or not isinstance(selection["volume"], str)
+            or not backups.RESOURCE.fullmatch(selection["volume"])
+        ):
+            raise AdminError("Invalid candidate project return")
     return r
 
 
@@ -108,7 +133,7 @@ def records(config):
 
 def require_clear(config, resource_operation):
     if any(
-        r["resource_operation"] == resource_operation and r["stage"] != "released"
+        r.get("resource_operation") == resource_operation and r["stage"] != "released"
         for r in records(config)
     ):
         raise AdminError(
@@ -116,12 +141,20 @@ def require_clear(config, resource_operation):
         )
 
 
+def require_project_clear(config, server):
+    """Keep the original server stopped while a project trial is pending."""
+    if any(
+        r["server"] == server and "project_return" in r and r["stage"] != "released"
+        for r in records(config)
+    ):
+        raise AdminError("Release the project candidate before starting the source")
+
+
 def status(r):
-    return {
+    result = {
         "ok": True,
         "operation": r["operation"],
         "server": r["server"],
-        "resource_operation": r["resource_operation"],
         "stage": r["stage"],
         "container_id": r.get("initial", {}).get("id"),
         "game_address": "127.0.0.1:" + str(r["spec"]["game_host_port"]),
@@ -130,17 +163,32 @@ def status(r):
         "promoted": False,
         "ready_for_players": False,
     }
+    if "project_return" in r:
+        result["return_operation"] = r["project_return"]["operation"]
+    else:
+        result["resource_operation"] = r["resource_operation"]
+    return result
+
+
+def _parent_record(config, r):
+    if "project_return" in r:
+        return project_candidate_slot.record(config, r["project_return"])
+    p = staging.read_record(config, r["resource_operation"])
+    if p["stage"] != "runtime-ready":
+        raise AdminError("Candidate launch requires completed runtime preparation")
+    return p
 
 
 def parent(config, r, container=None):
-    p = staging.read_record(config, r["resource_operation"])
-    if (
-        p["stage"] != "runtime-ready"
-        or p["server"] != r["server"]
-        or digest(p) != r["parent_sha256"]
-    ):
+    p = _parent_record(config, r)
+    if p["server"] != r["server"] or digest(p) != r["parent_sha256"]:
         raise AdminError("Candidate parent operation changed or was abandoned")
-    staging.stable(config, p, **({"allowed_container": container} if container else {}))
+    if "project_return" in r:
+        project_candidate_slot.stable(p, allowed_container=container)
+    else:
+        staging.stable(
+            config, p, **({"allowed_container": container} if container else {})
+        )
     return p
 
 
@@ -268,12 +316,25 @@ def snapshot(r, p, *, lookup=None):
 
 
 def runtime_proof(config, r, p, container=None):
-    # Full receipt verification plus template pins/properties, always readonly.
-    value = staging.worker(
-        p, "runtime-verify", **({"allowed_container": container} if container else {})
+    # Recheck the sealed bytes and template on a read-only mount before any boot.
+    binding = {k: r["spec"][k] for k in ("game_container_port", "rcon_container_port")}
+    binding.update(
+        template_sha256=r["template_sha256"], logging_sha256=r["logging_sha256"]
     )
-    request = {
-        "runtime": {
+    request = {"binding": binding}
+    mounts = [(p["target"]["data_volume"], "target")]
+    if "project_return" in r:
+        value = p["project_proof"]
+        request["project"] = value
+        settings = backups.settings()
+    else:
+        value = staging.worker(
+            p,
+            "runtime-verify",
+            **({"allowed_container": container} if container else {}),
+        )
+        settings = p["settings"]
+        request["runtime"] = {
             "schema": 1,
             "action": "runtime-verify",
             "operation": p["operation"],
@@ -281,22 +342,19 @@ def runtime_proof(config, r, p, container=None):
             "dimension": p["dimension"],
             "position": "auto",
             "snapshot": p["snapshot"],
-            "world_max_bytes": p["settings"]["world_max_bytes"],
+            "world_max_bytes": settings["world_max_bytes"],
             "preflight_options": p["preflight_options"],
             "policy": {
-                k: p["settings"][k]
-                for k in ["max_bytes", "max_count", "staging_bytes", "reserve_bytes"]
+                k: settings[k]
+                for k in ("max_bytes", "max_count", "staging_bytes", "reserve_bytes")
             },
             "expected": p["expected"],
             "runtime_expected": p["runtime_expected"],
-        },
-        "binding": {
-            k: r["spec"][k] for k in ["game_container_port", "rcon_container_port"]
-        },
-    }
-    request["binding"].update(
-        template_sha256=r["template_sha256"], logging_sha256=r["logging_sha256"]
-    )
+        }
+        mounts += [
+            (p["source"]["data_volume"], "server"),
+            (p["source"]["store_volume"], "backup"),
+        ]
     args = [
         "run",
         "--rm",
@@ -315,19 +373,15 @@ def runtime_proof(config, r, p, container=None):
         "--security-opt",
         "no-new-privileges:true",
         "--memory",
-        str(p["settings"]["helper_memory_mib"]) + "m",
+        str(settings["helper_memory_mib"]) + "m",
         "--cpus",
-        str(p["settings"]["helper_cpus"]),
+        str(settings["helper_cpus"]),
         "--pids-limit",
         "32",
         "--log-driver",
         "none",
     ]
-    for name, destination in [
-        (p["source"]["data_volume"], "server"),
-        (p["source"]["store_volume"], "backup"),
-        (p["target"]["data_volume"], "target"),
-    ]:
+    for name, destination in mounts:
         args += ["--mount", f"type=volume,source={name},target=/{destination},readonly"]
     for name in ["omk", "launcher", "profiles"]:
         args += [
@@ -345,7 +399,7 @@ def runtime_proof(config, r, p, container=None):
         "-m",
         "omk.deployment.candidate_slot_worker",
         stdin=json.dumps(request),
-        timeout=p["settings"]["timeout_seconds"],
+        timeout=settings["timeout_seconds"],
         allowed_codes=(0, 1),
     )
     if len(raw.encode()) > 65536:
@@ -359,14 +413,28 @@ def runtime_proof(config, r, p, container=None):
         raise AdminError(
             "Candidate template proof refused; inspect private runtime and binding"
         )
+    if "project_return" in r:
+        project_candidate_slot.stable(p, allowed_container=container)
     return proof["proof"]
 
 
 def plan(config, resource_operation, environment=None):
+    """Plan a loopback candidate from a prepared resource reset."""
+    return _plan(config, {"resource_operation": resource_operation}, environment)
+
+
+def plan_project(config, return_operation, volume, environment=None):
+    """Plan a loopback candidate from a verified project return."""
+    return _plan(
+        config,
+        {"project_return": {"operation": return_operation, "volume": volume}},
+        environment,
+    )
+
+
+def _plan(config, selection, environment):
     with backups.locked(config):
-        p = staging.read_record(config, resource_operation)
-        if p["stage"] != "runtime-ready":
-            raise AdminError("Candidate launch requires completed runtime preparation")
+        p = _parent_record(config, selection)
         rows = records(config)
         lifecycle = maintenance.settings(environment)
         if len(rows) >= lifecycle["journal_count"] or any(
@@ -375,7 +443,10 @@ def plan(config, resource_operation, environment=None):
             raise AdminError(
                 "Resolve existing candidate slots or archive terminal history"
             )
-        staging.stable(config, p)
+        if "project_return" in selection:
+            project_candidate_slot.stable(p)
+        else:
+            staging.stable(config, p)
         spec = template.definition(config, p["server"])
         policy = template.settings(environment)
         for name in config.servers:
@@ -393,17 +464,22 @@ def plan(config, resource_operation, environment=None):
             )
         public = template.metadata(config, spec)
         _, profile_sha = template.profile()
+        image = template.image(p["target"]["image"])
+        if "project_return" in selection and image["id"] != p["target"]["image"]:
+            raise AdminError(
+                "Candidate image differs from the selected project release"
+            )
         r = {
             "schema": 1,
             "operation": uuid4().hex,
             "server": p["server"],
-            "resource_operation": resource_operation,
+            **selection,
             "parent_sha256": digest(p),
             "spec": spec,
             "policy": policy,
             "lifecycle": lifecycle,
             "network": template.network(spec),
-            "image": template.image(p["target"]["image"]),
+            "image": image,
             "metadata_sha256": digest(public),
             "template_sha256": profile_sha,
             "logging_sha256": hashlib.sha256(
@@ -470,7 +546,7 @@ def creation(config, r, p):
 
 
 def capture_created(config, r):
-    p = staging.read_record(config, r["resource_operation"])
+    p = _parent_record(config, r)
     snap = snapshot(r, p, lookup=r["spec"]["container"])
     if (
         snap["status"] != "created"
@@ -552,19 +628,27 @@ def wait_stopped(config, r):
         if s["started"] != r["stop_boot"]["started"]:
             raise AdminError("Candidate restarted during stop")
         if not s["running"]:
-            target = {
-                **p["source"],
-                "container": s["id"],
-                "data_volume": p["target"]["data_volume"],
-                "source_owner": p["target"]["owner"],
-                "label": p["target"]["label"],
-            }
-            r["checkpoint"] = backups.checkpoint(target)
+            r["checkpoint"] = _stop_checkpoint(r, p, s["id"])
             save(config, r, "stopped")
             return status(r)
         if time.monotonic() >= deadline:
             raise AdminError("Candidate stop unconfirmed; no force kill was sent")
         time.sleep(r["lifecycle"]["poll_milliseconds"] / 1000)
+
+
+def _stop_checkpoint(r, p, container):
+    source, candidate = p["source"], p["target"]
+    target = {
+        **source,
+        "container": container,
+        "data_volume": candidate["data_volume"],
+        "source_owner": candidate["owner"],
+        "label": candidate["label"],
+    }
+    if "project_return" in r:
+        target["image"] = candidate["image"]
+        return backups.checkpoint(target, store_target=source)
+    return backups.checkpoint(target)
 
 
 def log_path(config, r):
@@ -676,16 +760,8 @@ def request_release(config, r, p, environment):
     s = snapshot(r, p)
     if s["running"] or (r["stage"] == "created" and s != r["initial"]):
         raise AdminError("Candidate lifecycle changed before release")
-    if r["stage"] == "stopped":
-        t = {
-            **p["source"],
-            "container": cid,
-            "data_volume": p["target"]["data_volume"],
-            "source_owner": p["target"]["owner"],
-            "label": p["target"]["label"],
-        }
-        if backups.checkpoint(t) != r["checkpoint"]:
-            raise AdminError("Candidate clean stop changed")
+    if r["stage"] == "stopped" and _stop_checkpoint(r, p, cid) != r["checkpoint"]:
+        raise AdminError("Candidate clean stop changed")
     logs = backups.docker("logs", "--tail", "4000", cid)
     if len(logs.encode()) > r["policy"]["log_bytes"]:
         raise AdminError("Candidate logs exceed retention bound")
@@ -699,9 +775,12 @@ def request_release(config, r, p, environment):
     return reconcile_release(config, r)
 
 
-def execute(config, operation, action, environment=None):
+def execute(config, operation, action, environment=None, *, project=False):
+    """Advance the selected owner workflow, or inspect a recorded transition."""
     with backups.locked(config):
         r = read(config, operation)
+        if project != ("project_return" in r):
+            raise AdminError("Candidate belongs to another owner workflow")
         if action == "status" or (action == "release" and r["stage"] == "released"):
             return status(r)
         if action == "reconcile" and r["stage"] == "create-requested":
@@ -717,3 +796,24 @@ def execute(config, operation, action, environment=None):
         if handler is None:
             raise AdminError("Unsupported candidate action")
         return handler(config, r, p, environment)
+
+
+def add_project_parser(actions):
+    """Register the owner commands for a loopback project-return trial."""
+    project = actions.add_parser(
+        "project-candidates", help="Run a verified project return on loopback"
+    )
+    commands = project.add_subparsers(dest="project_candidate_action", required=True)
+    trial = commands.add_parser("plan")
+    trial.add_argument("--return-operation", required=True)
+    trial.add_argument("--volume", required=True)
+    for action in ("create", "start", "status", "stop", "reconcile", "release"):
+        commands.add_parser(action).add_argument("--operation", required=True)
+
+
+def run_project(config, args):
+    """Dispatch an owner project trial operation."""
+    action = args.project_candidate_action
+    if action == "plan":
+        return plan_project(config, args.return_operation, args.volume)
+    return execute(config, args.operation, action, project=True)
