@@ -66,6 +66,26 @@ def _json_read(path):
     return json.loads(path.read_bytes())
 
 
+def read_snapshot_manifest(archive, metadata):
+    """Read the bounded manifest shared by stored and exported world snapshots."""
+    manifest = _json_read(metadata)
+    if (
+        not isinstance(manifest, dict)
+        or set(manifest) != {"schema", "sequence", "sha256", "files", "bytes"}
+        or type(manifest["schema"]) is not int
+        or manifest["schema"] != 1
+        or not isinstance(manifest["sha256"], str)
+        or not SHA256.fullmatch(manifest["sha256"])
+        or type(manifest["sequence"]) is not int
+        or manifest["sequence"] < 1
+        or type(manifest["bytes"]) is not int
+        or manifest["bytes"] <= 0
+        or regular_file(archive) != manifest["bytes"]
+    ):
+        raise ValueError("Invalid stored backup manifest")
+    return manifest
+
+
 @contextmanager
 def _lock(root, *, read_only=False) -> Generator[None]:
     regular_file(root / "lock")
@@ -189,21 +209,10 @@ class BackupStore:
                 raise ValueError("Interrupted backup needs operator inspection")
             if {p.name for p in entry.iterdir()} != {"archive.zip", "manifest.json"}:
                 raise ValueError("Incomplete or foreign backup snapshot")
-            manifest = _json_read(entry / "manifest.json")
-            if (
-                not isinstance(manifest, dict)
-                or set(manifest) != {"schema", "sequence", "sha256", "files", "bytes"}
-                or type(manifest["schema"]) is not int
-                or manifest["schema"] != 1
-                or not isinstance(manifest["sha256"], str)
-                or not SHA256.fullmatch(manifest["sha256"])
-                or type(manifest["sequence"]) is not int
-                or manifest["sequence"] < 1
-                or regular_file(entry / "archive.zip") != manifest["bytes"]
-                or type(manifest["bytes"]) is not int
-                or manifest["bytes"] <= 0
-                or manifest["bytes"] > self.policy.staging_bytes
-            ):
+            manifest = read_snapshot_manifest(
+                entry / "archive.zip", entry / "manifest.json"
+            )
+            if manifest["bytes"] > self.policy.staging_bytes:
                 raise ValueError("Invalid stored backup manifest")
             verify_archive(
                 entry / "archive.zip",

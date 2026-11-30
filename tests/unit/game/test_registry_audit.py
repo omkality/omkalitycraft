@@ -1,6 +1,7 @@
 import gzip
 import hashlib
 import json
+import zipfile
 from types import SimpleNamespace
 
 import pytest
@@ -213,3 +214,129 @@ def test_cli_reports_failure_without_writing_worlds(tmp_path, capsys):
     assert not result["upgrade_accepted"]
     assert len(list(tmp_path.iterdir())) == 2
     assert read_registries(source)["registries"]["minecraft:items"] == {"test:kept": 1}
+
+
+def backup(directory, level, *, project=False, extra=None):
+    directory.mkdir()
+    archive = directory / ("world.zip" if project else "archive.zip")
+    manifest = directory / ("world.json" if project else "manifest.json")
+    data = {"local-world/level.dat": level.read_bytes(), **(extra or {})}
+    with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as output:
+        for name, raw in data.items():
+            output.writestr(name, raw)
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "sequence": 1,
+                "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                "bytes": archive.stat().st_size,
+                "files": {
+                    name: {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+                    for name, raw in data.items()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    return directory
+
+
+def test_cli_compares_both_saved_backup_layouts_without_extracting(tmp_path, capsys):
+    def changed(groups):
+        entry = groups["minecraft:items"].value["ids"].value[1][0]
+        entry.value["V"] = Tag(3, 7)
+
+    original = fixture(tmp_path, "prior.dat")
+    current = fixture(tmp_path, "current.dat", change=changed)
+    source = backup(
+        tmp_path / "verified-snapshot",
+        current,
+        extra={"local-world/DIM17/data/atum:girafi_tomb.dat": b"saved structure"},
+    )
+    target = backup(tmp_path / "selected-export", original, project=True)
+    files = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    args = [
+        "upgrade",
+        "registry-audit",
+        "--source",
+        str(source),
+        "--target",
+        str(target),
+    ]
+    assert main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["registries"]["minecraft:items"]["numeric_id_changes"] == 1
+    assert result["backup_sha256"] == {
+        "source": hashlib.sha256((source / "archive.zip").read_bytes()).hexdigest(),
+        "target": hashlib.sha256((target / "world.zip").read_bytes()).hexdigest(),
+    }
+    assert (
+        result["sha256"]["source"] == hashlib.sha256(current.read_bytes()).hexdigest()
+    )
+    assert not result["upgrade_accepted"]
+    assert files == {
+        path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()
+    }
+
+
+def test_backup_compares_to_standalone_level_and_flags_missing_names(tmp_path):
+    def extra(groups):
+        entries = groups["minecraft:items"].value["ids"].value[1]
+        entries.append(Tag(10, {"K": Tag(8, "test:only_in_current"), "V": Tag(3, 2)}))
+
+    current = fixture(tmp_path, "current.dat", change=extra)
+    snapshot = backup(tmp_path / "snapshot", current)
+    previous = fixture(tmp_path, "previous.dat")
+    result = audit(snapshot, previous)
+    assert result["requires_registry_review"]
+    assert not result["upgrade_accepted"]
+    assert result["registries"]["minecraft:items"]["removed"]["names"] == [
+        "test:only_in_current"
+    ]
+    assert set(result["backup_sha256"]) == {"source"}
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "archive-hash",
+        "member-hash",
+        "unreadable-zip",
+        "oversized-level",
+        "missing-manifest",
+    ],
+)
+def test_invalid_backup_is_not_a_successful_comparison(tmp_path, fault):
+    level = fixture(tmp_path, "original.dat")
+    if fault == "oversized-level":
+        broken = tmp_path / "large.dat"
+        broken.write_bytes(b"x" * (MAX_BYTES + 1))
+    else:
+        broken = level
+    source = backup(tmp_path / "snapshot", broken)
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    if fault == "missing-manifest":
+        manifest_path.unlink()
+    elif fault == "unreadable-zip":
+        raw = b"not a ZIP"
+        (source / "archive.zip").write_bytes(raw)
+        manifest.update(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())
+    elif fault == "archive-hash":
+        manifest["sha256"] = "0" * 64
+    elif fault == "member-hash":
+        manifest["files"]["local-world/level.dat"]["sha256"] = "0" * 64
+    if manifest_path.exists():
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    result = audit(source, level)
+    assert "error" in result and not result["upgrade_accepted"]
+    assert "registries" not in result
+
+
+def test_multiple_world_roots_are_rejected(tmp_path):
+    level = fixture(tmp_path, "original.dat")
+    source = backup(
+        tmp_path / "mixed", level, extra={"another-world/level.dat": level.read_bytes()}
+    )
+    assert "error" in audit(source, level)
