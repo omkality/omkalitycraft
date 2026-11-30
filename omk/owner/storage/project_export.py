@@ -3,10 +3,9 @@
 The trusted owner holds its shared operation lock and supplies checkpoints from
 actual Docker inspection before and after this call. No stop/start, auth reset,
 schedule or transfer is implicit. A project manifest is published LAST.
-Release context is a Git/state owner declaration; selected client bytes and
-signatures are verified independently before and after capture. Release selection
-uses the saved full identity, never one rebuilt
-from the candidate being checked. Authentication rollback is not implied.
+Selected client bytes and signatures are verified before and after capture.
+An optional trusted checkout verifies the owned DJ2 server components.
+Release selection uses the saved full identity. Authentication rollback is not implied.
 """
 
 import json
@@ -26,6 +25,7 @@ from omk.backups.restic_transport import IDENTITY, OPERATION, signature
 from omk.backups.stopped_world_backup import inventory as world_inventory
 from omk.distribution import component_archive as archive
 from omk.distribution.release_store import ReleaseStore
+from omk.owner.storage import dj2_release_source
 from omk.owner.storage.storage_policy import storage_plan
 from omk.shared.fs import resolved
 
@@ -266,6 +266,32 @@ def validate_sources(destination, roots, scope):
         raise OffsiteError("Invalid project export scope")
 
 
+def _check_inventories(inventories, before, release, source_repository):
+    if source_repository is not None:
+        if release is None:
+            raise OffsiteError(
+                "DJ2 source verification requires a selected release context"
+            )
+        dj2_release_source.verify(
+            source_repository, release["source_commit"], inventories["runtime"]
+        )
+    if (
+        not {"drasl.db", "key.pkcs8"} <= inventories["auth"].keys()
+        or not {"operator.toml", "drasl.toml"} <= inventories["operator"].keys()
+    ):
+        raise OffsiteError("Missing authentication or operator identity material")
+    if (
+        inventories["operator"]["drasl.toml"]["sha256"]
+        != before["auth"]["config_sha256"]
+    ):
+        raise OffsiteError("Drasl configuration differs from the stopped source")
+    if any(
+        n.split("/")[0] in {"offsite", "exports", "staging"}
+        for n in inventories["operator"]
+    ):
+        raise OffsiteError("Do not export transport credentials or recursive staging")
+
+
 def capture(
     destination,
     *,
@@ -282,7 +308,9 @@ def capture(
     release_context=None,
     client_store=None,
     client_pack_id=None,
+    source_repository=None,
 ):
+    """Capture stopped sources and optionally verify the declared DJ2 Git commit."""
     # checkpoint must independently bind these mounts to the allowlisted volumes.
     validate_sources(destination, (game, auth, operator), scope)
     release, client_source = _client_source(
@@ -338,21 +366,7 @@ def capture(
             operator, operator_files, settings["operator_bytes"]
         ),
     }
-    if (
-        not {"drasl.db", "key.pkcs8"} <= inventories["auth"].keys()
-        or not {"operator.toml", "drasl.toml"} <= inventories["operator"].keys()
-    ):
-        raise OffsiteError("Missing authentication or operator identity material")
-    if (
-        inventories["operator"]["drasl.toml"]["sha256"]
-        != before["auth"]["config_sha256"]
-    ):
-        raise OffsiteError("Drasl configuration differs from the stopped source")
-    if any(
-        n.split("/")[0] in {"offsite", "exports", "staging"}
-        for n in inventories["operator"]
-    ):
-        raise OffsiteError("Do not export transport credentials or recursive staging")
+    _check_inventories(inventories, before, release, source_repository)
     projected = world_zip.stat().st_size + 32 * 1024**2
     projected += sum(
         e["bytes"] + 4096 for inv in inventories.values() for e in inv.values()
