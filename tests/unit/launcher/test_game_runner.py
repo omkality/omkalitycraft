@@ -13,7 +13,7 @@ import psutil
 import pytest
 
 from launcher.game import GameRunner
-from launcher.paths import BRAND_ICON
+from launcher.paths import BRAND_ICON, DJ2_GAME_ICON
 from launcher.releases import ReleaseError
 from omk.accounts.drasl import DraslError
 from omk.observability.incidents import capture_incident
@@ -88,6 +88,7 @@ def test_first_thread_flag_respects_the_graphics_stack(
     release = replace(
         release,
         platform=platform,
+        pack_id="dj2" if minecraft == "1.12.2" else "cte2",
         minecraft=minecraft,
         launch={
             **release.launch,
@@ -100,8 +101,9 @@ def test_first_thread_flag_respects_the_graphics_stack(
     assert command.count("-XX:+UseG1GC") == 1
     assert "-Dtest.option=kept" in command
     dock_args = [value for value in command if value.startswith("-Xdock:")]
+    expected_icon = DJ2_GAME_ICON if release.pack_id == "dj2" else BRAND_ICON
     assert dock_args == (
-        ["-Xdock:name=OmkalityCraft", f"-Xdock:icon={BRAND_ICON}"]
+        ["-Xdock:name=OmkalityCraft", f"-Xdock:icon={expected_icon}"]
         if platform.startswith("macos-")
         else []
     )

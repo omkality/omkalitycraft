@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from launcher.pack.keybindings import saved_legacy_key_labels
-from launcher.pack.player_guides import COMMON_COMMANDS, PACK_GUIDES, RULES, PackGuide
+from launcher.pack.keybindings import saved_key_labels
+from launcher.pack.player_guides import PACK_GUIDES, RULES, PackGuide
 from launcher.releases import ReleaseError
 from launcher.ui.theme import ASSETS
 from omk.shared.profiles import ServerProfile
@@ -259,7 +259,7 @@ class PlayerGuideDialog(QDialog):
             if self._instance_directory is not None:
                 try:
                     folder = self._instance_directory(pack_id)
-                    labels = saved_legacy_key_labels(
+                    labels = saved_key_labels(
                         folder, *(binding for binding, *_ in hints)
                     )
                 except OSError, ValueError, ReleaseError:
@@ -271,25 +271,43 @@ class PlayerGuideDialog(QDialog):
     def _commands(self) -> QTabWidget:
         scopes = QTabWidget()
         scopes.addTab(
-            _page(*(_rows(title, commands) for title, commands in COMMON_COMMANDS)),
-            "Общие команды",
+            _page(
+                _rows(
+                    "",
+                    (
+                        (
+                            "/help",
+                            "Показать доступные вам команды. Выберите вкладку своей сборки для примеров.",
+                        ),
+                    ),
+                )
+            ),
+            "Общее",
         )
         for profile, guide in self._profiles:
             blocks = []
             if guide.quest_key:
-                blocks.extend(self._quests(profile.id, guide.quest_key))
+                blocks.extend(self._quests(profile.id, guide))
             blocks.extend(_rows(title, commands) for title, commands in guide.commands)
             scopes.addTab(_page(*blocks), profile.name)
         return scopes
 
-    def _quests(self, pack_id: str, binding: str) -> tuple[QWidget, ...]:
+    def _quests(self, pack_id: str, guide: PackGuide) -> tuple[QWidget, ...]:
         hint = self._key_hint(
             pack_id,
-            binding,
-            "questBookControl",
+            guide.quest_key,
+            "questBookControl"
+            if not guide.quest_intro
+            else "questBookControl_" + pack_id,
             "Откройте книгу.\nКлавиша {key}",
             "В «Настройки → Управление» найдите действие «Открыть квесты».",
         )
+        if guide.quest_intro:
+            return (
+                _text("Книга квестов", size=18),
+                hint,
+                _text(guide.quest_intro, muted=True),
+            )
         return (
             _text("Квесты вместе с друзьями", size=18),
             _flow(
@@ -325,6 +343,18 @@ class PlayerGuideDialog(QDialog):
 
     def _claims(self, profile: ServerProfile, guide: PackGuide) -> QScrollArea:
         blocks: list[QWidget] = [_text("Приваты и прогрузка чанков", size=22)]
+        if guide.claim_steps:
+            return _page(
+                *blocks,
+                _text(guide.claims_intro),
+                _flow(
+                    tuple(
+                        (title, _text(detail, muted=True))
+                        for title, detail in guide.claim_steps
+                    )
+                ),
+                _rows("Лимиты и доступ", guide.claims),
+            )
         button = _claim_picture(
             f"{profile.id}-inventory.png",
             "claimsButtonScreenshot",

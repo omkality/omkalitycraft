@@ -139,7 +139,8 @@ def build(
         "fonts/Monocraft-Bold.ttf",
         "fonts/Monocraft-LICENSE.txt",
         "fonts/provenance.json",
-        "dj2.svg",
+        "dj2.png",
+        "cte2.png",
         "external-link.svg",
         "checkmark.svg",
         "forge-1.12.2-log4j2.xml",
@@ -150,6 +151,8 @@ def build(
         "social-telegram.svg",
         "release-keys.json",
         "branding/icon.png",
+        "branding/eden.png",
+        "branding/eden-provenance.json",
         "branding/provenance.json",
         "guides/dj2-claims.png",
         "guides/dj2-inventory.png",
@@ -162,7 +165,7 @@ def build(
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(PROJECT_ROOT / "launcher/assets" / name, destination)
     shutil.copyfile(root_metadata, assets / "tuf-root.json")
-    icon = packaging_icon(assets / "branding/icon.png", stage)
+    icon = packaging_icon(assets / "branding/eden.png", stage)
     (assets / "deployment.json").write_text(
         json.dumps(
             {

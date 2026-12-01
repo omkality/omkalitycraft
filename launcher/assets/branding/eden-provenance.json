@@ -1,0 +1,12 @@
+{
+  "source": "Eden Ore image supplied by the owner",
+  "date": "2026-12-01",
+  "source_sha256": "84226af311e082d28cb2bfa254630bfcf90688754f38427c62419268f77082b1",
+  "asset_sha256": "641af5202e719284778a8ccab61564c9e0678a846709cc8c2563085d4e680f9e",
+  "size": [
+    150,
+    150
+  ],
+  "mode": "RGBA",
+  "decoded_pixels_preserved": true
+}

@@ -29,6 +29,32 @@ async def _read_varint(reader):
     raise ValueError("Oversized status integer")
 
 
+async def _read_json_frame(packet, limit):
+    length = await _read_varint(packet)
+    if not 1 <= length <= limit:
+        raise ValueError("Oversized status string")
+    return json.loads(await packet.readexactly(length))
+
+
+async def _check_pack_metadata(packet):
+    # CTE2 appends a separately length-prefixed modpack descriptor after the
+    # status JSON. It never supplies the advertised player count.
+    if packet.at_eof():
+        return
+    metadata = await _read_json_frame(packet, 1024)
+    if (
+        not isinstance(metadata, dict)
+        or set(metadata) != {"name", "projectId", "releaseType", "version"}
+        or type(metadata["projectId"]) is not int
+        or any(
+            not isinstance(metadata[key], str) or not metadata[key]
+            for key in ("name", "releaseType", "version")
+        )
+        or not packet.at_eof()
+    ):
+        raise ValueError("Invalid status modpack descriptor")
+
+
 async def query_players(host, port, *, timeout=2):
     async def exchange():
         reader, writer = await asyncio.open_connection(host, port)
@@ -53,12 +79,8 @@ async def query_players(host, port, *, timeout=2):
             packet.feed_eof()
             if await _read_varint(packet) != 0:
                 raise ValueError("Unexpected status response")
-            length = await _read_varint(packet)
-            if not 1 <= length <= 65536:
-                raise ValueError("Oversized status string")
-            value = json.loads((await packet.readexactly(length)).decode("utf-8"))
-            if await packet.read(1):
-                raise ValueError("Trailing status bytes")
+            value = await _read_json_frame(packet, 65536)
+            await _check_pack_metadata(packet)
             players = value["players"]
             online, maximum = players["online"], players["max"]
             if (

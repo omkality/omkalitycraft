@@ -1,5 +1,6 @@
-"""Display the controls saved by a Forge 1.12 installation."""
+"""Display the controls saved in Minecraft options.txt."""
 
+import re
 from pathlib import Path
 
 from launcher.files import local_file
@@ -85,6 +86,11 @@ MODIFIERS = {"NONE": "", "SHIFT": "Shift", "CONTROL": "Ctrl", "ALT": "Alt"}
 
 
 def _key_label(value: str) -> str | None:
+    if value.startswith("key.keyboard."):
+        key = value.removeprefix("key.keyboard.")
+        if re.fullmatch(r"[a-z0-9]|f(?:[1-9]|1\d|2[0-5])", key):
+            return key.upper()
+        return {"grave.accent": "Ё / `", "space": "Пробел", "tab": "Tab"}.get(key)
     elements = value.split(":")
     if len(elements) > 2:
         return None
@@ -107,7 +113,7 @@ def _key_label(value: str) -> str | None:
     return label
 
 
-def saved_legacy_key_labels(folder: Path, *bindings: str) -> dict[str, str]:
+def saved_key_labels(folder: Path, *bindings: str) -> dict[str, str]:
     """Read current key labels from options.txt without changing the installation."""
     try:
         with local_file(folder, "options.txt").open("rb") as source:

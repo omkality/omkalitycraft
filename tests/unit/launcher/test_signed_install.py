@@ -50,6 +50,34 @@ def test_manifest_tampering_is_rejected(repository):
         read_release(json.dumps(envelope).encode(), keys)
 
 
+def test_modular_forge_manifest_requires_signed_modules_and_launcher_floor(repository):
+    _, files, envelope, keys, key = repository
+    module = "libraries/bootstraplauncher.jar"
+    launch = {
+        **envelope["manifest"]["launch"],
+        "main_class": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+        "module_path": [module],
+    }
+    settings = {
+        "pack_id": "cte2",
+        "version": "2.1.4",
+        "minecraft": "1.20.1",
+        "platform": current_platform(),
+        "launch": launch,
+        "key": key,
+    }
+    with pytest.raises(ReleaseError):
+        build_release(files, minimum_launcher_version="0.3.8", **settings)
+    (files / module).parent.mkdir()
+    (files / module).write_bytes(b"fixture for the signed module")
+    with pytest.raises(ReleaseError):
+        build_release(files, minimum_launcher_version="0.3.7", **settings)
+    result = build_release(files, minimum_launcher_version="0.3.8", **settings)
+    assert read_release(json.dumps(result).encode(), keys).launch["module_path"] == [
+        module
+    ]
+
+
 def test_download_resume_repair_and_user_data(repository, tmp_path: Path):
     root, _, envelope, keys, _ = repository
     with serve(root) as (url, requests):

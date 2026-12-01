@@ -14,8 +14,8 @@ import psutil
 from launcher.pack.client_defaults import prepare_client_defaults
 from launcher.pack.log_policy import prepare_logging, prune_game_logs
 from launcher.pack.mod_policy import clean_extra_mods, verify_mods
-from launcher.paths import BRAND_ICON
-from launcher.releases import Release, ReleaseError, inside
+from launcher.paths import BRAND_ICON, DJ2_GAME_ICON
+from launcher.releases import FORGE_BOOTSTRAP_MAIN, Release, ReleaseError, inside
 from launcher.session import Session
 from launcher.version import VERSION
 from omk.observability.diagnostics import (
@@ -144,6 +144,7 @@ class GameRunner:
         session: Session,
         *,
         memory_mb: int | None = None,
+        server: tuple[str, int] | None = None,
     ) -> list[str]:
         """Build the Java arguments for the selected release and session."""
         release.require_launcher()
@@ -200,8 +201,28 @@ class GameRunner:
         command.extend(
             arg for arg in launch.get("jvm_args", []) if arg not in ignored_jvm_args
         )
+        if launch["main_class"] == FORGE_BOOTSTRAP_MAIN:
+            command.extend(
+                [
+                    f"-DlibraryDirectory={inside(folder, 'libraries')}",
+                    f"-Djna.tmpdir={private / 'tmp'}",
+                    f"-Dorg.lwjgl.system.SharedLibraryExtractPath={private / 'tmp'}",
+                    f"-Dio.netty.native.workdir={private / 'tmp'}",
+                    "-p",
+                    os.pathsep.join(
+                        str(inside(folder, path)) for path in launch["module_path"]
+                    ),
+                ]
+            )
         if release.platform.startswith("macos-"):
-            command.extend(["-Xdock:name=OmkalityCraft", f"-Xdock:icon={BRAND_ICON}"])
+            dock_icon = (
+                inside(folder, launch["dock_icon"])
+                if "dock_icon" in launch
+                else DJ2_GAME_ICON
+                if release.pack_id == "dj2"
+                else BRAND_ICON
+            )
+            command.extend(["-Xdock:name=OmkalityCraft", f"-Xdock:icon={dock_icon}"])
         command.extend(
             [
                 "-cp",
@@ -217,6 +238,13 @@ class GameRunner:
             raise ReleaseError(
                 "Не удалось подготовить параметры запуска сборки."
             ) from None
+        if server:
+            host, port = server
+            if launch["main_class"] == FORGE_BOOTSTRAP_MAIN:
+                address = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+                command.extend(["--quickPlayMultiplayer", address])
+            else:
+                command.extend(["--server", host, "--port", str(port)])
         return command
 
     def start(
@@ -229,13 +257,13 @@ class GameRunner:
         memory_mb: int | None = None,
     ) -> GameProcess:
         """Prepare writable instance settings, launch Java and collect game output."""
-        command = self.command(release, folder, session, memory_mb=memory_mb)
+        command = self.command(
+            release, folder, session, memory_mb=memory_mb, server=server
+        )
         self.ensure_stopped(release)
         clean_extra_mods(release, folder)
         verify_mods(release, folder)
         prepare_client_defaults(release, folder)
-        if server:
-            command.extend(["--server", server[0], "--port", str(server[1])])
         log = self.root / "userdata" / "logs" / f"{release.pack_id}-game.log"
         writer = BoundedLog(log)
         prune_game_logs(self.root, folder)

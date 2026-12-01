@@ -7,7 +7,9 @@ from omk.shared.profiles import PROJECT_ROOT
 
 MACOS_APP = "OmkalityCraft.app"
 MACOS_RUNTIME = "OmkalityCraftRuntime"
-BRAND_ICON = Path(__file__).resolve().parent / "assets/branding/icon.png"
+BRANDING_DIR = Path(__file__).resolve().parent / "assets/branding"
+BRAND_ICON = BRANDING_DIR / "eden.png"
+DJ2_GAME_ICON = BRANDING_DIR / "icon.png"
 
 
 def bundle_entrypoint(platform: str) -> str:
