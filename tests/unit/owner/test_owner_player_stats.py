@@ -79,14 +79,18 @@ def test_missing_stats_and_profile_are_distinct_from_zero(project, monkeypatch):
 
 def test_stats_finds_playing_and_last_seen_server_across_profiles(project, monkeypatch):
     conf = load_operator_config(project.path)
-    for server, suffix, time in (("alpha", "1", "18:10:02"), ("beta", "2", "21:45:06")):
+    for server, suffix, row in (
+        ("alpha", "1", "[18:10:02] [Server thread/INFO] [minecraft/MinecraftServer]"),
+        (
+            "beta",
+            "2",
+            "[28Nov2025 21:45:06.041] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]",
+        ),
+    ):
         logs = conf.servers[server] / "logs"
         logs.mkdir(parents=True)
         with gzip.open(logs / f"2025-11-28-{suffix}.log.gz", "wt") as stream:
-            stream.write(
-                f"[{time}] [Server thread/INFO] [minecraft/MinecraftServer]: "
-                "FirstJoin left the game\n"
-            )
+            stream.write(f"{row}: FirstJoin left the game\n")
     monkeypatch.setattr(
         stats,
         "_client",

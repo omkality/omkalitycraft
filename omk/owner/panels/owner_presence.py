@@ -11,10 +11,11 @@ from omk.observability.diagnostics import regular
 from omk.owner.hourly_backup_schedule import MINECRAFT_STYLE, MOSCOW
 
 _EVENT = re.compile(
-    r"^\[(?:(\d{4}-\d{2}-\d{2}) )?(\d{2}:\d{2}:\d{2})(?:\.\d+)?\]"
+    r"^\[(?:(\d{4}-\d{2}-\d{2}|\d{2}[A-Za-z]{3}\d{4}) )?"
+    r"(\d{2}:\d{2}:\d{2})(?:\.\d+)?\]"
     r" \[Server thread/INFO\] "
     r"\[(?:minecraft/(?:MinecraftServer|DedicatedServer)|"
-    r"net\.minecraft\.server\.(?:MinecraftServer|dedicated\.DedicatedServer))\]: "
+    r"net\.minecraft\.server\.(?:MinecraftServer|dedicated\.DedicatedServer))/?\]: "
     r"([A-Za-z0-9_]{1,16}) (?:joined|left) the game$"
 )
 _ROTATED = re.compile(r"(\d{4}-\d{2}-\d{2})-([1-9]\d*)\.log\.gz")
@@ -85,7 +86,10 @@ def _events(root, names, now):
             match = _EVENT.fullmatch(MINECRAFT_STYLE.sub("", line))
             if match is None:
                 continue
-            when = datetime.fromisoformat(f"{match[1] or day}T{match[2]}+00:00")
+            logged_date = match[1]
+            if logged_date and "-" not in logged_date:
+                logged_date = datetime.strptime(logged_date, "%d%b%Y").date()
+            when = datetime.fromisoformat(f"{logged_date or day}T{match[2]}+00:00")
             if match[1] is None and next_time is not None and when > next_time:
                 day -= timedelta(days=1)
                 when -= timedelta(days=1)
