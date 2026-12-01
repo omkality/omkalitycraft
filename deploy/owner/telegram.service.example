@@ -1,0 +1,22 @@
+[Unit]
+Description=OmkalityCraft Telegram owner console
+Wants=network-online.target
+After=network-online.target
+Requires=omk-telegram-owner.socket
+After=omk-telegram-owner.socket
+
+[Service]
+Type=simple
+User=omka
+WorkingDirectory=/srv/omkalitycraft/owner-source
+ExecStart=/srv/omkalitycraft/owner-python/bin/python -m omk.owner.telegram --access-dir /home/omka/.config/omkalitycraft/telegram --socket /run/omk-telegram-owner.sock serve
+Environment=PYTHONUTF8=1
+UMask=0077
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=30min
+KillMode=mixed
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
