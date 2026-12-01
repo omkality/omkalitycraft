@@ -111,7 +111,9 @@ def build(
     def exclude(folder: str, names: list[str]) -> list[str]:
         relative = Path(folder).relative_to(source).as_posix()
         if relative == ".":
-            return ["runtime"]
+            return [
+                name for name in names if name == "runtime" or name.startswith(".omk-")
+            ]
         if relative == f"versions/{FORGE}":
             return ["natives"]
         return [
