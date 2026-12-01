@@ -13,9 +13,26 @@ MAX_RESPONSE = 2 * 1024 * 1024
 class TelegramError(RuntimeError):
     """Report a transport failure without exposing the bot token or API body."""
 
-    def __init__(self, status=0):
+    def __init__(self, status=0, *, reason=None):
         self.status = status
+        self.reason = reason
         super().__init__(f"Telegram Bot API unavailable ({status})")
+
+    @classmethod
+    def from_response(cls, status, value):
+        """Recognize only error descriptions that determine whether an edit can be retried."""
+        description = value.get("description") if isinstance(value, dict) else None
+        reason = None
+        if status == 400 and isinstance(description, str):
+            if description.startswith("Bad Request: message is not modified"):
+                reason = "unchanged"
+            elif description in {
+                "Bad Request: message to edit not found",
+                "Bad Request: message can't be edited",
+                "Bad Request: MESSAGE_ID_INVALID",
+            }:
+                reason = "uneditable"
+        return cls(status, reason=reason)
 
 
 def user_id(value):
@@ -77,12 +94,16 @@ class Telegram:
                 {"Content-Type": content_type, "User-Agent": "OmkalityCraft Owner"},
             )
             with conn.getresponse() as response:
-                if response.status != 200:
-                    raise TelegramError(response.status)
+                status = response.status
                 body = response.read(MAX_RESPONSE + 1)
             if len(body) > MAX_RESPONSE:
-                raise TelegramError()
-            value = json.loads(body)
+                raise TelegramError(status)
+            try:
+                value = json.loads(body)
+            except ValueError:
+                raise TelegramError(status) from None
+            if status != 200:
+                raise TelegramError.from_response(status, value)
             if (
                 not isinstance(value, dict)
                 or value.get("ok") is not True
@@ -149,6 +170,28 @@ class Telegram:
         if not isinstance(result, dict) or type(result.get("message_id")) is not int:
             raise TelegramError()
         return result["message_id"]
+
+    def edit(self, owner, message_id, text, *, markup=None):
+        """Replace one existing owner message and its inline keyboard."""
+        try:
+            result = self.request(
+                "editMessageText",
+                chat_id=owner,
+                message_id=message_id,
+                text=text,
+                link_preview_options={"is_disabled": True},
+                reply_markup=markup or {"inline_keyboard": []},
+            )
+        except TelegramError as error:
+            if error.reason == "unchanged":
+                return
+            raise
+        if (
+            not isinstance(result, dict)
+            or type(result.get("message_id")) is not int
+            or result["message_id"] != message_id
+        ):
+            raise TelegramError()
 
     def document(self, owner, filename, data):
         """Deliver an explicitly requested JSON or text report as a downloadable file."""

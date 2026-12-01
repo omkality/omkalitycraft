@@ -18,13 +18,15 @@ def message(
     text, *, sender=OWNER, chat=OWNER, kind="private", is_bot=False, reply=None
 ):
     """Build a Telegram-shaped message independently of activity in a real account."""
-    return {
+    value = {
         "from": {"id": sender, "username": "owner_name", "is_bot": is_bot},
         "chat": {"type": kind, "id": chat},
         "text": text,
         "message_id": 8,
-        "reply_to_message": {"message_id": reply, "from": {"id": BOT}},
     }
+    if reply is not None:
+        value["reply_to_message"] = {"message_id": reply, "from": {"id": BOT}}
+    return value
 
 
 class Chat:
@@ -33,6 +35,7 @@ class Chat:
     def __init__(self, executor):
         self.api = Mock(spec=Telegram)
         self.api.send.side_effect = self._send
+        self.api.edit.side_effect = self._edit
         self.backend = Mock(spec=OwnerPanel)
         self.backend.overview.side_effect = lambda server=None: {
             "ok": True,
@@ -49,6 +52,11 @@ class Chat:
         assert owner == OWNER
         self.messages.append((text, markup or {}))
         return len(self.messages)
+
+    def _edit(self, owner, message_id, text, *, markup=None):
+        assert owner == OWNER
+        assert message_id > 0
+        self.messages.append((text, markup or {}))
 
     @property
     def text(self):

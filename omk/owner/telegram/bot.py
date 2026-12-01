@@ -11,7 +11,12 @@ from functools import partial
 from queue import Empty, SimpleQueue
 
 from omk.owner.panels.owner_moderation import duration_seconds
-from omk.owner.telegram.transport import BotIdentity, Telegram, private_sender
+from omk.owner.telegram.transport import (
+    BotIdentity,
+    Telegram,
+    TelegramError,
+    private_sender,
+)
 
 LABELS = {
     "kick": "Кик",
@@ -55,6 +60,7 @@ WORLD_PREPARE = {
     False: "Сбросится выбранное измерение. Инвентари и общий прогресс сохранятся.",
 }
 NICK = re.compile(r"[A-Za-z0-9_]{1,16}")
+ROSTER_PAGE_SIZE = 10
 
 
 def clean(text, limit=1800):
@@ -105,6 +111,17 @@ def button(label, fn, *args):
     return Button(label, partial(fn, *args))
 
 
+def _pagination(total, page, go, size):
+    count = (total + size - 1) // size
+    page = min(max(0, page), max(0, count - 1))
+    arrows = []
+    if page > 0:
+        arrows.append(button("←", go, page - 1))
+    if page + 1 < count:
+        arrows.append(button("→", go, page + 1))
+    return page, count, [arrows] if arrows else []
+
+
 class OwnerBot:
     """Maintain one private, expiring owner menu and at most one running mutation."""
 
@@ -114,6 +131,8 @@ class OwnerBot:
         identity: BotIdentity,
         backend,
         worker: ThreadPoolExecutor,
+        *,
+        panel_state=None,
     ):
         self.api = telegram
         self.identity = identity
@@ -121,7 +140,8 @@ class OwnerBot:
         self.backend = backend
         self.worker = worker
         self.selected = None
-        self.message_id = None
+        self.panel_state = panel_state
+        self.message_id = panel_state.load() if panel_state is not None else None
         self.buttons = {}
         self.form = None
         self.expires = 0.0
@@ -129,10 +149,13 @@ class OwnerBot:
         self.job_name = ""
         self.last_result = ""
         self.last_document = None
+        self.last_code = None
+        self.operation_view = False
+        self.operation_dirty = False
         self.progress = SimpleQueue()
 
-    def screen(self, text, rows=(), *, expires=600):
-        """Replace the active menu and bind buttons to the returned message."""
+    def screen(self, text, rows=(), *, expires=600, form=None, operation_view=False):
+        """Render the current screen in the same private panel message."""
         self.clear()
         buttons = {}
         keyboard = []
@@ -150,17 +173,28 @@ class OwnerBot:
                 keyboard_row.append({"text": label, "callback_data": key})
             keyboard.append(keyboard_row)
         markup = {"inline_keyboard": keyboard} if keyboard else None
-        self.message_id = self.api.send(
-            self.owner, clean(text, 1900) or "Нет данных.", markup=markup
-        )
+        self._render(clean(text, 1900) or "Нет данных.", markup)
         self.buttons = buttons
+        self.form = form
         self.expires = time.monotonic() + expires
+        self.operation_view = operation_view
+
+    def _render(self, text, markup):
+        if self.message_id is not None:
+            try:
+                self.api.edit(self.owner, self.message_id, text, markup=markup)
+                return
+            except TelegramError as error:
+                if error.reason != "uneditable":
+                    raise
+        self.message_id = self.api.send(self.owner, text, markup=markup)
+        if self.panel_state is not None:
+            self.panel_state.save(self.message_id)
 
     def clear(self):
         """Invalidate the previous keyboard and any unfinished input form."""
         self.buttons.clear()
         self.form = None
-        self.message_id = None
         self.expires = 0.0
 
     def handle(self, update):
@@ -206,17 +240,16 @@ class OwnerBot:
         if text.partition(" ")[0] in {"/start", "/menu", "/cancel"}:
             self._invoke(self.menu)
             return
-        reply = message.get("reply_to_message")
-        if self.form is None or not isinstance(reply, dict):
+        if self.form is None or time.monotonic() > self.expires:
             return
-        origin = reply.get("from")
-        if (
-            reply.get("message_id") != self.message_id
-            or not isinstance(origin, dict)
-            or origin.get("id") != self.identity.bot_id
-            or time.monotonic() > self.expires
-        ):
-            return
+        if (reply := message.get("reply_to_message")) is not None:
+            origin = reply.get("from") if isinstance(reply, dict) else None
+            if (
+                not isinstance(origin, dict)
+                or origin.get("id") != self.identity.bot_id
+                or reply.get("message_id") != self.message_id
+            ):
+                return
         invoke = self.form
         self.clear()
         self._invoke(partial(invoke, text.strip()))
@@ -233,41 +266,26 @@ class OwnerBot:
         return [[button("Меню", self.menu)]]
 
     def _selectable(self, rows, page, go, *, size=7, tail=()):
-        count = (len(rows) + size - 1) // size
-        page = min(max(0, page), max(0, count - 1))
-        nav = []
-        if page > 0:
-            nav.append(button("←", go, page - 1))
-        if page + 1 < count:
-            nav.append(button("→", go, page + 1))
+        page, _, nav = _pagination(len(rows), page, go, size)
         return [
             *rows[page * size : (page + 1) * size],
-            *([nav] if nav else []),
+            *nav,
             *tail,
             *self.back(),
         ]
 
-    def text_pages(self, heading, body, page=0, *, tail=()):
+    def text_pages(self, heading, body, page=0, *, tail=(), operation_view=False):
         """Display bounded output without losing later lines on a phone."""
         parts = re.findall(r"[\s\S]{1,1570}", clean(body, 36_000)) or ["Нет данных."]
-        count = len(parts)
-        nav = []
-        if page > 0:
-            nav.append(
-                button(
-                    "←", partial(self.text_pages, heading, body, tail=tail), page - 1
-                )
-            )
-        if page + 1 < count:
-            nav.append(
-                button(
-                    "→", partial(self.text_pages, heading, body, tail=tail), page + 1
-                )
-            )
+        redraw = partial(
+            self.text_pages, heading, body, tail=tail, operation_view=operation_view
+        )
+        page, count, nav = _pagination(len(parts), page, redraw, 1)
         indicator = f" ({page + 1}/{count})" if count > 1 else ""
         self.screen(
             f"{heading}{indicator}\n\n{parts[page]}",
-            [*([nav] if nav else []), *tail, *self.back()],
+            [*nav, *tail, *self.back()],
+            operation_view=operation_view,
         )
 
     def menu(self, server=None):
@@ -304,7 +322,7 @@ class OwnerBot:
         rows = [
             [button("Серверы", self.servers), button("Обновить", self.menu)],
             [
-                button("Игроки", self.console, "roster"),
+                button("Игроки", self.roster),
                 button("TPS по мирам", self.console, "tps"),
             ],
             [
@@ -350,11 +368,36 @@ class OwnerBot:
             self._selectable(rows, page, self.servers),
         )
 
+    def roster(self, page=0, *, snapshot=None):
+        """Page over complete player rows from one roster snapshot."""
+        heading = f"Игроки · {self.selected.upper()}"
+        if snapshot is None:
+            result = self.backend.console(self.selected, "roster")
+            if not result["ok"]:
+                self.screen(
+                    f"{heading}\n\n{answer_text(result)}",
+                    [[button("Обновить", self.roster, page)], *self.back()],
+                )
+                return
+            snapshot = result["output"]
+        note, separator, output = snapshot.partition("\n\n")
+        players = (output if separator else note).splitlines()
+        redraw = partial(self.roster, snapshot=snapshot)
+        size = ROSTER_PAGE_SIZE
+        page, count, nav = _pagination(len(players), page, redraw, size)
+        lines = players[page * size : (page + 1) * size]
+        title = f"{heading}\nСтраница {page + 1} из {count}" if count > 1 else heading
+        if separator:
+            lines.insert(0, note)
+        self.screen(
+            "\n\n".join((title, "\n".join(lines) or "В списке пока нет игроков.")),
+            [*nav, [button("Обновить", self.roster, page)], *self.back()],
+        )
+
     def console(self, command):
-        """Show the roster, per-dimension TPS, or configured backup status."""
+        """Show per-dimension TPS or configured backup status."""
         result = self.backend.console(self.selected, command)
         label = {
-            "roster": "Игроки",
             "tps": "TPS по мирам",
             "backup-status": "Резервные копии",
         }[command]
@@ -412,11 +455,8 @@ class OwnerBot:
         )
 
     def prompt(self, text, fn):
-        """Accept only a direct reply to this exact private bot prompt."""
-        self.clear()
-        self.message_id = self.api.send(self.owner, text, markup={"force_reply": True})
-        self.form = fn
-        self.expires = time.monotonic() + 180
+        """Open an expiring chat input form inside the owner panel."""
+        self.screen(text, [[button("Отмена", self.menu)]], expires=180, form=fn)
 
     def player_menu(self, command):
         """Choose manual input or the project's existing nickname completion source."""
@@ -777,7 +817,9 @@ class OwnerBot:
         self.job_name = description.split("\n", 1)[0].rstrip("?")
         self.last_result = ""
         self.last_document = None
-        self.screen(f"Выполняется · {self.job_name}", self.back())
+        self.last_code = None
+        self.screen(f"Выполняется · {self.job_name}", self.back(), operation_view=True)
+        self.operation_dirty = False
         self.job = self.worker.submit(action)
 
     def record_progress(self, phase, world):
@@ -788,42 +830,42 @@ class OwnerBot:
     def operation(self):
         """Show the running action or its most recent receipt."""
         state = (
-            f"Выполняется · {self.job_name}"
-            if self.job is not None
-            else "Операция завершена."
+            f"Выполняется · {self.job_name}" if self.job is not None else self.job_name
         )
-        rows = (
-            []
-            if self.last_document is None
-            else [
-                [
-                    button(
-                        "Скачать отчёт",
-                        self.api.document,
-                        self.owner,
-                        "OmkalityCraft-Wipe.log",
-                        self.last_document,
-                    )
-                ],
-            ]
-        )
-        self.text_pages(state, self.last_result, tail=rows)
+        rows = []
+        if self.last_document is not None:
+            rows.append([button("Скачать отчёт", self._download_operation_report)])
+        if self.last_code is not None:
+            rows.append([Button("Скопировать код", copy=self.last_code)])
+        if self.last_result:
+            self.text_pages(state, self.last_result, tail=rows, operation_view=True)
+        else:
+            self.screen(state, self.back(), operation_view=True)
+        self.operation_dirty = False
+
+    def _download_operation_report(self):
+        self.api.document(self.owner, "OmkalityCraft-Wipe.log", self.last_document)
+        self.operation()
 
     def flush_work(self):
-        """Report progress and completion in the fixed owner's chat."""
+        """Update work status in the panel without replacing a different open screen."""
         progress = None
         try:
             while True:
                 progress = self.progress.get_nowait()
         except Empty:
             pass
-        if self.job is None or not self.job.done():
-            if progress is not None:
-                self.last_result = progress
-                self.api.send(self.owner, clean(progress))
-            return
+        if progress is not None:
+            self.last_result = progress
+            self.operation_dirty = True
+        if self.job is not None and self.job.done():
+            self._finish_job()
+        if self.operation_dirty and self.operation_view:
+            self.operation()
+
+    def _finish_job(self):
         job, self.job = self.job, None
-        markup = None
+        self.operation_dirty = True
         try:
             result = job.result()
             self.last_result = answer_text(result)
@@ -833,20 +875,9 @@ class OwnerBot:
                     self.last_result += "\n" + clean(detail, 3800)
                     self.last_document = self.last_result.encode("utf-8")
             if result.get("ok") and result.get("single_use") is True:
-                self.last_result = "Одноразовый код\n" + result["code"]
-                markup = {
-                    "inline_keyboard": [
-                        [
-                            {
-                                "text": "Скопировать код",
-                                "copy_text": {"text": result["code"]},
-                            }
-                        ]
-                    ]
-                }
+                self.last_code = result["code"]
+                self.last_result = "Одноразовый код\n" + self.last_code
         except Exception:
             self.last_result = (
                 "Результат не подтверждён. Сначала проверь состояние сервера."
             )
-        text = clean(self.last_result, 1600)
-        self.api.send(self.owner, f"{self.job_name}\n\n{text}", markup=markup)

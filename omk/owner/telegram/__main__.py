@@ -16,6 +16,7 @@ from omk.owner.admin import AdminError, _private_path, _read_json, _write_privat
 from omk.owner.owner_access import require_private
 from omk.owner.telegram.backend import OwnerPanel
 from omk.owner.telegram.bot import OwnerBot
+from omk.owner.telegram.panel import PanelState
 from omk.owner.telegram.socket_panel import SocketPanel, serve_request
 from omk.owner.telegram.transport import (
     BotIdentity,
@@ -96,7 +97,7 @@ def _provision(args, private, path):
     print("Сохранена привязка Telegram к числовому ID владельца.", flush=True)
 
 
-def serve(api, identity, backend, stop):
+def serve(api, identity, backend, stop, panel_state):
     """Run one private polling worker and drain a confirmed operation on shutdown."""
     if api.get_bot()["id"] != identity.bot_id:
         raise ValueError("Токен выдан для другого бота")
@@ -104,7 +105,7 @@ def serve(api, identity, backend, stop):
     delay = 1
     print("Telegram owner bot ready.", flush=True)
     with ThreadPoolExecutor(max_workers=1) as worker:
-        bot = OwnerBot(api, identity, backend, worker)
+        bot = OwnerBot(api, identity, backend, worker, panel_state=panel_state)
         while not stop.is_set():
             try:
                 bot.flush_work()
@@ -189,7 +190,7 @@ def main():
 
         for signum in (signal.SIGINT, signal.SIGTERM):
             signal.signal(signum, request_stop)
-        serve(api, identity, backend, stop)
+        serve(api, identity, backend, stop, PanelState(private, identity))
         return 0
     except (
         AdminError,

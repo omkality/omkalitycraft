@@ -3,6 +3,7 @@
 import io
 import json
 import time
+from concurrent.futures import Future
 from unittest.mock import Mock
 
 import pytest
@@ -10,6 +11,8 @@ import pytest
 from omk.owner.admin import AdminError, _write_private
 from omk.owner.telegram.__main__ import pair, stored_identity
 from omk.owner.telegram.backend import OwnerPanel
+from omk.owner.telegram.bot import OwnerBot
+from omk.owner.telegram.panel import PanelState
 from omk.owner.telegram.socket_panel import SocketPanel, serve_request
 from omk.owner.telegram.transport import BotIdentity, Telegram, TelegramError
 from tests.fixtures.unit.owner.operator_commands import config
@@ -41,6 +44,125 @@ def test_only_exact_numeric_private_owner_opens_menu(chat, properties):
     chat.api.send.assert_not_called()
     chat.text_from_owner("/start")
     assert "DJ2" in chat.text and "Игроки  0" in chat.text
+
+
+def test_roster_pages_have_ten_complete_player_rows(chat):
+    chat.backend.console.return_value = {
+        "ok": True,
+        "output": "\n".join(f"Player{i:02}  В игре" for i in range(1, 24)),
+    }
+    chat.text_from_owner("/menu")
+    chat.tap("Игроки")
+    assert "Страница 1 из 3" in chat.text
+    assert "Player01  В игре" in chat.text and "Player10  В игре" in chat.text
+    assert "Player11" not in chat.text and "←" not in chat.buttons
+    chat.tap("→")
+    assert "Страница 2 из 3" in chat.text and "Player11  В игре" in chat.text
+    assert "Player10" not in chat.text and "Player21" not in chat.text
+    chat.tap("→")
+    assert "Страница 3 из 3" in chat.text and "Player23  В игре" in chat.text
+    assert "→" not in chat.buttons
+    chat.tap("←")
+    chat.backend.console.assert_called_once_with("dj2", "roster")
+    assert "Страница 2 из 3" in chat.text
+
+
+def test_navigation_reuses_one_menu_message(chat):
+    chat.text_from_owner("/menu")
+    anchor = chat.bot.message_id
+    chat.tap("Серверы")
+    assert chat.bot.message_id == anchor
+    chat.tap("CTE2")
+    assert "CTE2" in chat.text
+    chat.text_from_owner("/menu")
+    assert chat.bot.message_id == anchor
+    chat.api.send.assert_called_once()
+    assert chat.api.edit.call_count == 3
+
+
+def test_roster_cursor_clamps_and_stale_status_stays_on_each_page(chat):
+    note = "Не удалось проверить, кто в игре."
+    chat.backend.console.return_value = {
+        "ok": True,
+        "output": note + "\n\n" + "\n".join(f"Player{i}" for i in range(12)),
+    }
+    chat.text_from_owner("/menu")
+    chat.tap("Игроки")
+    assert note in chat.text
+    chat.tap("→")
+    assert note in chat.text and "Player11" in chat.text
+    chat.backend.console.return_value = {"ok": True, "output": "OnlyPlayer  В игре"}
+    chat.tap("Обновить")
+    assert "OnlyPlayer  В игре" in chat.text and note not in chat.text
+    assert not {"←", "→"} & chat.buttons.keys()
+    chat.api.send.assert_called_once()
+
+
+def test_panel_state_reuses_the_message_after_restart(chat, tmp_path):
+    settings, _ = config(tmp_path, auth=False)
+    state = PanelState(settings.private, chat.bot.identity)
+    chat.bot.panel_state = state
+    chat.text_from_owner("/menu")
+    anchor = chat.bot.message_id
+    restarted = OwnerBot(
+        chat.api, chat.bot.identity, chat.backend, chat.bot.worker, panel_state=state
+    )
+    restarted.handle({"message": message("/menu")})
+    assert restarted.message_id == anchor
+    assert state.load() == anchor
+    assert PanelState(settings.private, BotIdentity(BOT, OUTSIDER)).load() is None
+    chat.api.send.assert_called_once()
+    chat.api.edit.assert_called_once()
+
+
+def test_deleted_panel_creates_one_replacement(chat, tmp_path):
+    settings, _ = config(tmp_path, auth=False)
+    state = PanelState(settings.private, chat.bot.identity)
+    chat.bot.panel_state = state
+    chat.text_from_owner("/menu")
+    first = chat.bot.message_id
+    edit = chat.api.edit.side_effect
+    chat.api.edit.side_effect = TelegramError(400, reason="uneditable")
+    chat.text_from_owner("/menu")
+    second = chat.bot.message_id
+    assert second != first and state.load() == second
+    chat.api.edit.side_effect = edit
+    chat.tap("Серверы")
+    assert chat.bot.message_id == second
+    assert chat.api.send.call_count == 2
+
+
+def test_edit_failure_does_not_send_an_extra_message(chat):
+    chat.text_from_owner("/menu")
+    chat.api.edit.side_effect = TelegramError(503)
+    with pytest.raises(TelegramError):
+        chat.tap("Серверы")
+    chat.api.send.assert_called_once()
+
+
+def test_operation_edits_progress_and_keeps_other_open_screens(chat):
+    chat.text_from_owner("/menu")
+    anchor = chat.bot.message_id
+    pending = Future()
+    chat.bot.worker = Mock()
+    chat.bot.worker.submit.return_value = pending
+    chat.bot.confirm("Синтетическая операция", Mock())
+    chat.tap("Подтвердить")
+    chat.bot.record_progress("backup", "Тестовый мир")
+    chat.bot.flush_work()
+    assert chat.bot.message_id == anchor
+    assert "Создаём и проверяем резервную копию" in chat.text
+    chat.tap("Меню")
+    chat.tap("Серверы")
+
+    pending.set_result({"ok": True, "output": "Проверено"})
+    chat.bot.flush_work()
+    assert "Выбери сервер" in chat.text
+    chat.tap("DJ2")
+    chat.tap("Операция")
+    assert "Проверено" in chat.text
+    assert chat.bot.message_id == anchor
+    chat.api.send.assert_called_once()
 
 
 def test_server_capabilities_save_and_callback_replay(chat):
@@ -78,23 +200,26 @@ def test_server_capabilities_save_and_callback_replay(chat):
     "title,command,is_timed",
     [("Кик", "kick", False), ("Бан", "ban", True), ("Мут", "mute", True)],
 )
-def test_moderation_form_requires_reply_and_confirmation(
+def test_moderation_form_accepts_chat_input_and_requires_confirmation(
     chat, title, command, is_timed
 ):
     chat.backend.moderate.return_value = {"ok": True}
     chat.text_from_owner("/start")
     chat.tap(title)
-    chat.tap("Ввести ник")
     value = "SyntheticUser 10m Проверка" if is_timed else "SyntheticUser Проверка"
     chat.text_from_owner(value)
+    chat.tap("Ввести ник")
+    chat.bot.handle({"message": message(value, reply=chat.bot.message_id + 1)})
     chat.backend.moderate.assert_not_called()
-    chat.text_from_owner(value, reply=True)
+    assert "Подтвердить" not in chat.buttons
+    chat.text_from_owner(value)
     chat.backend.moderate.assert_not_called()
     chat.tap("Подтвердить")
     chat.done()
     chat.backend.moderate.assert_called_once_with(
         "dj2", command, "SyntheticUser", "10m" if is_timed else "", "Проверка"
     )
+    chat.api.send.assert_called_once()
 
 
 def test_restriction_removal_binds_the_game_profile(chat):
@@ -162,6 +287,7 @@ def test_invites_stats_and_reports_use_bound_payloads(chat):
     chat.tap("Скачать JSON")
     chat.backend.export_report.assert_called_once_with("a" * 32)
     chat.api.document.assert_called_once_with(OWNER, "synthetic.json", b"{}")
+    chat.api.send.assert_called_once()
 
 
 def test_world_reset_requires_exact_selected_world_and_one_confirmation(chat):
@@ -244,6 +370,25 @@ def test_transport_does_not_expose_credential_details(monkeypatch):
     assert TOKEN not in str(raised.value)
     assert raised.value.__suppress_context__
     conn.close.assert_called_once()
+
+
+def test_api_accepts_an_unchanged_edit(monkeypatch):
+    request = Mock(
+        side_effect=TelegramError.from_response(
+            400, {"description": "Bad Request: message is not modified"}
+        ),
+    )
+    api = Telegram(TOKEN)
+    monkeypatch.setattr(api, "request", request)
+    api.edit(OWNER, 122, "Panel")
+    request.assert_called_once_with(
+        "editMessageText",
+        chat_id=OWNER,
+        message_id=122,
+        text="Panel",
+        link_preview_options={"is_disabled": True},
+        reply_markup={"inline_keyboard": []},
+    )
 
 
 @pytest.mark.parametrize("operation", ["__class__", "setup", "_core", "admin", "shell"])
