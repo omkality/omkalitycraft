@@ -6,6 +6,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from queue import Empty, SimpleQueue
@@ -235,24 +236,44 @@ class OwnerBot:
 
     def _message(self, message):
         text = message.get("text")
-        if not isinstance(text, str) or len(text) > 512:
+        if not isinstance(text, str):
             return
-        if text.partition(" ")[0] in {"/start", "/menu", "/cancel"}:
+        if len(text) <= 512 and text.partition(" ")[0] in {
+            "/start",
+            "/menu",
+            "/cancel",
+        }:
             self._invoke(self.menu)
-            return
-        if self.form is None or time.monotonic() > self.expires:
-            return
-        if (reply := message.get("reply_to_message")) is not None:
-            origin = reply.get("from") if isinstance(reply, dict) else None
-            if (
-                not isinstance(origin, dict)
-                or origin.get("id") != self.identity.bot_id
-                or reply.get("message_id") != self.message_id
+        elif self.form is not None and time.monotonic() <= self.expires:
+            if len(text) > 512 or not self._matches_form(
+                message.get("reply_to_message")
             ):
                 return
-        invoke = self.form
-        self.clear()
-        self._invoke(partial(invoke, text.strip()))
+            invoke = self.form
+            self.clear()
+            self._invoke(partial(invoke, text.strip()))
+        self._remove_owner_input(message.get("message_id"))
+
+    def _matches_form(self, reply):
+        if reply is None:
+            return True
+        origin = reply.get("from") if isinstance(reply, dict) else None
+        return (
+            isinstance(origin, dict)
+            and origin.get("id") == self.identity.bot_id
+            and reply.get("message_id") == self.message_id
+        )
+
+    def _remove_owner_input(self, message_id):
+        if (
+            self.message_id is None
+            or type(message_id) is not int
+            or message_id <= 0
+            or message_id == self.message_id
+        ):
+            return
+        with suppress(TelegramError):
+            self.api.request("deleteMessage", chat_id=self.owner, message_id=message_id)
 
     def _invoke(self, fn):
         try:

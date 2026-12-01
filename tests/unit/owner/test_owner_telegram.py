@@ -4,7 +4,7 @@ import io
 import json
 import time
 from concurrent.futures import Future
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -42,8 +42,75 @@ def test_only_exact_numeric_private_owner_opens_menu(chat, properties):
     chat.bot.handle({"message": message("/start", **properties)})
     chat.backend.overview.assert_not_called()
     chat.api.send.assert_not_called()
+    chat.api.request.assert_not_called()
     chat.text_from_owner("/start")
     assert "DJ2" in chat.text and "Игроки  0" in chat.text
+
+
+def test_menu_command_is_removed_after_rendering(chat):
+    chat.text_from_owner("/menu")
+    assert chat.api.mock_calls[-1] == call.request(
+        "deleteMessage", chat_id=OWNER, message_id=8
+    )
+    chat.api.send.assert_called_once()
+
+
+def test_consumed_form_input_is_removed_after_rendering(chat):
+    chat.text_from_owner("/menu")
+    chat.tap("Статистика игрока")
+    chat.tap("Ввести ник")
+    chat.backend.stats.return_value = {"ok": True, "output": "Статистика найдена"}
+    chat.api.reset_mock()
+    chat.text_from_owner("SyntheticPlayer")
+    chat.backend.stats.assert_called_once_with("dj2", "SyntheticPlayer")
+    assert "Статистика найдена" in chat.text
+    assert [entry[0] for entry in chat.api.mock_calls] == ["edit", "request"]
+    chat.api.request.assert_called_once_with(
+        "deleteMessage", chat_id=OWNER, message_id=8
+    )
+
+
+def test_stray_owner_text_is_removed_without_changing_the_panel(chat):
+    chat.text_from_owner("Sa")
+    chat.api.request.assert_not_called()
+    chat.text_from_owner("/menu")
+    chat.api.reset_mock()
+    chat.text_from_owner("Sa")
+    chat.api.request.assert_called_once_with(
+        "deleteMessage", chat_id=OWNER, message_id=8
+    )
+    chat.api.edit.assert_not_called()
+    chat.api.send.assert_not_called()
+
+
+def test_failed_render_leaves_owner_input_and_panel_available(chat):
+    chat.text_from_owner("/menu")
+    chat.api.reset_mock()
+    chat.api.edit.side_effect = TelegramError(503)
+    with pytest.raises(TelegramError):
+        chat.text_from_owner("/menu")
+    chat.api.request.assert_not_called()
+
+
+def test_cleanup_failure_does_not_break_the_panel(chat):
+    chat.api.request.side_effect = TelegramError(400)
+    chat.text_from_owner("/menu")
+    assert "Игроки" in chat.buttons
+    chat.api.request.assert_called_once_with(
+        "deleteMessage", chat_id=OWNER, message_id=8
+    )
+
+
+def test_cleanup_leaves_attachments_and_panel_message(chat):
+    chat.text_from_owner("/menu")
+    chat.api.reset_mock()
+    attachment = message(None)
+    attachment["document"] = {"file_name": "sample.json"}
+    chat.bot.handle({"message": attachment})
+    chat.bot.handle(
+        {"message": {**message("ignored"), "message_id": chat.bot.message_id}}
+    )
+    chat.api.request.assert_not_called()
 
 
 def test_roster_pages_have_ten_complete_player_rows(chat):
