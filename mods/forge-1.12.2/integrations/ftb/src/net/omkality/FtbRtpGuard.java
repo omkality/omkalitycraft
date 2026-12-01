@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.function.Function;
+import com.feed_the_beast.ftblib.lib.util.misc.IScheduledTask;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.CommandEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
@@ -45,7 +46,7 @@ public final class FtbRtpGuard {
             if (fields.size() != 3) throw new IllegalArgumentException("Invalid native RTP policy");
             int attempts = number(fields.get("attempts"), 1, 64);
             long cooldown = number(fields.get("cooldown_seconds"), 1, 3600) * 1000L;
-            MinecraftForge.EVENT_BUS.register(new NativeCooldown(attempts, cooldown, log));
+            MinecraftForge.EVENT_BUS.register(new NativeCooldown(attempts, cooldown, log, "omkality_rtp_budget"));
             log.info("Omkality native FTB RTP enabled ({} attempts, {}s cooldown)", attempts, cooldown / 1000);
         } else {
             FtbRtpGuard guard = new FtbRtpGuard(fields, log);
@@ -72,7 +73,7 @@ public final class FtbRtpGuard {
         parse(fields);
         budget = live ? new NativeCooldown(
                 number(fields.get("uses"), 1, 64),
-                number(fields.get("cooldown_seconds"), 1, 3600) * 1000L, log) : null;
+                number(fields.get("cooldown_seconds"), 1, 3600) * 1000L, log, "omkality_rtp_success_budget") : null;
         player = c("net.minecraft.entity.player.EntityPlayerMP");
         Class<?> base = c("net.minecraft.entity.player.EntityPlayer"), entity = c("net.minecraft.entity.Entity");
         Class<?> level = c("net.minecraft.world.World"), pos = c("net.minecraft.util.math.BlockPos");
@@ -201,7 +202,7 @@ public final class FtbRtpGuard {
             }
             Object data = dataGet.invoke(null, forgePlayer.invoke(null, actor));
             cooldown.invoke(data, actor, timer);
-            if (budget != null && !budget.take(actor)) return;
+            if (budget != null && !budget.available(actor)) return;
             long warmup = ((Number) seconds.invoke(ticks.invoke(rank.invoke(null, actor, "ftbutilities.rtp.warmup")))).longValue();
             attempts.put(actor, now + Math.max(retrySeconds * 1000L, warmup * 1000L + 1000L));
             final Object original = actor, level = world.get(actor);
@@ -211,6 +212,7 @@ public final class FtbRtpGuard {
                             || online.invoke(forgePlayer.invoke(null, current)) != current
                             || dimension.getInt(current) != dim || world.get(current) != level) return null;
                     cooldown.invoke(dataGet.invoke(null, forgePlayer.invoke(null, current)), current, timer);
+                    if (budget != null && !budget.available(current)) return null;
                     Object result = find(level, dim, playerX.getDouble(current), playerZ.getDouble(current));
                     if (result == null) tell(current, "Безопасная точка RTP не найдена. Попробуйте позже.");
                     return result;
@@ -224,7 +226,9 @@ public final class FtbRtpGuard {
                     if (budget != null) attempts.remove(original);
                 }
             };
-            teleport.invoke(timer, actor, search, null);
+            // FTBLib runs this task only after the actual teleport, not on warmup cancellation or failed search.
+            IScheduledTask afterTeleport = budget == null ? null : universe -> budget.completed(original);
+            teleport.invoke(timer, actor, search, afterTeleport);
         } catch (InvocationTargetException error) {
             if (!nativeError(actor, error)) failure(error);
         } catch (Exception error) {
@@ -329,9 +333,9 @@ public final class FtbRtpGuard {
         return true;
     }
 
-    /** Charge attempts at command dispatch. FTB executes all accepted commands itself. */
+    /** Keep the persisted per-player quota used by the native and dimension policies. */
     public static final class NativeCooldown {
-        private static final String KEY = "omkality_rtp_budget";
+        private final String key;
         private final Class<?> player;
         private final Method command, name, sender, persisted, getLong, setLong, send;
         private final Constructor<?> message;
@@ -340,7 +344,8 @@ public final class FtbRtpGuard {
         private final Logger log;
         private boolean warned;
 
-        NativeCooldown(int attempts, long cooldown, Logger log) throws Exception {
+        NativeCooldown(int attempts, long cooldown, Logger log, String key) throws Exception {
+            this.key = key;
             this.attempts = attempts;
             this.cooldown = cooldown;
             this.log = log;
@@ -364,13 +369,15 @@ public final class FtbRtpGuard {
             if (!"rtp".equals(name.invoke(command.invoke(event)))) return;
             Object actor = sender.invoke(event);
             if (!player.isInstance(actor)) return;
-            if (!take(actor)) event.setCanceled(true);
+            // Legacy policy v2 allows FTB to dispatch the whole command.
+            if (available(actor)) completed(actor);
+            else event.setCanceled(true);
         }
 
-        boolean take(Object actor) throws ReflectiveOperationException {
+        boolean available(Object actor) throws ReflectiveOperationException {
             try {
                 Object data = persisted.invoke(null, actor, true);
-                long state = ((Number) getLong.invoke(data, KEY)).longValue();
+                long state = ((Number) getLong.invoke(data, key)).longValue();
                 long now = System.currentTimeMillis();
                 if (state > now) {
                     long seconds = (state - now + 999) / 1000;
@@ -378,18 +385,32 @@ public final class FtbRtpGuard {
                         String.format(Locale.ROOT, "RTP будет доступен через %d:%02d.", seconds / 60, seconds % 60)));
                     return false;
                 }
-                // Negative values count the accepted calls in this series.
-                long used = state < 0 ? -state : 0;
-                setLong.invoke(data, KEY, used + 1 >= attempts ? now + cooldown : -used - 1);
                 return true;
             } catch (ReflectiveOperationException error) {
-                if (!warned) {
-                    warned = true;
-                    log.error("Omkality native RTP cooldown failed", error);
-                }
+                warn(error);
                 send.invoke(actor, message.newInstance("RTP временно недоступен."));
                 return false;
             }
+        }
+
+        void completed(Object actor) {
+            try {
+                Object data = persisted.invoke(null, actor, true);
+                long state = ((Number) getLong.invoke(data, key)).longValue();
+                long now = System.currentTimeMillis();
+                if (state > now) return;
+                // Negative values count completed teleports in the current series.
+                long used = state < 0 ? -state : 0;
+                setLong.invoke(data, key, used + 1 >= attempts ? now + cooldown : -used - 1);
+            } catch (ReflectiveOperationException error) {
+                warn(error);
+            }
+        }
+
+        private void warn(ReflectiveOperationException error) {
+            if (warned) return;
+            warned = true;
+            log.error("Omkality native RTP cooldown failed", error);
         }
     }
 }
