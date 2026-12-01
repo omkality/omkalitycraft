@@ -19,7 +19,6 @@ import com.feed_the_beast.ftblib.lib.data.TeamType;
 import com.feed_the_beast.ftblib.lib.data.Universe;
 import com.feed_the_beast.ftblib.lib.math.ChunkDimPos;
 import com.feed_the_beast.ftblib.events.team.ForgeTeamCreatedEvent;
-import net.minecraftforge.common.MinecraftForge;
 import org.apache.logging.log4j.Logger;
 
 /** Explicit startup bootstrap of server-owned FTB claims. No player OP, world
@@ -126,7 +125,7 @@ public final class FtbSpawnClaims {
             }
             queue.invoke(claims);
         }
-        MinecraftForge.EVENT_BUS.register(new SpawnProtection(team, log));
+        SpawnProtection.install(team, log);
         state = "enabled";
         log.info("Omkality spawn claims verified: {} (no force loading)", positions.size());
     }

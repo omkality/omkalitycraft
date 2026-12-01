@@ -1,0 +1,6 @@
+{
+  "tip": {
+    "translate": "omk_cte2.tip.outer_end.crystal_rods",
+    "fallback": "Crystal shards can replace blaze rods when crafting end rods."
+  }
+}
