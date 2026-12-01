@@ -60,7 +60,7 @@ memory_max_mb = 16384
 [servers.requirements]
 state = "preliminary"
 scope = "Без шейдеров"
-platforms = "Windows 10/11 x64"
+platforms = "Windows 10/11 x64, Linux x64 или macOS на Apple Silicon"
 note = "Ориентиры для игры в 1080p. Для Minecraft выделите 6–8 ГБ ОЗУ. Место на диске указано с запасом на обновления."
 
 [servers.requirements.minimum]
