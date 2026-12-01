@@ -55,6 +55,31 @@ def test_menu_command_is_removed_after_rendering(chat):
     chat.api.send.assert_called_once()
 
 
+@pytest.mark.parametrize("command", ["/start", "/menu"])
+def test_open_command_restores_a_panel_hidden_from_the_owner(chat, tmp_path, command):
+    settings, _ = config(tmp_path, auth=False)
+    state = PanelState(settings.private, chat.bot.identity)
+    chat.bot.panel_state = state
+    chat.text_from_owner("/menu")
+    hidden = chat.bot.message_id
+    # Telegram can accept an edit even after the owner has cleared their history.
+    chat.api.edit.side_effect = None
+    chat.api.reset_mock()
+
+    restarted = OwnerBot(
+        chat.api, chat.bot.identity, chat.backend, chat.bot.worker, panel_state=state
+    )
+    restarted.handle({"message": message(command)})
+
+    assert restarted.message_id != hidden
+    assert state.load() == restarted.message_id
+    assert [entry[0] for entry in chat.api.mock_calls] == ["send", "request", "request"]
+    assert chat.api.request.call_args_list == [
+        call("deleteMessage", chat_id=OWNER, message_id=hidden),
+        call("deleteMessage", chat_id=OWNER, message_id=8),
+    ]
+
+
 def test_consumed_form_input_is_removed_after_rendering(chat):
     chat.text_from_owner("/menu")
     chat.tap("Статистика игрока")
@@ -85,10 +110,12 @@ def test_stray_owner_text_is_removed_without_changing_the_panel(chat):
 
 def test_failed_render_leaves_owner_input_and_panel_available(chat):
     chat.text_from_owner("/menu")
+    anchor = chat.bot.message_id
     chat.api.reset_mock()
-    chat.api.edit.side_effect = TelegramError(503)
+    chat.api.send.side_effect = TelegramError(503)
     with pytest.raises(TelegramError):
         chat.text_from_owner("/menu")
+    assert chat.bot.message_id == anchor
     chat.api.request.assert_not_called()
 
 
@@ -141,7 +168,7 @@ def test_navigation_reuses_one_menu_message(chat):
     assert chat.bot.message_id == anchor
     chat.tap("CTE2")
     assert "CTE2" in chat.text
-    chat.text_from_owner("/menu")
+    chat.tap("Обновить")
     assert chat.bot.message_id == anchor
     chat.api.send.assert_called_once()
     assert chat.api.edit.call_count == 3
@@ -174,7 +201,7 @@ def test_panel_state_reuses_the_message_after_restart(chat, tmp_path):
     restarted = OwnerBot(
         chat.api, chat.bot.identity, chat.backend, chat.bot.worker, panel_state=state
     )
-    restarted.handle({"message": message("/menu")})
+    restarted.handle({"message": message("/cancel")})
     assert restarted.message_id == anchor
     assert state.load() == anchor
     assert PanelState(settings.private, BotIdentity(BOT, OUTSIDER)).load() is None
@@ -190,7 +217,7 @@ def test_deleted_panel_creates_one_replacement(chat, tmp_path):
     first = chat.bot.message_id
     edit = chat.api.edit.side_effect
     chat.api.edit.side_effect = TelegramError(400, reason="uneditable")
-    chat.text_from_owner("/menu")
+    chat.tap("Обновить")
     second = chat.bot.message_id
     assert second != first and state.load() == second
     chat.api.edit.side_effect = edit
@@ -371,7 +398,7 @@ def test_invites_stats_and_reports_use_bound_payloads(chat):
     chat.tap("Подтвердить")
     chat.done()
     assert chat.buttons["Скопировать код"]["copy_text"]["text"] == "synthetic-code"
-    chat.text_from_owner("/start")
+    chat.tap("Меню")
     chat.tap("Статистика игрока")
     chat.tap("Ввести ник")
     chat.text_from_owner("First", reply=True)

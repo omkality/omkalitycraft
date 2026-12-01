@@ -240,11 +240,10 @@ class OwnerBot:
         text = message.get("text")
         if not isinstance(text, str):
             return
-        if len(text) <= 512 and text.partition(" ")[0] in {
-            "/start",
-            "/menu",
-            "/cancel",
-        }:
+        command = text.partition(" ")[0] if len(text) <= 512 else None
+        if command in {"/start", "/menu"}:
+            self._open_menu()
+        elif command == "/cancel":
             self._invoke(self.menu)
         elif self.form is not None and time.monotonic() <= self.expires:
             if len(text) > 512 or not self._matches_form(
@@ -254,7 +253,18 @@ class OwnerBot:
             invoke = self.form
             self.clear()
             self._invoke(partial(invoke, text.strip()))
-        self._remove_owner_input(message.get("message_id"))
+        self._delete_other_message(message.get("message_id"))
+
+    def _open_menu(self):
+        # Telegram may still accept edits to a message hidden from the owner.
+        previous = self.message_id
+        self.message_id = None
+        try:
+            self._invoke(self.menu)
+        finally:
+            if self.message_id is None:
+                self.message_id = previous
+        self._delete_other_message(previous)
 
     def _matches_form(self, reply):
         if reply is None:
@@ -266,7 +276,7 @@ class OwnerBot:
             and reply.get("message_id") == self.message_id
         )
 
-    def _remove_owner_input(self, message_id):
+    def _delete_other_message(self, message_id):
         if (
             self.message_id is None
             or type(message_id) is not int
