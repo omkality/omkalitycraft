@@ -32,8 +32,13 @@ def test_commands_live_in_the_command_section_and_rules_have_no_commands(
     qtbot, tmp_path
 ):
     window, dialog = _open_guide(qtbot, tmp_path)
-    assert dialog.isVisible() and dialog.pages.count() == 4
-    for name in ("guideRules", "guideClaims_dj2", "guideWorlds_dj2"):
+    assert dialog.isVisible() and dialog.pages.count() == 6
+    for name in (
+        "guideRules",
+        "guideClaims_dj2",
+        "guideWorlds_dj2",
+        "guideClaims_cte2",
+    ):
         page = _select(qtbot, dialog, name)
         labels = [label.text() for label in page.findChildren(QLabel)]
         assert labels and not any(text.startswith("/") for text in labels)
@@ -52,8 +57,10 @@ def test_commands_live_in_the_command_section_and_rules_have_no_commands(
     page = _select(qtbot, dialog, "guideCommands")
     scopes = dialog.findChild(QTabWidget, "guideCommandsPage")
     assert page is scopes
-    assert scopes.count() == 2
+    assert scopes.count() == 3
     common = [label.text() for label in scopes.widget(0).findChildren(QLabel)]
+    assert "/help" in common and "/rtp" not in common
+    dj2 = [label.text() for label in scopes.widget(1).findChildren(QLabel)]
     assert {
         "/sethome",
         "/sethome base",
@@ -63,9 +70,11 @@ def test_commands_live_in_the_command_section_and_rules_have_no_commands(
         "/delhome base",
         "/rtp",
         "/tpaccept Alex",
-    }.issubset(common)
-    dj2 = [label.text() for label in scopes.widget(1).findChildren(QLabel)]
+    }.issubset(dj2)
     assert {"/resource", "/chunks claim", "/bq_user refresh"}.issubset(dj2)
+    cte2 = [label.text() for label in scopes.widget(2).findChildren(QLabel)]
+    assert {"/flan menu", "/flan list"}.issubset(cte2)
+    assert "/rtp" not in cte2 and "/chunks claim" not in cte2
     assert all(text.isascii() for text in common + dj2 if text.startswith("/"))
 
     memory = window.cards["dj2"].memory.selected_mb

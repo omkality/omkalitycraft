@@ -18,13 +18,17 @@ def test_content_settings_survive_api_directory_move() -> None:
     assert get_launcher_manifest_settings()
 
 
-def test_shipped_profile_catalog_has_only_dj2() -> None:
-    (dj2,) = load_profiles()
+def test_shipped_profile_catalog_lists_dj2_then_cte2() -> None:
+    dj2, cte2 = load_profiles()
     assert dj2.id == "dj2"
     assert dj2.pack_version == "2.23.4"
     assert dj2.status == "ready"
     assert dj2.version_url.endswith(f"/releases/tag/{dj2.pack_version}")
     assert dj2.utilities_adapter == "ftbutilities_112"
+    assert cte2.id == "cte2"
+    assert cte2.pack_version == "2.1.4"
+    assert cte2.minecraft == "1.20.1"
+    assert cte2.utilities_adapter == "flan"
 
 
 def test_duplicate_server_id_is_rejected(tmp_path: Path) -> None:

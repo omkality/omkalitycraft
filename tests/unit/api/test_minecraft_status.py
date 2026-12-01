@@ -11,9 +11,9 @@ from api.settings.config import ServerStatusTarget, settings
 from omk.game.minecraft_status import ServerStatusCache, _varint, query_players
 
 
-def reply(value):
+def reply(value, suffix=b""):
     text = json.dumps(value).encode()
-    packet = b"\0" + _varint(len(text)) + text
+    packet = b"\0" + _varint(len(text)) + text + suffix
     return _varint(len(packet)) + packet
 
 
@@ -54,6 +54,27 @@ def test_real_tcp_status_returns_only_counts_not_sample_names_motd_or_addresses(
         )
     )
     assert result == {"state": "online", "online": 3, "max": 20}
+
+
+def test_cte2_status_accepts_a_bounded_modpack_descriptor():
+    players = {"players": {"online": 1, "max": 4}}
+    modpack = json.dumps(
+        {
+            "name": "Craft to Exile 2",
+            "projectId": 123,
+            "releaseType": "release",
+            "version": "2.1.4",
+        }
+    ).encode()
+    extension = _varint(len(modpack)) + modpack
+
+    assert exercise_server(reply(players, extension)) == {
+        "state": "online",
+        "online": 1,
+        "max": 4,
+    }
+    with pytest.raises(ValueError, match="Invalid status modpack descriptor"):
+        exercise_server(reply(players, extension + b"\0"))
 
 
 @pytest.mark.parametrize(

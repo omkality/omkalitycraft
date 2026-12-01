@@ -1,0 +1,27 @@
+{
+  "flan": {
+    "startingBlocks": 12800,
+    "maxClaimBlocks": 12800,
+    "maxBuyBlocks": 0,
+    "maxClaims": 5,
+    "minClaimsize": 100,
+    "noSpawnClaim": true
+  },
+  "simplebackups": {
+    "enabled": true,
+    "backupType": "FULL_BACKUPS",
+    "backupsToKeep": 6,
+    "timer": 1440,
+    "maxDiskSize": "12 GB",
+    "noPlayerBackups": true,
+    "sendMessages": true,
+    "createSubDirs": false,
+    "collectErrors": false,
+    "deleteUnfinishedBackup": true
+  },
+  "chunkloaders": {
+    "maxLoadedChunksPerPlayer": 10
+  },
+  "world_border_blocks": 32768,
+  "backup_volume_gib": 16
+}

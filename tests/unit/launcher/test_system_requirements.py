@@ -25,7 +25,7 @@ def test_profile_requirements_are_optional_for_existing_profiles(tmp_path):
 
 
 def test_requirements_are_serializable_and_include_both_tiers():
-    (dj2,) = load_profiles()
+    dj2 = next(profile for profile in load_profiles() if profile.id == "dj2")
     assert dj2.requirements.state == "preliminary"
     assert dj2.requirements.minimum.ram_gb == 8
     assert dj2.requirements.recommended.ram_gb == 16

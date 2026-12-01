@@ -386,8 +386,8 @@ def test_default_skin_is_exact_owner_asset(qtbot: QtBot):
     assert image == QImage.fromData(default_skin_bytes(), "PNG")
 
 
-def test_dashboard_shows_only_dj2_and_social_footer(window: LauncherWindow):
-    assert list(window.home_page.cards) == ["dj2"]
+def test_dashboard_shows_two_packs_and_social_footer(window: LauncherWindow):
+    assert list(window.home_page.cards) == ["dj2", "cte2"]
     assert window.home_page.cards["dj2"].profile.name == "Divine Journey 2 RU"
     assert "https://kick.com/omkality" in window.findChild(QLabel, "social_kick").text()
     assert window.home_page.findChildren(QComboBox) == []

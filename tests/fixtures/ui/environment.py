@@ -40,7 +40,7 @@ def cyclic_gc_stress():
 
 @pytest.fixture
 def planned_profile():
-    (dj2,) = load_profiles()
+    dj2 = next(profile for profile in load_profiles() if profile.id == "dj2")
     return replace(
         dj2,
         id="planned",
