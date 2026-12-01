@@ -38,6 +38,7 @@ class OperatorConfig:
     auth_file: Path
     reports_root: Path
     recovery_consoles: dict[str, ConsoleConfig] = field(default_factory=dict)
+    game_consoles: dict[str, ConsoleConfig] = field(default_factory=dict)
 
 
 def _private_path(root: Path, value: str) -> Path:
@@ -49,6 +50,14 @@ def _private_path(root: Path, value: str) -> Path:
             "Operator files must stay inside the private .omk-admin folder"
         )
     return path.absolute()
+
+
+def _server_console(entry, private, adapter):
+    console = ConsoleConfig(**entry)
+    if console.adapter != adapter:
+        raise AdminError("Unsupported console adapter")
+    _private_path(private, console.credential_file)
+    return console
 
 
 def load_operator_config(path: Path) -> OperatorConfig:
@@ -65,7 +74,7 @@ def load_operator_config(path: Path) -> OperatorConfig:
     data = tomllib.loads(raw.decode("utf-8"))
     if data.get("schema") != 1 or set(data) - {"schema", "auth", "servers", "reports"}:
         raise AdminError("Invalid operator configuration schema")
-    servers, consoles = {}, {}
+    servers, recovery_consoles, game_consoles = {}, {}, {}
     entries = data.get("servers", {})
     if not isinstance(entries, dict) or len(entries) > 100:
         raise AdminError("Invalid server allowlist")
@@ -73,7 +82,8 @@ def load_operator_config(path: Path) -> OperatorConfig:
         if (
             not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", name)
             or not isinstance(entry, dict)
-            or set(entry) - {"root", "recovery"}
+            or set(entry) - {"root", "recovery", "console"}
+            or {"recovery", "console"} <= entry.keys()
             or "root" not in entry
         ):
             raise AdminError("Invalid server allowlist entry")
@@ -81,9 +91,12 @@ def load_operator_config(path: Path) -> OperatorConfig:
             raise AdminError("Invalid server folder")
         folder = Path(entry["root"])
         servers[name] = resolved(folder if folder.is_absolute() else private / folder)
-        if "recovery" in entry:
-            consoles[name] = ConsoleConfig(**entry["recovery"])
-            _private_path(private, consoles[name].credential_file)
+        for field_name, adapter, consoles in (
+            ("recovery", "omk-core112-rcon-v1", recovery_consoles),
+            ("console", "forge120-rcon-v1", game_consoles),
+        ):
+            if field_name in entry:
+                consoles[name] = _server_console(entry[field_name], private, adapter)
     auth = data.get("auth", {})
     if not isinstance(auth, dict) or set(auth) - {"origin", "session_file"}:
         raise AdminError("Invalid operator authentication settings")
@@ -97,7 +110,8 @@ def load_operator_config(path: Path) -> OperatorConfig:
         origin,
         _private_path(private, auth.get("session_file", "drasl-session.json")),
         _private_path(private, reports.get("root", "client-reports")),
-        consoles,
+        recovery_consoles,
+        game_consoles,
     )
 
 

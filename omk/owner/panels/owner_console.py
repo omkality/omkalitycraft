@@ -1,7 +1,10 @@
 """Small fixed owner command palette using the existing private loopback RCON."""
 
 import re
+import stat
 import unicodedata
+from datetime import UTC, datetime
+from itertools import islice
 from typing import Literal
 from uuid import UUID
 
@@ -14,6 +17,8 @@ from omk.game.project_permanent_bans import (
 from omk.owner.admin import (
     _client,
     _credential,
+    _private_path,
+    _read_json,
     invitation_summary,
     load_operator_config,
 )
@@ -100,8 +105,53 @@ def _roster(config, online):
     )
 
 
+def game_credential(config, server):
+    """Read the selected server's private console credential."""
+    endpoint = config.game_consoles.get(server)
+    if endpoint is None:
+        from omk.owner.admin_maintenance import credential  # noqa: PLC0415
+
+        return credential(config, server)
+    value = _read_json(
+        _private_path(config.private, endpoint.credential_file), config.private
+    )
+    if set(value) != {"password"}:
+        raise ValueError("Invalid game console credential")
+    return endpoint, value["password"]
+
+
+def _simple_backups(config, server):
+    folder = config.servers[server] / "simplebackups"
+    output = (
+        "Резервные копии · "
+        + server
+        + "\nПолная копия раз в сутки. До 6 копий и 12 ГБ."
+    )
+    try:
+        if not folder.is_dir() or folder.resolve() != folder:
+            return output + "\nСтатус хранилища недоступен."
+        records = []
+        for path in islice(folder.iterdir(), 65):
+            if path.suffix != ".zip":
+                continue
+            entry = path.lstat()
+            if stat.S_ISREG(entry.st_mode):
+                records.append((entry.st_mtime, path.name, entry.st_size))
+    except OSError:
+        return output + "\nСтатус хранилища недоступен."
+    if not records:
+        return output + "\nГотовых архивов пока нет."
+    rows = []
+    for stamp, name, size in sorted(records, reverse=True)[:6]:
+        date = datetime.fromtimestamp(stamp, UTC).strftime("%d.%m.%Y %H:%M UTC")
+        rows.append(f"{date} · {size / 1024**2:.1f} МиБ\n{folder / name}")
+    return output + "\n\n" + "\n".join(rows)
+
+
 def _view(config, action, server):
     if action == "backup-status":
+        if server in config.game_consoles:
+            return _simple_backups(config, server)
         from omk.owner.hourly_backups import overview  # noqa: PLC0415
 
         return overview(config, server)
@@ -118,10 +168,9 @@ def _view(config, action, server):
         command,
         online_players,
     )
-    from omk.owner.admin_maintenance import credential  # noqa: PLC0415
 
     try:
-        endpoint, password = credential(config, server)
+        endpoint, password = game_credential(config, server)
         online = online_players(command(endpoint, password, COMMANDS["players"]))
     except ValueError, RuntimeError, OSError, KeyError:
         online = None
@@ -150,10 +199,9 @@ def run(path, server, action, *, confirmed=False):
         if action == "save" and not confirmed:
             raise ValueError("Explicit confirmation required for save")
         from omk.labs.recovery.recovery_console import command  # noqa: PLC0415
-        from omk.owner.admin_maintenance import credential  # noqa: PLC0415
 
         if action not in VIEWS:
-            endpoint, password = credential(config, server)
+            endpoint, password = game_credential(config, server)
     except Exception:
         return ConsoleResult(
             server_id=server,

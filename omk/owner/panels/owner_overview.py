@@ -26,6 +26,9 @@ class Overview(BaseModel):
     action: Literal["owner.overview"] = "owner.overview"
     ok: bool
     server_ids: list[ServerId] = Field(default_factory=list, max_length=100)
+    console_servers: list[ServerId] = Field(
+        default_factory=list, max_length=100, exclude_if=lambda servers: not servers
+    )
     operations: list[OperationView] = Field(
         default_factory=list, max_length=MAX_OPERATIONS
     )
@@ -85,15 +88,15 @@ def sample(config, server=None):
             operations.append(operation)
         except AdminError, OSError, ValueError, KeyError, TypeError:
             skipped += 1
-    selected = (
-        server if server is not None else next(iter(sorted(config.servers)), None)
-    )
+    servers = sorted(config.servers, key=lambda value: (value != "dj2", value))
+    selected = server if server is not None else next(iter(servers), None)
     if selected is not None and selected not in config.servers:
         raise AdminError("Unknown server")
     metric_status, metrics = owner_metrics.sample(config, selected)
     return Overview(
         ok=True,
-        server_ids=sorted(config.servers),
+        server_ids=servers,
+        console_servers=sorted(config.game_consoles),
         operations=operations,
         skipped=skipped,
         truncated=truncated,

@@ -1,4 +1,4 @@
-"""Restricted loopback RCON adapter for verified Forge 1.12.2 recovery operations."""
+"""Restricted loopback RCON for Forge console and recovery operations."""
 
 import json
 import re
@@ -7,6 +7,8 @@ import struct
 import time
 from dataclasses import dataclass
 from uuid import UUID
+
+GAME_COMMANDS = frozenset({"list uuids", "forge tps", "save-all flush"})
 
 BACKUP_CHAT = {
     "started": "say Начинается резервное копирование мира.",
@@ -33,7 +35,7 @@ class ConsoleConfig:
     def __post_init__(self):
         if (
             self.host != "127.0.0.1"
-            or self.adapter != "omk-core112-rcon-v1"
+            or self.adapter not in {"omk-core112-rcon-v1", "forge120-rcon-v1"}
             or type(self.port) is not int
             or not 1024 <= self.port <= 65535
             or not isinstance(self.credential_file, str)
@@ -76,10 +78,10 @@ def _receive(stream, deadline):
 
 def command(config, password, text, *, timeout=8):
     # Fixed owner operations only; no arbitrary RCON text or player message.
+    if config.adapter == "forge120-rcon-v1" and text not in GAME_COMMANDS:
+        raise ConsoleError("Unsupported Forge 1.20 console command")
     if text not in {
-        "list uuids",
-        "forge tps",
-        "save-all flush",
+        *GAME_COMMANDS,
         *BACKUP_CHAT.values(),
         "list omk-recovery version",
         "list omk-maintenance probe",
@@ -134,7 +136,7 @@ def command(config, password, text, *, timeout=8):
 
 def online_players(text):
     match = re.fullmatch(
-        r"There are (\d+)/(\d+) players online:\s*(.*)", text.strip(), re.S
+        r"There are (\d+)(?:/| of a max of )(\d+) players online:\s*(.*)", text.strip(), re.S
     )
     if not match or not 0 <= int(match[1]) <= int(match[2]) <= 10000:
         raise ConsoleError("Unrecognized server player inventory")

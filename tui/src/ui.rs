@@ -22,6 +22,8 @@ const STATS_ERROR_DURATION: Duration = Duration::from_secs(5);
 pub const ROSTER_UNAVAILABLE: &str = "Игроки проекта\n\nСписок игроков временно недоступен.";
 const MAIN_MENU: &str = "1  Игроки проекта\n2  Forge TPS по измерениям\n3  Сохранить мир\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\nl  Активные приглашения\nw  Вайп миров\n\nPgUp/PgDn — прокрутка ответа.";
 
+const CONSOLE_MENU: &str = "1  Игроки проекта\n2  Forge TPS по измерениям\n3  Сохранить мир\n5  Резервные копии\n6  Краш-отчёты игроков\n\ns  Статистика игрока\nl  Активные приглашения\n\nPgUp/PgDn — прокрутка ответа.";
+
 pub enum Confirmation {
     Invitation { approved: bool },
     Exit { approved: bool },
@@ -298,19 +300,31 @@ impl App {
             .get(self.selected_server)
             .map(String::as_str)
     }
+    pub fn core_controls(&self) -> bool {
+        !self.overview.as_ref().is_some_and(|overview| {
+            self.server()
+                .is_some_and(|server| overview.console_servers.iter().any(|id| id == server))
+        })
+    }
+
     pub fn window(&self) -> TpsWindow {
         TPS_WINDOWS[self.window_index]
     }
     pub fn accept(&mut self, value: Overview) {
-        let selected = self.server().map(str::to_owned);
+        let selected = self.server().or(value.selected_server.as_deref());
         self.selected_server = selected
             .and_then(|s| value.server_ids.iter().position(|v| v == &s))
             .unwrap_or(0);
         self.overview = Some(value);
         self.refreshed = Some(Instant::now());
         self.failed = false;
-        if !self.demo && self.menu.message != MAIN_MENU {
-            self.set_menu_message(MAIN_MENU.into());
+        let menu = if self.core_controls() {
+            MAIN_MENU
+        } else {
+            CONSOLE_MENU
+        };
+        if !self.demo && self.menu.message != menu {
+            self.set_menu_message(menu.into());
         }
     }
 

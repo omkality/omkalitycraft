@@ -65,6 +65,60 @@ def test_existing_options_are_preserved_while_missing_defaults_are_added(tmp_pat
     )
 
 
+def test_cte2_migrates_previous_defaults_once_and_keeps_personal_audio(tmp_path):
+    folder, release = setup(tmp_path)
+    release = replace(release, pack_id="cte2", minecraft="1.20.1")
+    path = folder / "options.txt"
+    path.write_text(
+        "darkMojangStudiosBackground:false\n"
+        "skipMultiplayerWarning:false\n"
+        "soundCategory_music:0.19\n"
+        "soundCategory_ambient:1.0\n"
+        "key_key.ftbquests.quests:key.keyboard.u\n"
+        "key_key.ftbultimine:key.keyboard.grave.accent\n",
+        encoding="utf-8",
+    )
+    prepare_client_defaults(release, folder)
+    initial = path.read_text(encoding="utf-8")
+    assert "darkMojangStudiosBackground:true\n" in initial
+    assert "skipMultiplayerWarning:true\n" in initial
+    assert "soundCategory_music:0.19\n" in initial
+    assert "soundCategory_ambient:0.75\n" in initial
+    assert "soundCategory_record:0.5\n" in initial
+    assert "key_key.ftbquests.quests:key.keyboard.grave.accent\n" in initial
+    assert "key_key.ftbultimine:key.keyboard.u\n" in initial
+    personal = initial.replace(
+        "soundCategory_ambient:0.75", "soundCategory_ambient:1.0"
+    )
+    path.write_text(personal, encoding="utf-8")
+    prepare_client_defaults(release, folder)
+    assert path.read_text(encoding="utf-8") == personal
+
+
+def test_cte2_defaults_skip_the_warning_and_start_with_quiet_music(tmp_path):
+    folder, release = setup(tmp_path)
+    release = replace(release, pack_id="cte2", minecraft="1.20.1")
+    release.launch["client_defaults"] = {"language": "ru_ru"}
+    template = folder / "config/defaultoptions/options.txt"
+    template.parent.mkdir(parents=True)
+    template.write_text("version:3465\nautoJump:false\n", encoding="utf-8")
+    prepare_client_defaults(release, folder)
+    text = (folder / "options.txt").read_text(encoding="utf-8")
+    for line in (
+        "version:3465",
+        "autoJump:false",
+        "lang:ru_ru",
+        "skipMultiplayerWarning:true",
+        "darkMojangStudiosBackground:true",
+        "soundCategory_music:0.3",
+        "soundCategory_ambient:0.75",
+        "soundCategory_record:0.5",
+        "key_key.ftbquests.quests:key.keyboard.grave.accent",
+    ):
+        assert line + "\n" in text
+    assert text.count("version:") == 1
+
+
 @pytest.mark.parametrize(
     "platform", ["macos-arm64", "macos-x64", "windows-x64", "linux-x64"]
 )
