@@ -54,8 +54,19 @@ from urllib.request import urlopen
 with urlopen("https://138.124.40.35/releases/cte2/windows-x64/manifest", timeout=15) as result:
     assert hashlib.sha256(result.read()).hexdigest() == SIGNED_WINDOWS_MANIFEST
 installer = Installer(root / "source", client, workers=16)
+# One CI runner reads immutable files. The player installer keeps its usual limit.
+installer.workers = 16
+last_report = 0
+
+def progress(update):
+    global last_report
+    done = update.done
+    if done >= last_report + 256 * 1024**2:
+        last_report = done
+        print("Verified installer bytes", done, flush=True)
+
 with patch("launcher.install.current_platform", return_value="windows-x64"):
-    source = installer.install(release, lambda _: None)
+    source = installer.install(release, progress)
 print("Verified exact Craft to Exile 2 source files", len(release.files), flush=True)
 
 candidate = root / "native"
