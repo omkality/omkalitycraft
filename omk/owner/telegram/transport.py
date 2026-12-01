@@ -74,6 +74,35 @@ class BotIdentity:
             raise ValueError("Invalid Telegram identities")
 
 
+def _panel_entities(text):
+    """Mark up plain text with Telegram's UTF-16 offsets."""
+    headings = {
+        "Minecraft",
+        "Ресурсы VPS",
+        "Текущие операции",
+        "Действующие ограничения на проекте",
+        "Недавние действия на проекте",
+    }
+    entities = []
+    offset = 0
+    for index, line in enumerate(text.split("\n")):
+        marker = line
+        style = "bold"
+        if index != 0 and line not in headings:
+            if re.fullmatch(r"[·▁▂▃▄▅▆▇█]+", line):
+                style = "code"
+            else:
+                marker = re.match(r"[A-Za-z0-9_]{1,16}(?=  )", line)
+                marker = marker[0] if marker else ""
+        length = len(marker.encode("utf-16-le")) // 2
+        if length:
+            entities.append({"type": style, "offset": offset, "length": length})
+        if len(entities) == 40:
+            break
+        offset += len(line.encode("utf-16-le")) // 2 + 1
+    return entities
+
+
 class Telegram:
     """Send bounded HTTPS requests without redirects, proxies, or credential logging."""
 
@@ -157,10 +186,11 @@ class Telegram:
         return result
 
     def send(self, owner, text, *, markup=None):
-        """Send a plain-text owner reply and return the message ID for binding input."""
+        """Send an owner reply with formatting offsets and return its message ID."""
         fields = {
             "chat_id": owner,
             "text": text,
+            "entities": _panel_entities(text),
             "protect_content": True,
             "link_preview_options": {"is_disabled": True},
         }
@@ -179,6 +209,7 @@ class Telegram:
                 chat_id=owner,
                 message_id=message_id,
                 text=text,
+                entities=_panel_entities(text),
                 link_preview_options={"is_disabled": True},
                 reply_markup=markup or {"inline_keyboard": []},
             )

@@ -44,7 +44,7 @@ def test_only_exact_numeric_private_owner_opens_menu(chat, properties):
     chat.api.send.assert_not_called()
     chat.api.request.assert_not_called()
     chat.text_from_owner("/start")
-    assert "DJ2" in chat.text and "Игроки  0" in chat.text
+    assert "DJ2" in chat.text and "В игре · 0" in chat.text
 
 
 def test_menu_command_is_removed_after_rendering(chat):
@@ -239,7 +239,7 @@ def test_server_capabilities_save_and_callback_replay(chat):
     chat.tap("Серверы")
     chat.tap("CTE2")
     assert "CTE2" in chat.text and "Вайп мира" not in chat.buttons
-    assert "История TPS" not in chat.buttons and "Баны и муты" not in chat.buttons
+    assert "История TPS" in chat.buttons and "Баны и муты" not in chat.buttons
 
     chat.tap("Сохранить мир")
     chat.tap("CTE2")
@@ -453,9 +453,29 @@ def test_api_accepts_an_unchanged_edit(monkeypatch):
         chat_id=OWNER,
         message_id=122,
         text="Panel",
+        entities=[{"type": "bold", "offset": 0, "length": 5}],
         link_preview_options={"is_disabled": True},
         reply_markup={"inline_keyboard": []},
     )
+
+
+def test_panel_formats_sections_with_utf16_offsets_and_keeps_body_plain(monkeypatch):
+    request = Mock(return_value={"message_id": 13})
+    api = Telegram(TOKEN)
+    monkeypatch.setattr(api, "request", request)
+    text = "Панель 📋\n\nMinecraft\nName  В игре · CTE2\n<em>Игрок</em>"
+    assert api.send(OWNER, text) == 13
+    api.edit(OWNER, 13, text)
+    for sent in request.call_args_list:
+        assert sent.kwargs["text"] == text and "parse_mode" not in sent.kwargs
+        utf16 = text.encode("utf-16-le")
+        marked = [
+            utf16[entry["offset"] * 2 : (entry["offset"] + entry["length"]) * 2].decode(
+                "utf-16-le"
+            )
+            for entry in sent.kwargs["entities"]
+        ]
+        assert marked == ["Панель 📋", "Minecraft", "Name"]
 
 
 @pytest.mark.parametrize("operation", ["__class__", "setup", "_core", "admin", "shell"])

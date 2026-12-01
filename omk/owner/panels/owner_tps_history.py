@@ -1,4 +1,4 @@
-"""Bounded TPS history from existing Prometheus; missing points remain gaps."""
+"""Bounded TPS history. Missing points remain gaps."""
 
 import math
 import time
@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from omk.owner.admin import load_operator_config
 from omk.owner.owner_result import ServerId
+from omk.owner.panels import console_tps_samples
 from omk.owner.panels.owner_metrics import load_settings, query
 
 STEP = 5
@@ -85,7 +86,8 @@ def run(path, server, window="5m"):
         config = load_operator_config(path)
         if server not in config.servers:
             raise ValueError("Server is not allowlisted")
-        settings = load_settings(config)
+        standalone = server in config.game_consoles
+        settings = None if standalone else load_settings(config)
     except Exception:
         return TpsHistory(
             **base,
@@ -94,7 +96,7 @@ def run(path, server, window="5m"):
             points=[],
             error="invalid_configuration",
         ).model_dump(mode="json")
-    if settings is None:
+    if settings is None and not standalone:
         return TpsHistory(
             **base,
             ok=True,
@@ -102,6 +104,14 @@ def run(path, server, window="5m"):
             points=project([], {}, server, start, end, step),
         ).model_dump(mode="json")
     try:
+        if standalone:
+            points = [
+                Point(timestamp=stamp, tps=value)
+                for stamp, value in console_tps_samples.history(
+                    config, server, start, end, step
+                )
+            ]
+            return _result(base, points)
         selector = (
             'omk_game_tps{host="' + settings["host"] + '",service="' + server + '"}'
         )
@@ -117,11 +127,7 @@ def run(path, server, window="5m"):
             settings, expression, result_type="matrix", start=start, end=end, step=step
         )
         points = project(rows, settings, server, start, end, step)
-        count = sum(point.tps is not None for point in points)
-        state = "available" if count == 61 else "partial" if count else "missing"
-        return TpsHistory(**base, ok=True, state=state, points=points).model_dump(
-            mode="json"
-        )
+        return _result(base, points)
     except Exception:
         return TpsHistory(
             **base,
@@ -130,3 +136,11 @@ def run(path, server, window="5m"):
             points=[],
             error="history_unavailable",
         ).model_dump(mode="json")
+
+
+def _result(base, points):
+    count = sum(point.tps is not None for point in points)
+    state = "available" if count == len(points) else "partial" if count else "missing"
+    return TpsHistory(**base, ok=True, state=state, points=points).model_dump(
+        mode="json"
+    )

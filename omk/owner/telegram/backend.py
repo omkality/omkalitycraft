@@ -41,7 +41,6 @@ class OwnerPanel:
 
     def history(self, server, window):
         """Read the bounded TPS series for an existing terminal period."""
-        self._core(server)
         return owner_tps_history.run(self.path, server, window)
 
     def stats(self, server, player):

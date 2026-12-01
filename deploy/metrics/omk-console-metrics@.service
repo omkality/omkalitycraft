@@ -1,0 +1,11 @@
+[Unit]
+Description=Sample OmkalityCraft Forge TPS (%i)
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/omkalitycraft/console-metrics.env
+ExecStart=/usr/bin/env ${OMK_CONSOLE_METRICS_PYTHON} -m omk.owner.panels.console_tps_samples --config ${OMK_CONSOLE_METRICS_OPERATOR} --server %i
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec=10s

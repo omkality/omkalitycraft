@@ -28,9 +28,9 @@ LABELS = {
     "revoke-invite": "Отозвать приглашение",
 }
 METRICS = {
-    "game_players": ("Игроки", ""),
-    "game_tps": ("TPS", ""),
-    "game_mspt": ("MSPT", " мс"),
+    "game_players": ("В игре", ""),
+    "game_tps": ("TPS", " / 20"),
+    "game_mspt": ("Средний тик", " мс"),
     "host_cpu": ("CPU", "%"),
     "host_ram": ("RAM", "%"),
     "host_disk": ("Диск", "%"),
@@ -320,7 +320,7 @@ class OwnerBot:
             return
         server = self.selected = value["selected_server"]
         core = server not in value.get("console_servers", [])
-        lines = [f"OmkalityCraft · {server.upper()}"]
+        game, host = [], []
         for metric in value["metrics"]:
             label, unit = METRICS[metric["key"]]
             number = metric["value"]
@@ -332,40 +332,51 @@ class OwnerBot:
                     "invalid": "ошибка показания",
                 }.get(metric["state"], "нет данных")
             )
-            lines.append(f"{label}  {shown}")
+            (game if metric["key"].startswith("game_") else host).append(
+                f"{label} · {shown}"
+            )
+        lines = [f"OmkalityCraft · {server.upper()}"]
+        if game:
+            lines.extend(["", "Minecraft", *game])
+        if host:
+            lines.extend(["", "Ресурсы VPS", *host])
         active = [
             op
             for op in value["operations"]
             if op["server_id"] == server and op["terminal"] is False
         ]
         if active:
-            lines.extend(f"{op['kind']} · {op['phase']}" for op in active[:4])
+            lines.extend(
+                [
+                    "",
+                    "Текущие операции",
+                    *(f"{op['kind']} · {op['phase']}" for op in active[:4]),
+                ]
+            )
         rows = [
             [button("Серверы", self.servers), button("Обновить", self.menu)],
             [
                 button("Игроки", self.roster),
+                button("Статистика игрока", self.player_menu, "stats"),
+            ],
+            [
                 button("TPS по мирам", self.console, "tps"),
+                button("История TPS", self.history, "5m"),
             ],
             [
                 button("Сохранить мир", self.save_menu),
                 button("Резервные копии", self.console, "backup-status"),
             ],
             [
-                button("Краш-отчёты", self.reports),
-                button("Статистика игрока", self.player_menu, "stats"),
-            ],
-            [
                 button("Приглашения", self.invites),
                 button("Выдать приглашение", self.new_invite),
             ],
+            [button("Краш-отчёты", self.reports)],
         ]
         if core:
             rows.extend(
                 [
-                    [
-                        button("История TPS", self.history, "5m"),
-                        button("Баны и муты", self.restrictions),
-                    ],
+                    [button("Баны и муты", self.restrictions)],
                     [
                         button(LABELS[action], self.player_menu, action)
                         for action in ("kick", "ban", "mute")
@@ -391,7 +402,7 @@ class OwnerBot:
 
     def roster(self, page=0, *, snapshot=None):
         """Page over complete player rows from one roster snapshot."""
-        heading = f"Игроки · {self.selected.upper()}"
+        heading = "Игроки проекта"
         if snapshot is None:
             result = self.backend.console(self.selected, "roster")
             if not result["ok"]:
@@ -442,18 +453,13 @@ class OwnerBot:
             if seen
             else "Нет наблюдений."
         )
-        periods = [
-            button(label, self.history, key)
-            for key, label in (
-                ("5m", "5 мин"),
-                ("15m", "15 мин"),
-                ("1h", "1 ч"),
-                ("3h", "3 ч"),
-            )
-        ]
+        periods = {"5m": "5 мин", "15m": "15 мин", "1h": "1 ч", "3h": "3 ч"}
         self.screen(
-            f"История TPS · {self.selected.upper()} · {window}\n\n{body}",
-            [periods, *self.back()],
+            f"История TPS · {self.selected.upper()} · {periods[window]}\n\n{body}",
+            [
+                [button(label, self.history, key) for key, label in periods.items()],
+                *self.back(),
+            ],
         )
 
     def save_menu(self, page=0):

@@ -132,13 +132,8 @@ def query(settings, expression, *, result_type="vector", **parameters):
     return rows
 
 
-def _game_readings(config, server):
-    endpoint, password = game_credential(config, server)
-    roster = command(endpoint, password, "list uuids", timeout=2)
-    report = command(endpoint, password, "forge tps", timeout=2)
-    readings = {
-        "game_players": float(len(online_players(roster))),
-    }
+def forge_tps_reading(report):
+    """Return the overall tick time and TPS from a Forge report, if present."""
     overall = re.findall(
         r"^Overall: Mean tick time: ([0-9.]+) ms\. Mean TPS: ([0-9.]+)\s*$",
         report,
@@ -147,7 +142,19 @@ def _game_readings(config, server):
     if len(overall) == 1:
         tick, tps = map(float, overall[0])
         if 0 <= tps <= 20 and 0 <= tick <= 1e9:
-            readings.update(game_tps=tps, game_mspt=tick)
+            return tick, tps
+    return None
+
+
+def _game_readings(config, server):
+    endpoint, password = game_credential(config, server)
+    roster = command(endpoint, password, "list uuids", timeout=2)
+    report = command(endpoint, password, "forge tps", timeout=2)
+    readings = {"game_players": float(len(online_players(roster)))}
+    overall = forge_tps_reading(report)
+    if overall is not None:
+        tick, tps = overall
+        readings.update(game_tps=tps, game_mspt=tick)
     return readings
 
 
