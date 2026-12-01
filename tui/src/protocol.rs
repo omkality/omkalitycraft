@@ -238,8 +238,11 @@ impl Overview {
                     .all(|s| value.server_ids.contains(s))
                 && value.operations.len() <= 128
                 && value.skipped <= 128
-                && value.server_ids.iter().all(|s| valid_server(s))
-                && value.server_ids.windows(2).all(|w| w[0] < w[1])
+                && value
+                    .server_ids
+                    .iter()
+                    .enumerate()
+                    .all(|(i, s)| valid_server(s) && !value.server_ids[..i].contains(s))
                 && value.operations.iter().all(|o| {
                     o.valid()
                         && o.phase.is_some()
