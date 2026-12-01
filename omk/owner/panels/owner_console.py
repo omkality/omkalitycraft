@@ -27,6 +27,7 @@ from omk.owner.owner_result import ServerId
 COMMANDS = {"players": "list uuids", "tps": "forge tps", "save": "save-all flush"}
 VIEWS = {"roster", "permanent-bans", "invites", "player-names", "backup-status"}
 MAX_PLAYER_NAMES = 1000
+MAX_ROSTER_LENGTH = 100 * MAX_PLAYER_NAMES
 
 
 class InvitationEntry(BaseModel):
@@ -56,7 +57,7 @@ class ConsoleResult(BaseModel):
     ]
     ok: bool
     effect: Literal["none", "unknown"]
-    output: str = Field(default="", max_length=MAX_PLAYER_NAMES * 17 - 1)
+    output: str = Field(default="", max_length=MAX_ROSTER_LENGTH)
     error: Literal["invalid_configuration", "console_unavailable"] | None = None
     invitations: list[InvitationEntry] | None = Field(
         default=None, exclude_if=lambda rows: rows is None
@@ -90,19 +91,29 @@ def _project_members(config):
     return names, banned
 
 
-def _roster(config, online):
+def _roster(config, server, command):
+    from omk.owner.panels.owner_presence import snapshot  # noqa: PLC0415
+
     names, banned = _project_members(config)
-    current = {name for uid, name in (online or {}).items() if uid not in banned}
-    names.update(current)
+    presence = snapshot(
+        config, names, credential=game_credential, command=command, selected=server
+    )
+    names.update(
+        name
+        for online in presence.online.values()
+        for uid, name in online.items()
+        if uid not in banned
+    )
     if not names:
         return "В списке пока нет игроков."
+    if len(names) > MAX_PLAYER_NAMES:
+        raise ValueError("Too many players in project roster")
     ordered = sorted(names, key=str.casefold)
-    if online is None:
-        return "\n".join(["Не удалось проверить, кто в игре.", "", *ordered])
-    return "\n".join(
-        f"{name:<16}  {'В игре' if name in current else 'Не в игре'}"
-        for name in ordered
-    )
+    lines = [f"{name:<16}  {presence.label(name)}" for name in ordered]
+    if presence.unavailable:
+        servers = ", ".join(name.upper() for name in sorted(presence.unavailable))
+        lines[:0] = [f"Не удалось проверить, кто в игре · {servers}", ""]
+    return "\n".join(lines)
 
 
 def game_credential(config, server):
@@ -169,16 +180,13 @@ def _view(config, action, server):
         online_players,
     )
 
-    try:
+    if action == "roster":
+        return _roster(config, server, command)
+    if action == "player-names":
         endpoint, password = game_credential(config, server)
         online = online_players(command(endpoint, password, COMMANDS["players"]))
-    except ValueError, RuntimeError, OSError, KeyError:
-        online = None
-    if action == "player-names":
-        if online is None:
-            raise ValueError("Player list unavailable")
         return _nickname_list(set(online.values()))
-    return _roster(config, online)
+    raise ValueError("Unknown owner view")
 
 
 def _nickname_list(names: set[str]) -> str:
@@ -226,9 +234,11 @@ def run(path, server, action, *, confirmed=False):
             output = _view(config, action, server)
         else:
             output = command(endpoint, password, COMMANDS[action])
-        if (action != "player-names" and len(output) > 8192) or (
-            action not in VIEWS and password in output
-        ):
+        limit = {
+            "roster": MAX_ROSTER_LENGTH,
+            "player-names": MAX_PLAYER_NAMES * 17 - 1,
+        }.get(action, 8192)
+        if len(output) > limit or (action not in VIEWS and password in output):
             raise ValueError("Invalid console output")
         # Terminal escape sequences must never be interpreted by the UI.
         output = "".join(

@@ -238,8 +238,11 @@ impl Overview {
                     .all(|s| value.server_ids.contains(s))
                 && value.operations.len() <= 128
                 && value.skipped <= 128
-                && value.server_ids.iter().all(|s| valid_server(s))
-                && value.server_ids.windows(2).all(|w| w[0] < w[1])
+                && value
+                    .server_ids
+                    .iter()
+                    .enumerate()
+                    .all(|(i, s)| valid_server(s) && !value.server_ids[..i].contains(s))
                 && value.operations.iter().all(|o| {
                     o.valid()
                         && o.phase.is_some()
@@ -385,7 +388,7 @@ impl ConsoleResult {
             || if command == "player-names" {
                 !valid_player_names(&v.output)
             } else {
-                !valid_terminal_output(&v.output)
+                !valid_output(&v.output, if command == "roster" { 100_000 } else { 8192 })
             }
             || if v.ok {
                 v.error.is_some()
@@ -434,7 +437,11 @@ fn valid_player_names(output: &str) -> bool {
 }
 
 fn valid_terminal_output(value: &str) -> bool {
-    value.chars().count() <= 8192
+    valid_output(value, 8192)
+}
+
+fn valid_output(value: &str, limit: usize) -> bool {
+    value.chars().count() <= limit
         && !value.chars().any(|c| {
             (c.is_control() && c != '\n')
                 || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')

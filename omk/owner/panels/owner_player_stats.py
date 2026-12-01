@@ -8,10 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from omk.game.player_time import saved_playtime
 from omk.game.project_moderation import NAME, player_moderation
-from omk.labs.recovery.recovery_console import command, online_players
+from omk.labs.recovery.recovery_console import command
 from omk.owner.admin import _client, load_operator_config
 from omk.owner.owner_result import ServerId
 from omk.owner.panels.owner_console import game_credential as credential
+from omk.owner.panels.owner_presence import snapshot
 
 _OPERATIONS = {"ban": "Бан", "mute": "Мут", "unban": "Разбан", "unmute": "Размут"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -36,15 +37,6 @@ def _date(seconds: int) -> str:
     if seconds > 253402300799:
         return "дата недоступна"
     return (_EPOCH + timedelta(seconds=seconds)).strftime("%d.%m.%Y %H:%M UTC")
-
-
-def _connection(config, server: str, uid: str) -> str:
-    try:
-        endpoint, password = credential(config, server)
-        playing = uid in online_players(command(endpoint, password, "list uuids"))
-    except KeyError, OSError, RuntimeError, ValueError:
-        return "Статус в игре недоступен"
-    return "Сейчас в игре" if playing else "Сейчас не в игре"
 
 
 def _time(config, server: str, uid: str) -> str:
@@ -110,11 +102,19 @@ def run(path: Path, server: str, player: str) -> dict:
         result.error = "profile_not_found"
         return result.model_dump(mode="json")
     uid, name = profile
+    presence = snapshot(
+        config, [name], credential=credential, command=command, selected=server
+    )
+    connection = presence.label(name, uid=uid)
+    if connection.startswith(("В игре", "Не в игре")):
+        connection = "Сейчас " + connection[0].lower() + connection[1:]
+    if presence.unavailable and presence.last_seen.get(name.casefold()) is not None:
+        connection += "\nЧасть серверов недоступна для проверки онлайна."
     result.output = "\n".join(
         (
             f"Игрок · {name}",
             f"Сервер · {server}",
-            _connection(config, server, uid),
+            connection,
             _time(config, server, uid),
             "",
             *_moderation(config.private, uid),
