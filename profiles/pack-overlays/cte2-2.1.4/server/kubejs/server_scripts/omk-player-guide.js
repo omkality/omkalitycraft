@@ -1,0 +1,36 @@
+// The short in-game guide is private to the joining player or command sender.
+const omkGuideSeen = 'omkalitycraft_cte2_guide_seen'
+
+function omkShowGuide(player) {
+  const quests = Text.gray('Квесты: ').append(Text.aqua(Text.keybind('key.ftbquests.quests')))
+    .append(Text.gray(' открывает книгу FTB Quests.'))
+  player.persistentData.putBoolean(omkGuideSeen, true)
+  player.tell(Text.white('OmkalityCraft · Короткая памятка'))
+  player.tell(quests)
+  player.tell(Text.aqua('/tpa <ник>').append(Text.gray(' приглашает к телепорту; '))
+    .append(Text.aqua('/tpaccept')).append(Text.gray(' принимает запрос. Оба игрока должны быть в Обычном мире.')))
+  player.tell(Text.gray('Приват: выберите два угла золотой мотыгой, затем ')
+    .append(Text.aqua('/flan menu')).append(Text.gray(' откроет настройки участка.')))
+  player.tell(Text.aqua('/guide').append(Text.gray(' покажет эту памятку снова.')))
+}
+
+ServerEvents.commandRegistry(event => {
+  event.register(event.commands.literal('guide').requires(source => source.player != null)
+    .executes(ctx => {
+      omkShowGuide(ctx.source.player)
+      return 1
+    }))
+})
+
+PlayerEvents.loggedIn(event => {
+  const server = event.server
+  const name = event.player.getGameProfile().getName()
+  const id = String(event.player.uuid)
+  if (event.player.persistentData.getBoolean(omkGuideSeen)) return
+  server.scheduleInTicks(160, () => {
+    const player = server.getPlayerList().getPlayerByName(name)
+    if (player && String(player.uuid) === id && !player.persistentData.getBoolean(omkGuideSeen)) {
+      omkShowGuide(player)
+    }
+  })
+})

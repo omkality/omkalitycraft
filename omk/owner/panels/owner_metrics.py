@@ -10,7 +10,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from omk.labs.recovery.recovery_console import command, online_players
 from omk.owner.admin import _private_path, _read_json
+from omk.owner.panels.owner_console import game_credential
 
 KEYS = ("host_cpu", "host_ram", "host_disk", "game_tps", "game_mspt", "game_players")
 SOURCES = {
@@ -130,28 +132,56 @@ def query(settings, expression, *, result_type="vector", **parameters):
     return rows
 
 
+def _game_readings(config, server):
+    endpoint, password = game_credential(config, server)
+    roster = command(endpoint, password, "list uuids", timeout=2)
+    report = command(endpoint, password, "forge tps", timeout=2)
+    readings = {
+        "game_players": float(len(online_players(roster))),
+    }
+    overall = re.findall(
+        r"^Overall: Mean tick time: ([0-9.]+) ms\. Mean TPS: ([0-9.]+)\s*$",
+        report,
+        re.MULTILINE,
+    )
+    if len(overall) == 1:
+        tick, tps = map(float, overall[0])
+        if 0 <= tps <= 20 and 0 <= tick <= 1e9:
+            readings.update(game_tps=tps, game_mspt=tick)
+    return readings
+
+
 def sample(config, server):
-    missing = [
+    metrics = [
         Metric(key=key, value=None, state="missing").model_dump(mode="json")
         for key in KEYS
     ]
+    state = "disabled"
     try:
         settings = load_settings(config)
-        if settings is None:
-            return "disabled", missing
-        selector = (
-            '{host="'
-            + settings["host"]
-            + '",__name__=~"'
-            + "|".join(SOURCES.values())
-            + '"}'
-        )
-        rows = query(settings, selector + " and on(job,instance) (up == 1)")
-        metrics = project(rows, settings["host"], server, time.time())
-        return (
-            "available"
-            if all(row["state"] == "fresh" for row in metrics)
-            else "partial"
-        ), metrics
+        if settings is not None:
+            selector = (
+                '{host="'
+                + settings["host"]
+                + '",__name__=~"'
+                + "|".join(SOURCES.values())
+                + '"}'
+            )
+            rows = query(settings, selector + " and on(job,instance) (up == 1)")
+            metrics = project(rows, settings["host"], server, time.time())
+            state = "partial"
     except Exception:
-        return "unavailable", missing
+        state = "unavailable"
+    if server in config.game_consoles:
+        try:
+            readings = _game_readings(config, server)
+            for metric in metrics:
+                if metric["key"] in readings:
+                    metric.update(value=readings[metric["key"]], state="fresh")
+        except OSError, RuntimeError, ValueError, KeyError:
+            pass
+    if all(row["state"] == "fresh" for row in metrics):
+        state = "available"
+    elif any(row["state"] == "fresh" for row in metrics):
+        state = "partial"
+    return state, metrics

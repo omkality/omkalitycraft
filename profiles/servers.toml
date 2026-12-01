@@ -51,6 +51,7 @@ project_url = "https://www.curseforge.com/minecraft/modpacks/craft-to-exile-2"
 version_url = "https://www.curseforge.com/minecraft/modpacks/craft-to-exile-2/files/8853074"
 author = "Mahjerion и команда Craft to Exile 2"
 translation_label = "Основа перевода · NekoLands"
+translation_url = "https://forum.nekolands.com/resources/rusifikator-craft-to-exile-2.158/"
 artwork = "cte2.png"
 forge_version = "47.4.23"
 memory_default_mb = 6144

@@ -788,7 +788,9 @@ fn interactive(
                         app.confirm = Some(Confirmation::Invitation { approved: false });
                     }
                     KeyCode::Char('w')
-                        if pending.as_ref().is_none_or(|work| !work.mutating) && !app.demo =>
+                        if app.core_controls()
+                            && pending.as_ref().is_none_or(|work| !work.mutating)
+                            && !app.demo =>
                     {
                         if let (Some(b), Some(server)) = (&backend, app.server()) {
                             drop(pending.take());
@@ -802,7 +804,9 @@ fn interactive(
                         }
                     }
                     KeyCode::Char(c @ ('k' | 'b' | 'm' | 's'))
-                        if pending.as_ref().is_none_or(|work| !work.mutating) && !app.demo =>
+                        if (c == 's' || app.core_controls())
+                            && pending.as_ref().is_none_or(|work| !work.mutating)
+                            && !app.demo =>
                     {
                         app.moderation = app.server().map(|s| {
                             moderation::Form::new(
@@ -874,7 +878,7 @@ fn interactive(
                         request = Some(Request::ClientReports);
                     }
                     KeyCode::Char(c @ ('1' | '2' | '3' | '4' | '5' | 'l'))
-                        if pending.is_none() && !app.demo =>
+                        if (c != '4' || app.core_controls()) && pending.is_none() && !app.demo =>
                     {
                         if c == '3' {
                             app.open_save_world();

@@ -10,8 +10,8 @@ from omk.game.player_time import saved_playtime
 from omk.game.project_moderation import NAME, player_moderation
 from omk.labs.recovery.recovery_console import command, online_players
 from omk.owner.admin import _client, load_operator_config
-from omk.owner.admin_maintenance import credential
 from omk.owner.owner_result import ServerId
+from omk.owner.panels.owner_console import game_credential as credential
 
 _OPERATIONS = {"ban": "Бан", "mute": "Мут", "unban": "Разбан", "unmute": "Размут"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -48,6 +48,8 @@ def _connection(config, server: str, uid: str) -> str:
 
 
 def _time(config, server: str, uid: str) -> str:
+    if server in config.game_consoles:
+        return "Активное время для этого сервера недоступно"
     try:
         saved = saved_playtime(config, server, uid)
     except OSError, RuntimeError, ValueError:

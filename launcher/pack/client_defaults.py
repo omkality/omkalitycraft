@@ -43,6 +43,60 @@ _DJ2_MACOS_LEGACY_SHORTCUTS = {
 }
 
 
+_CTE2_OPTIONS = {
+    "skipMultiplayerWarning": "true",
+    "darkMojangStudiosBackground": "true",
+    "soundCategory_music": "0.3",
+    "soundCategory_ambient": "0.75",
+    "soundCategory_record": "0.5",
+}
+_CTE2_OPTIONS_DATA_VERSION = "3465"  # Minecraft 1.20.1 uses names for key codes.
+_CTE2_PREVIOUS_OPTIONS = {
+    "skipMultiplayerWarning": {"false"},
+    "darkMojangStudiosBackground": {"false"},
+    "soundCategory_music": {"1.0", "0.35563380281690143"},
+    "soundCategory_ambient": {"1.0", "0.25704225352112675"},
+    "soundCategory_record": {"1.0", "0.5035211267605634"},
+}
+_CTE2_BINDINGS = {
+    "key_key.ftbquests.quests": "key.keyboard.grave.accent",
+    "key_key.ftbultimine": "key.keyboard.u",
+}
+_CTE2_PREVIOUS_BINDINGS = {
+    "key_key.ftbquests.quests": "key.keyboard.u",
+    "key_key.ftbultimine": "key.keyboard.grave.accent",
+}
+
+
+def _cte2_options(options: dict[str, str], *, first_use: bool) -> dict[str, str]:
+    changes = {
+        key: value
+        for key, value in _CTE2_OPTIONS.items()
+        if key not in options
+        or (first_use and options[key] in _CTE2_PREVIOUS_OPTIONS[key])
+    }
+    if "version" not in options:
+        changes["version"] = _CTE2_OPTIONS_DATA_VERSION
+    bindings = {
+        key: value.removesuffix(":NONE")
+        for key, value in options.items()
+        if key.startswith("key_")
+    }
+    if first_use and all(
+        bindings.get(key) in {None, previous}
+        for key, previous in _CTE2_PREVIOUS_BINDINGS.items()
+    ):
+        other = {value for key, value in bindings.items() if key not in _CTE2_BINDINGS}
+        if other.isdisjoint(_CTE2_BINDINGS.values()):
+            return changes | _CTE2_BINDINGS
+    changes.update(
+        (key, value)
+        for key, value in _CTE2_BINDINGS.items()
+        if key not in bindings and value not in bindings.values()
+    )
+    return changes
+
+
 def _replace(folder: Path, filename: str, data: bytes) -> None:
     path = local_file(folder, filename)
     old = path.read_bytes() if path.exists() else None
@@ -98,12 +152,22 @@ def macos_shortcut_changes(options: dict[str, str]) -> dict[str, str]:
 
 
 def _options(
-    folder: Path, defaults: ClientDefaults, *, platform_options: dict[str, str]
+    folder: Path,
+    defaults: ClientDefaults,
+    *,
+    platform_options: dict[str, str],
+    cte2_first_use: bool | None = None,
 ) -> None:
     path = local_file(folder, "options.txt")
-    if path.exists() and path.stat().st_size > MAX_BYTES:
+    exists = path.exists()
+    source = (
+        local_file(folder, "config/defaultoptions/options.txt")
+        if cte2_first_use is not None and not exists
+        else path
+    )
+    if source.exists() and source.stat().st_size > MAX_BYTES:
         raise ValueError("Options file too large")
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    lines = source.read_text(encoding="utf-8").splitlines() if source.exists() else []
     options = dict(line.split(":", 1) for line in lines if ":" in line)
     packs = json.loads(options.get("resourcePacks", "[]"))
     if (
@@ -126,7 +190,7 @@ def _options(
     )
     key_record = local_file(folder, ".omk-initial-keybindings.json")
     previous_keys = set()
-    if defaults.initial_keybindings and path.exists():
+    if defaults.initial_keybindings and exists:
         previous_keys = _previous_keys(key_record)
     changed.update(
         ("key_" + binding, str(code))
@@ -136,13 +200,15 @@ def _options(
     changed.update(
         (key, value) for key, value in platform_options.items() if key not in options
     )
+    if cte2_first_use is not None:
+        changed.update(_cte2_options(options, first_use=cte2_first_use))
     migration_record = None
     if platform_options:
         record = local_file(folder, ".omk-dj2-macos-shortcuts-v1")
         if not record.exists():
             changed.update(macos_shortcut_changes(options))
             migration_record = record
-    if any(options.get(key) != value for key, value in changed.items()):
+    if not exists or any(options.get(key) != value for key, value in changed.items()):
         output = [line for line in lines if line.split(":", 1)[0] not in changed]
         output.extend(f"{key}:{value}" for key, value in changed.items())
         _replace(folder, "options.txt", ("\n".join(output) + "\n").encode())
@@ -258,6 +324,11 @@ def prepare_client_defaults(release: Release, folder: Path) -> None:
     try:
         defaults = ClientDefaults.parse(raw)
         platform_options = initial_platform_options(release)
+        cte2_record = (
+            local_file(folder, ".omk-cte2-client-defaults-v1")
+            if release.pack_id == "cte2" and release.minecraft == "1.20.1"
+            else None
+        )
         if release.pack_id == "dj2":
             # The signed presets still supply the server identity and address.
             defaults = replace(
@@ -284,8 +355,17 @@ def prepare_client_defaults(release: Release, folder: Path) -> None:
             or defaults.initial_keybindings
             or defaults.initial_options
             or platform_options
+            or cte2_record is not None
         ):
-            _options(folder, defaults, platform_options=platform_options)
+            first_use = None if cte2_record is None else not cte2_record.exists()
+            _options(
+                folder,
+                defaults,
+                platform_options=platform_options,
+                cte2_first_use=first_use,
+            )
+            if first_use and cte2_record is not None:
+                atomic_write(cte2_record, b"1\n")
         if platform_options:
             _remember_platform_keys(folder, platform_options)
         _servers(folder, defaults)
