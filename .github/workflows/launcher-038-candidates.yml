@@ -94,7 +94,7 @@ jobs:
         run: |
           uv run --no-sync python scripts/build_launcher.py --output .local/release \
             --root-metadata release-root.json --auth-url https://138.124.40.35 \
-            --api-url https://138.124.40.35 --minimum-pack-generations "{\"dj2\":$OMK_GENERATION}"
+            --api-url https://138.124.40.35 --minimum-pack-generations "{\"dj2\":$OMK_GENERATION,\"cte2\":1}"
       - name: Verify archive contents and signed update handoff
         run: |
           archive=".local/release/OmkalityCraft-0.3.8-$OMK_PLATFORM.zip"
