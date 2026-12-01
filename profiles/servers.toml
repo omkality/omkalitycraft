@@ -14,7 +14,7 @@ version_url = "https://github.com/Divine-Journey-2/Divine-Journey-2/releases/tag
 author = "AtricosHU и команда Divine Journey 2"
 translation_label = "Основы перевода · BMProjects"
 translation_url = "https://github.com/BMProjects-Development/Divine-Journey-2-Translate"
-artwork = "dj2.svg"
+artwork = "dj2.png"
 forge_version = "14.23.5.2860"
 memory_default_mb = 8192
 memory_recommended_mb = 6144
@@ -36,4 +36,41 @@ storage_gb = 10
 cpu = "Core i5-10400 / Ryzen 5 3600"
 ram_gb = 16
 graphics = "GTX 1650 / RX 570"
+storage_gb = 20
+
+[[servers]]
+id = "cte2"
+name = "Craft to Exile 2 RU"
+minecraft = "1.20.1"
+pack_version = "2.1.4"
+loader = "forge"
+utilities_adapter = "flan"
+status = "ready"
+description = "Ролевая сборка с классами, навыками и подземельями."
+project_url = "https://www.curseforge.com/minecraft/modpacks/craft-to-exile-2"
+version_url = "https://www.curseforge.com/minecraft/modpacks/craft-to-exile-2/files/8853074"
+author = "Mahjerion и команда Craft to Exile 2"
+translation_label = "Основа перевода · NekoLands"
+artwork = "cte2.png"
+forge_version = "47.4.23"
+memory_default_mb = 6144
+memory_recommended_mb = 6144
+memory_max_mb = 16384
+
+[servers.requirements]
+state = "preliminary"
+scope = "Без шейдеров"
+platforms = "Windows 10/11 x64"
+note = "Ориентиры для игры в 1080p. Для Minecraft выделите 6–8 ГБ ОЗУ. Место на диске указано с запасом на обновления."
+
+[servers.requirements.minimum]
+cpu = "Core i5-8400 / Ryzen 5 2600"
+ram_gb = 12
+graphics = "GeForce GTX 1050 / Radeon RX 560"
+storage_gb = 10
+
+[servers.requirements.recommended]
+cpu = "Core i5-11400 / Ryzen 5 5600"
+ram_gb = 16
+graphics = "GeForce GTX 1660 / Radeon RX 5600 XT"
 storage_gb = 20

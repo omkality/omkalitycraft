@@ -24,6 +24,9 @@ from omk.shared.fs import resolved
 MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 MAX_GENERATION = 2**63 - 1
 PLATFORMS = {"windows-x64", "linux-x64", "linux-arm64", "macos-x64", "macos-arm64"}
+FORGE_LEGACY_MAIN = "net.minecraft.launchwrapper.Launch"
+FORGE_BOOTSTRAP_MAIN = "cpw.mods.bootstraplauncher.BootstrapLauncher"
+MODULAR_FORGE_MINIMUM = "0.3.8.dev1"
 
 
 class ReleaseError(RuntimeError):
@@ -251,14 +254,7 @@ class Release:
                 )
                 if path.casefold() not in names:
                     raise ValueError
-            if launch["main_class"] != "net.minecraft.launchwrapper.Launch":
-                raise ValueError
-            if not launch["classpath"] or len(launch["classpath"]) > 500:
-                raise ValueError
-            for name in [launch["java"], launch["agent"], *launch["classpath"]]:
-                safe_path(name)
-                if name.casefold() not in names:
-                    raise ValueError
+            _validate_launch_paths(launch, names, minimum)
             safe_path(launch["natives"])
             safe_path(launch["assets"])
             return cls(
@@ -277,6 +273,35 @@ class Release:
             raise ReleaseError(
                 "Описание сборки повреждено или не поддерживается."
             ) from None
+
+
+def _validate_launch_paths(
+    launch: dict[str, Any], names: set[str], minimum: str | None
+) -> None:
+    main_class = launch["main_class"]
+    classpath = launch["classpath"]
+    if not isinstance(classpath, list) or not 1 <= len(classpath) <= 500:
+        raise ValueError("Invalid launcher classpath")
+    module_path = launch.get("module_path", [])
+    if main_class == FORGE_BOOTSTRAP_MAIN:
+        if (
+            minimum is None
+            or Version(minimum) < Version(MODULAR_FORGE_MINIMUM)
+            or not isinstance(module_path, list)
+            or not 1 <= len(module_path) <= 128
+        ):
+            raise ValueError(
+                "Modular Forge requires a signed module path and launcher minimum"
+            )
+    elif main_class != FORGE_LEGACY_MAIN or "module_path" in launch:
+        raise ValueError("Unsupported Forge entry point")
+    artifacts = [launch["java"], launch["agent"], *classpath, *module_path]
+    if "dock_icon" in launch:
+        artifacts.append(launch["dock_icon"])
+    for name in artifacts:
+        safe_path(name)
+        if name.casefold() not in names:
+            raise ValueError("Launch path is missing from signed artifacts")
 
 
 def _validate_jvm_args(arguments: list) -> None:

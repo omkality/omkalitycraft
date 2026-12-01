@@ -94,10 +94,19 @@ class BusyButton(QPushButton):
 
 
 def artwork(name: str, width: int, height: int) -> QPixmap:
+    """Draw a profile's raster or SVG cover at the card size."""
+    path = ASSETS / name
+    if path.suffix == ".png":
+        return QPixmap(str(path)).scaled(
+            width,
+            height,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
     pixmap = QPixmap(width, height)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
-    QSvgRenderer(str(ASSETS / name)).render(painter)
+    QSvgRenderer(str(path)).render(painter)
     painter.end()
     return pixmap
 
@@ -116,8 +125,8 @@ class PackCard(QFrame):
         self.setProperty("panel", True)
         self.setObjectName("pack_" + profile.id)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 17, 22, 17)
-        layout.setSpacing(8)
+        layout.setContentsMargins(22, 12, 22, 12)
+        layout.setSpacing(5)
         layout.addLayout(self._header(profile))
         description = QLabel(profile.description)
         description.setObjectName("description_" + profile.id)
@@ -126,7 +135,11 @@ class PackCard(QFrame):
         layout.addWidget(description)
         credits = QHBoxLayout()
         credits.addWidget(external_label("Авторы сборки", profile.project_url))
-        translation = external_label(profile.translation_label, profile.translation_url)
+        translation = (
+            external_label(profile.translation_label, profile.translation_url)
+            if profile.translation_url
+            else QLabel(profile.translation_label)
+        )
         translation.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
@@ -192,7 +205,7 @@ class PackCard(QFrame):
         self.requirements_button = QPushButton("Системные требования")
         self.requirements_button.setObjectName("requirementsButton_" + profile.id)
         self.requirements_button.setProperty("quiet", True)
-        self.requirements_button.setStyleSheet("font-size:13px;padding:6px")
+        self.requirements_button.setStyleSheet("font-size:13px;padding:3px")
         self.requirements_button.clicked.connect(self._show_requirements)
         row.addWidget(self.requirements_button)
         return row
@@ -236,8 +249,9 @@ class PackCard(QFrame):
     def _header(self, profile: ServerProfile) -> QHBoxLayout:
         header = QHBoxLayout()
         cover = QLabel()
-        cover.setPixmap(artwork(profile.artwork, 124, 76))
-        cover.setFixedSize(124, 76)
+        cover.setPixmap(artwork(profile.artwork, 144, 77))
+        cover.setFixedSize(144, 77)
+        cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(cover)
         heading = QVBoxLayout()
         name = QLabel(profile.name)
