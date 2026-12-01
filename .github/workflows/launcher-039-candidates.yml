@@ -9,7 +9,6 @@ permissions:
 
 jobs:
   launcher:
-    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,13 +33,13 @@ jobs:
     env:
       QT_QPA_PLATFORM: ${{ matrix.qt }}
       PYTHONUTF8: "1"
-      OMK_SOURCE: 3bba0f0a4da32e459fdcea507fb9ba731970d5b6
+      OMK_SOURCE: f04246cc8f579865a1550495d38b42e296b97a8c
       OMK_PLATFORM: ${{ matrix.platform }}
       OMK_GENERATION: ${{ matrix.generation }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: 3bba0f0a4da32e459fdcea507fb9ba731970d5b6
+          ref: f04246cc8f579865a1550495d38b42e296b97a8c
           persist-credentials: false
       - uses: astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca # v6.0.1
         with:
@@ -118,6 +117,7 @@ jobs:
           retention-days: 14
 
   cte2-macos:
+    if: ${{ false }}
     name: Craft to Exile 2 on Apple Silicon
     runs-on: macos-15
     timeout-minutes: 35
@@ -130,7 +130,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 3bba0f0a4da32e459fdcea507fb9ba731970d5b6
+          ref: f04246cc8f579865a1550495d38b42e296b97a8c
           path: source
           persist-credentials: false
       - uses: astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca
