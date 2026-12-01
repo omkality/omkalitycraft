@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -374,21 +375,40 @@ class RtpScenario:
 
         with LabPlayer(client, session, 25576, mods) as first:
             self.console("ranks setp player ftbutilities.rtp.warmup 1s")
+            self.console("worldborder set 32")
+            for _ in range(3):
+                _place(first, FIRST, (0.5, 241.0, 0.5), self.console)
+                self.response(first, "/rtp", "Безопасная точка RTP не найдена")
+                self.expect(_near(first, (0.5, 241.0, 0.5)), "failed_search_stays_put")
+            self.console("worldborder set 60000000")
+            first.messages.clear()
+            first.command("/rtp")
+            first.wait(lambda: self.has(first, "stand_still"))
+            first.move(2.5, 241.0, 0.5)
+            first.wait(lambda: self.has(first, "stand_still_failed"))
+            self.expect(True, "canceled_warmup_preserves_quota")
+            time.sleep(5.1)
             for attempt in range(1, 4):
                 _place(first, FIRST, (24.5, 241.0, 24.5), self.console)
-                started = time.monotonic()
                 _response(first, "/rtp", "stand_still")
                 first.wait(lambda: landed(first), timeout=60)
                 self.expect(True, f"native_ftb_landing_{attempt}")
-            self.response(first, "/rtp", "RTP будет доступен через 4:")
-            self.expect(True, "fourth_call_is_delayed_five_minutes")
+            started = time.monotonic()
+            self.response(first, "/rtp", "RTP будет доступен через")
+            message = json.dumps(list(first.messages), ensure_ascii=False)
+            self.expect(
+                bool(
+                    re.search(r"RTP будет доступен через (?:5:00|4:5[7-9])\.", message)
+                ),
+                "fourth_call_is_delayed_five_minutes",
+            )
         with LabPlayer(client, session2, 25576, mods) as second:
             self.response(second, "/rtp", "stand_still")
             self.expect(True, "attempt_budget_is_per_player")
         with LabPlayer(client, session, 25576, mods) as first:
             self.response(first, "/rtp", "RTP будет доступен через")
             self.expect(True, "cooldown_survives_reconnect")
-            time.sleep(max(0, started + 302 - time.monotonic()))
+            time.sleep(max(0, started + 301 - time.monotonic()))
             _place(first, FIRST, (24.5, 241.0, 24.5), self.console)
             self.response(first, "/rtp", "stand_still")
             first.wait(lambda: landed(first), timeout=60)
