@@ -313,7 +313,7 @@ impl App {
     pub fn accept(&mut self, value: Overview) {
         let selected = self.server().or(value.selected_server.as_deref());
         self.selected_server = selected
-            .and_then(|s| value.server_ids.iter().position(|v| v == &s))
+            .and_then(|s| value.server_ids.iter().position(|v| v == s))
             .unwrap_or(0);
         self.overview = Some(value);
         self.refreshed = Some(Instant::now());

@@ -136,7 +136,9 @@ def command(config, password, text, *, timeout=8):
 
 def online_players(text):
     match = re.fullmatch(
-        r"There are (\d+)(?:/| of a max of )(\d+) players online:\s*(.*)", text.strip(), re.S
+        r"There are (\d+)(?:/| of a max of )(\d+) players online:\s*(.*)",
+        text.strip(),
+        re.S,
     )
     if not match or not 0 <= int(match[1]) <= int(match[2]) <= 10000:
         raise ConsoleError("Unrecognized server player inventory")
