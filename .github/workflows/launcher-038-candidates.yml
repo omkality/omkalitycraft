@@ -1,0 +1,117 @@
+name: Launcher 0.3.8 release candidates
+
+on:
+  push:
+    branches: [codex/build-launcher-038]
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: windows-x64
+            generation: 7
+            qt: offscreen
+          - runner: ubuntu-24.04
+            platform: linux-x64
+            generation: 7
+            qt: offscreen
+          - runner: macos-15
+            platform: macos-arm64
+            generation: 1
+            qt: cocoa
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      QT_QPA_PLATFORM: ${{ matrix.qt }}
+      PYTHONUTF8: "1"
+      OMK_SOURCE: 1ffd8ddcb18d3f892b29472dc441f36499245c6d
+      OMK_PLATFORM: ${{ matrix.platform }}
+      OMK_GENERATION: ${{ matrix.generation }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 1ffd8ddcb18d3f892b29472dc441f36499245c6d
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca # v6.0.1
+        with:
+          version: "0.11.12"
+      - name: Install Linux Qt dependencies
+        if: matrix.platform == 'linux-x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libopengl0
+      - run: |
+          test "$(git rev-parse HEAD)" = "$OMK_SOURCE"
+          uv sync --locked --all-groups
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' https://138.124.40.35/updates/metadata/1.root.json --output release-root.json
+          uv run --no-sync python -c 'from hashlib import sha256; from pathlib import Path; assert sha256(Path("release-root.json").read_bytes()).hexdigest() == "ca7bc1f1ab8d25a63822c3bb19b20eebcc5a36cd8775b8ce377e1a2ca6623a9c"'
+      - name: Test client defaults, game commands and UI
+        run: |
+          uv run --no-sync pytest tests/unit/launcher/test_initial_game_options.py tests/unit/launcher/test_game_runner.py tests/unit/launcher/test_portable_paths.py tests/unit/launcher/test_pack_install_lab.py -q -n 0
+          uv run --no-sync pytest tests/ui/catalog/test_install_gate.py tests/ui/catalog/test_game_launch.py -q -n 0
+      - name: Verify Cocoa Dock activation
+        if: matrix.platform == 'macos-arm64'
+        run: |
+          test "$(uname -m)" = arm64
+          uv run --no-sync python - <<'PY'
+          import ctypes
+
+          from PySide6.QtWidgets import QApplication, QWidget
+
+          from launcher.ui.macos_dock import set_launcher_dock_visible
+
+          qt = QApplication([])
+          window = QWidget()
+          window.show()
+          qt.processEvents()
+          objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+          pointer = ctypes.c_void_p
+          objc.objc_getClass.argtypes = [ctypes.c_char_p]
+          objc.objc_getClass.restype = pointer
+          objc.sel_registerName.argtypes = [ctypes.c_char_p]
+          objc.sel_registerName.restype = pointer
+          send_object = ctypes.CFUNCTYPE(pointer, pointer, pointer)(("objc_msgSend", objc))
+          send_policy = ctypes.CFUNCTYPE(ctypes.c_long, pointer, pointer)(("objc_msgSend", objc))
+          app = send_object(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+          selector = objc.sel_registerName(b"activationPolicy")
+          assert app
+          for visible, policy in [(True, 0), (False, 1), (True, 0)]:
+              set_launcher_dock_visible(visible)
+              qt.processEvents()
+              assert send_policy(app, selector) == policy, (visible, send_policy(app, selector))
+          print("Cocoa activation policy returned to regular after accessory mode")
+          PY
+      - name: Build the stable portable bundle
+        run: |
+          uv run --no-sync python scripts/build_launcher.py --output .local/release \
+            --root-metadata release-root.json --auth-url https://138.124.40.35 \
+            --api-url https://138.124.40.35 --minimum-pack-generations "{\"dj2\":$OMK_GENERATION}"
+      - name: Verify archive contents and signed update handoff
+        run: |
+          archive=".local/release/OmkalityCraft-0.3.8-$OMK_PLATFORM.zip"
+          uv run --no-sync python scripts/release_materials.py --archive "$archive"
+          if [ "$OMK_PLATFORM" = macos-arm64 ]; then
+            test "$(lipo -archs .local/release/OmkalityCraft/OmkalityCraft.app/Contents/MacOS/OmkalityCraft)" = arm64
+            uv run --no-sync python scripts/smoke_bundle.py --finder-archive "$archive"
+            test ! -e "$HOME/Library/Application Support/OmkalityCraft"
+          fi
+          uv run --no-sync python scripts/smoke_bundle.py --prepare
+          uv run --no-sync python scripts/smoke_bundle.py --archive "$archive"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: OmkalityCraft-0.3.8-${{ matrix.platform }}
+          path: |
+            .local/release/*.zip
+            .local/release/*.zip.sha256
+            .local/release/*.release.json
+          if-no-files-found: error
+          retention-days: 14
