@@ -298,6 +298,9 @@ class PlayerGuideDialog(QDialog):
         return scopes
 
     def _quests(self, pack_id: str, guide: PackGuide) -> tuple[QWidget, ...]:
+        fallback = "В «Настройки → Управление» найдите действие «Открыть квесты»."
+        if guide.quest_default_key:
+            fallback = f"По умолчанию {guide.quest_default_key}. {fallback}"
         hint = self._key_hint(
             pack_id,
             guide.quest_key,
@@ -305,7 +308,7 @@ class PlayerGuideDialog(QDialog):
             if not guide.quest_intro
             else "questBookControl_" + pack_id,
             "Откройте книгу.\nКлавиша {key}",
-            "В «Настройки → Управление» найдите действие «Открыть квесты».",
+            fallback,
         )
         blocks: list[QWidget] = []
         steps = [

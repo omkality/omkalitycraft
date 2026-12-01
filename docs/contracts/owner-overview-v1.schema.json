@@ -166,6 +166,15 @@
       "title": "Server Ids",
       "type": "array"
     },
+    "console_servers": {
+      "items": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Console Servers",
+      "type": "array"
+    },
     "operations": {
       "items": {
         "$ref": "#/$defs/OperationView"

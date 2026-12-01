@@ -45,6 +45,21 @@ def test_empty_is_an_empty_inventory_not_a_healthy_server(tmp_path):
     assert all(row["value"] is None for row in result["metrics"])
 
 
+def test_additional_forge_console_keeps_dj2_selected(tmp_path, capsys):
+    _, path = config(tmp_path)
+    with path.open("a", encoding="utf-8") as file:
+        file.write(
+            '\n[servers.cte2]\nroot = "../cte2"\n'
+            '[servers.cte2.console]\nadapter = "forge120-rcon-v1"\n'
+            'host = "127.0.0.1"\nport = 25681\ncredential_file = "cte2-rcon.json"\n'
+        )
+    assert main(["admin", "--config", str(path), "overview"]) == 0
+    result = view.Overview.model_validate_json(capsys.readouterr().out)
+    assert result.server_ids == ["dj2", "cte2"]
+    assert result.selected_server == "dj2"
+    assert result.console_servers == ["cte2"]
+
+
 @pytest.mark.parametrize(
     "change",
     [

@@ -209,6 +209,8 @@ pub struct Overview {
     pub action: String,
     pub ok: bool,
     pub server_ids: Vec<String>,
+    #[serde(default)]
+    pub console_servers: Vec<String>,
     pub operations: Vec<Operation>,
     pub skipped: u32,
     #[serde(rename = "truncated")]
@@ -228,6 +230,12 @@ impl Overview {
             value.schema_version == 1
                 && value.action == "owner.overview"
                 && value.server_ids.len() <= 100
+                && value.console_servers.len() <= value.server_ids.len()
+                && value.console_servers.windows(2).all(|w| w[0] < w[1])
+                && value
+                    .console_servers
+                    .iter()
+                    .all(|s| value.server_ids.contains(s))
                 && value.operations.len() <= 128
                 && value.skipped <= 128
                 && value.server_ids.iter().all(|s| valid_server(s))
