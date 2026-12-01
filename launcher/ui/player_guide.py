@@ -103,19 +103,24 @@ def _world_table(worlds: tuple[tuple[str, str], ...]) -> QFrame:
     return frame
 
 
-def _claim_picture(
+def _guide_picture(
     asset: str,
     name: str,
     description: str,
     width: int,
     arrow_tip: tuple[int, int] | None = None,
+    *,
+    from_above: bool = False,
 ) -> QLabel | None:
     screenshot = QPixmap(str(ASSETS / "guides" / asset))
     if screenshot.isNull():
         return None
     if arrow_tip is not None:
         tip = QPointF(*arrow_tip)
-        arrow = QPolygonF([tip + QPointF(20, -4), tip, tip + QPointF(13, 16)])
+        direction = -1 if from_above else 1
+        arrow = QPolygonF(
+            [tip + QPointF(20, -4 * direction), tip, tip + QPointF(13, 16 * direction)]
+        )
         painter = QPainter(screenshot)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         for color, stroke in (("#161b21", 8), ("#ffe18a", 4)):
@@ -123,7 +128,7 @@ def _claim_picture(
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
-            painter.drawLine(tip + QPointF(91, 27), tip)
+            painter.drawLine(tip + QPointF(91, 27 * direction), tip)
             painter.drawPolyline(arrow)
         painter.end()
     illustration = QLabel()
@@ -302,31 +307,39 @@ class PlayerGuideDialog(QDialog):
             "Откройте книгу.\nКлавиша {key}",
             "В «Настройки → Управление» найдите действие «Открыть квесты».",
         )
-        if guide.quest_intro:
-            return (
-                _text("Книга квестов", size=18),
-                hint,
-                _text(guide.quest_intro, muted=True),
+        blocks: list[QWidget] = []
+        steps = [
+            (title, _text(detail, muted=True))
+            for title, detail in guide.quest_team_steps
+        ]
+        if guide.quest_intro or not steps:
+            blocks.extend((_text("Книга квестов", size=18), hint))
+            if guide.quest_intro:
+                blocks.append(_text(guide.quest_intro, muted=True))
+        else:
+            steps.insert(0, ("Книга квестов", hint))
+        if not guide.quest_team_steps:
+            return tuple(blocks)
+        blocks.extend((_text("Квесты вместе с друзьями", size=18), _flow(tuple(steps))))
+        for index, screenshot in enumerate(guide.quest_team_screens):
+            picture = _guide_picture(
+                screenshot.asset,
+                f"questTeamScreenshot_{pack_id}_{index}",
+                screenshot.description,
+                min(640, self.width() - 290),
+                screenshot.tip,
+                from_above=screenshot.from_above,
             )
-        return (
-            _text("Квесты вместе с друзьями", size=18),
-            _flow(
-                (
-                    ("Книга квестов", hint),
-                    ("Квест-команда", _text("Нажмите «Создать команду».", muted=True)),
-                    (
-                        "Пригласить",
-                        _text("Друг примет приглашение в книге.", muted=True),
-                    ),
-                )
-            ),
-            _text(
-                "Квестовая команда объединяет прогресс BetterQuesting. "
-                "Команда FTB управляет приватами отдельно. Настройка "
-                "«Одна награда на всех» делает квестовую награду общей.",
-                muted=True,
-            ),
+            if picture is not None:
+                blocks.extend((_text(screenshot.description, muted=True), picture))
+        blocks.append(
+            _rows(
+                "Как принять приглашение",
+                (("Приглашённый игрок", guide.quest_team_accept),),
+            )
         )
+        blocks.append(_text(guide.quest_team_progress, muted=True))
+        return tuple(blocks)
 
     def _worlds(self, guide: PackGuide) -> QScrollArea:
         blocks: list[QWidget] = [
@@ -355,7 +368,7 @@ class PlayerGuideDialog(QDialog):
                 ),
                 _rows("Лимиты и доступ", guide.claims),
             )
-        button = _claim_picture(
+        button = _guide_picture(
             f"{profile.id}-inventory.png",
             "claimsButtonScreenshot",
             "Стрелка указывает на кнопку «Занятые чанки»",
@@ -376,7 +389,7 @@ class PlayerGuideDialog(QDialog):
             blocks.append(_text(guide.claims_intro))
         if button is not None:
             blocks.append(button)
-        example = _claim_picture(
+        example = _guide_picture(
             f"{profile.id}-claims.png",
             "claimsMapScreenshot",
             "Территория команды и прогруженные чанки внутри неё",
