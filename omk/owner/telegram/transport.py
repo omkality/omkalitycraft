@@ -80,6 +80,7 @@ def _panel_entities(text):
         "Minecraft",
         "Ресурсы VPS",
         "Текущие операции",
+        "Время по Москве",
         "Действующие ограничения на проекте",
         "Недавние действия на проекте",
     }
@@ -87,16 +88,12 @@ def _panel_entities(text):
     offset = 0
     for index, line in enumerate(text.split("\n")):
         marker = line
-        style = "bold"
         if index != 0 and line not in headings:
-            if re.fullmatch(r"[·▁▂▃▄▅▆▇█]+", line):
-                style = "code"
-            else:
-                marker = re.match(r"[A-Za-z0-9_]{1,16}(?=  )", line)
-                marker = marker[0] if marker else ""
+            match = re.match(r"[A-Za-z0-9_]{1,16}(?=  )", line)
+            marker = match[0] if match else ""
         length = len(marker.encode("utf-16-le")) // 2
         if length:
-            entities.append({"type": style, "offset": offset, "length": length})
+            entities.append({"type": "bold", "offset": offset, "length": length})
         if len(entities) == 40:
             break
         offset += len(line.encode("utf-16-le")) // 2 + 1

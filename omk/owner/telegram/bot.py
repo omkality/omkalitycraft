@@ -8,9 +8,11 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime
 from functools import partial
 from queue import Empty, SimpleQueue
 
+from omk.owner.hourly_backup_schedule import MOSCOW
 from omk.owner.panels.owner_moderation import duration_seconds
 from omk.owner.telegram.transport import (
     BotIdentity,
@@ -440,19 +442,25 @@ class OwnerBot:
         )
 
     def history(self, window):
-        """Show the same sampled periods and missing observations as the TUI."""
+        """Show six timestamped readings across the selected TPS period."""
         data = self.backend.history(self.selected, window)
-        values = [point["tps"] for point in data["points"]]
-        chart = "".join(
-            "·" if point is None else "▁▂▃▄▅▆▇█"[int(point * 7 / 20)]
-            for point in values
-        )
-        seen = [point for point in values if point is not None]
-        body = (
-            f"{chart}\nМин. {min(seen):.2f} · Последний замер {seen[-1]:.2f}"
-            if seen
-            else "Нет наблюдений."
-        )
+        points = data["points"]
+        seen = [point["tps"] for point in points if point["tps"] is not None]
+        if not data["ok"]:
+            body = "История TPS недоступна."
+        elif not seen:
+            body = "За этот период замеров нет."
+        else:
+            stride = max(1, (len(points) - 1) // 5)
+            samples = points[::-stride][:6]
+            rows = ["Время по Москве"]
+            for point in reversed(samples):
+                stamp = datetime.fromtimestamp(point["timestamp"], MOSCOW)
+                value = point["tps"]
+                label = "нет замера" if value is None else f"{value:.2f} TPS"
+                rows.append(f"{stamp:%H:%M:%S} · {label}")
+            rows.extend(["", f"Минимум за период · {min(seen):.2f} TPS"])
+            body = "\n".join(rows)
         periods = {"5m": "5 мин", "15m": "15 мин", "1h": "1 ч", "3h": "3 ч"}
         self.screen(
             f"История TPS · {self.selected.upper()} · {periods[window]}\n\n{body}",

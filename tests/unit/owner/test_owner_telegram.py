@@ -263,6 +263,35 @@ def test_server_capabilities_save_and_callback_replay(chat):
     chat.backend.console.assert_called_once_with("cte2", "save", confirmed=True)
 
 
+def test_tps_history_lists_clock_times_and_preserves_gaps_in_one_panel(chat):
+    def timeline(server, window):
+        assert server == "cte2"
+        step = {"5m": 5, "15m": 15}[window]
+        return {
+            "ok": True,
+            "points": [
+                {
+                    "timestamp": 1_767_225_600 + i * step,
+                    "tps": None if i == 24 else 20.0,
+                }
+                for i in range(61)
+            ],
+        }
+
+    chat.backend.history.side_effect = timeline
+    chat.text_from_owner("/menu")
+    chat.tap("Серверы")
+    chat.tap("CTE2")
+    chat.tap("История TPS")
+    assert "03:02:00 · нет замера" in chat.text
+    assert "03:05:00 · 20.00 TPS" in chat.text
+    chat.tap("15 мин")
+    assert "03:06:00 · нет замера" in chat.text
+    assert "03:15:00 · 20.00 TPS" in chat.text
+    assert "Минимум за период · 20.00 TPS" in chat.text
+    chat.api.send.assert_called_once()
+
+
 @pytest.mark.parametrize(
     "title,command,is_timed",
     [("Кик", "kick", False), ("Бан", "ban", True), ("Мут", "mute", True)],
