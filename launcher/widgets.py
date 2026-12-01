@@ -4,8 +4,15 @@ import html
 from typing import override
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen, QPixmap
+from PySide6.QtCore import QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QFrame,
@@ -20,8 +27,10 @@ from launcher.install import Progress
 from launcher.memory import MemorySnapshot
 from launcher.ui.memory_widget import MemoryControl
 from launcher.ui.requirements_dialog import RequirementsDialog
-from launcher.ui.theme import ASSETS, ICE, MUTED, SUCCESS, WARNING
+from launcher.ui.theme import ASSETS, BORDER, ICE, MUTED, SUCCESS, SURFACE, WARNING
 from omk.shared.profiles import ServerProfile
+
+PACK_CARD_PADDING = 12
 
 
 def open_link(url: str) -> None:
@@ -94,19 +103,32 @@ class BusyButton(QPushButton):
 
 
 def artwork(name: str, width: int, height: int) -> QPixmap:
-    """Draw a profile's raster or SVG cover at the card size."""
+    """Draw a profile cover in a rounded frame at the card size."""
     path = ASSETS / name
+    pixmap = QPixmap(width, height)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    bounds = QRectF(0.5, 0.5, width - 1, height - 1)
+    frame = QPainterPath()
+    frame.addRoundedRect(bounds, 6, 6)
+    painter.fillPath(frame, QColor(SURFACE))
+    painter.setClipPath(frame)
     if path.suffix == ".png":
-        return QPixmap(str(path)).scaled(
+        cover = QPixmap(str(path)).scaled(
             width,
             height,
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
-    pixmap = QPixmap(width, height)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    QSvgRenderer(str(path)).render(painter)
+        painter.drawPixmap(
+            (width - cover.width()) // 2, (height - cover.height()) // 2, cover
+        )
+    else:
+        QSvgRenderer(str(path)).render(painter, bounds)
+    painter.setClipping(False)
+    painter.setPen(QPen(QColor(BORDER), 1))
+    painter.drawPath(frame)
     painter.end()
     return pixmap
 
@@ -125,9 +147,11 @@ class PackCard(QFrame):
         self.setProperty("panel", True)
         self.setObjectName("pack_" + profile.id)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 12, 22, 12)
-        layout.setSpacing(5)
+        padding = PACK_CARD_PADDING
+        layout.setContentsMargins(padding, padding, padding, padding)
+        layout.setSpacing(4)
         layout.addLayout(self._header(profile))
+        layout.addSpacing(padding - layout.spacing())
         description = QLabel(profile.description)
         description.setObjectName("description_" + profile.id)
         description.setWordWrap(True)
@@ -157,6 +181,7 @@ class PackCard(QFrame):
         self.progress.setTextVisible(False)
         self.progress.hide()
         layout.addWidget(self.progress)
+        layout.addSpacing(padding - layout.spacing())
         row = QHBoxLayout()
         self.action = BusyButton(
             "Скоро" if profile.status == "planned" else "Скачать сборку"
@@ -248,12 +273,14 @@ class PackCard(QFrame):
 
     def _header(self, profile: ServerProfile) -> QHBoxLayout:
         header = QHBoxLayout()
+        header.setSpacing(PACK_CARD_PADDING)
         cover = QLabel()
         cover.setPixmap(artwork(profile.artwork, 144, 77))
         cover.setFixedSize(144, 77)
         cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(cover)
         heading = QVBoxLayout()
+        heading.setSpacing(4)
         name = QLabel(profile.name)
         name.setStyleSheet("font-size:19px;background:transparent")
         heading.addWidget(name)
