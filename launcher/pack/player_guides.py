@@ -56,6 +56,14 @@ DJ2_COMMANDS = (
 
 
 @dataclass(frozen=True)
+class GuideScreenshot:
+    asset: str
+    description: str
+    tip: tuple[int, int]
+    from_above: bool = False
+
+
+@dataclass(frozen=True)
 class PackGuide:
     """Text and controls that apply only to one supported pack."""
 
@@ -69,12 +77,48 @@ class PackGuide:
     world_notes: tuple[tuple[str, str], ...] = ()
     claim_steps: tuple[tuple[str, str], ...] = ()
     quest_intro: str = ""
+    quest_team_steps: tuple[tuple[str, str], ...] = ()
+    quest_team_screens: tuple[GuideScreenshot, ...] = ()
+    quest_team_accept: str = ""
+    quest_team_progress: str = ""
 
 
 PACK_GUIDES = {
     "dj2": PackGuide(
         quest_key="key.betterquesting.quests",
         inventory_key="key.inventory",
+        quest_team_steps=(
+            (
+                "Команда",
+                "Внизу книги нажмите «Команда», введите название и нажмите «Создать команду».",
+            ),
+            (
+                "Пригласить",
+                "Нажмите «Пригласить». Введите ник друга в поле Username и ещё раз нажмите «Пригласить» справа.",
+            ),
+        ),
+        quest_team_screens=(
+            GuideScreenshot(
+                "dj2-quest-team.png",
+                "Книга BetterQuesting. Стрелка указывает на кнопку «Команда».",
+                (820, 605),
+                from_above=True,
+            ),
+            GuideScreenshot(
+                "dj2-quest-invite.png",
+                "Окно команды BetterQuesting. Стрелка указывает на кнопку «Пригласить».",
+                (468, 433),
+                from_above=True,
+            ),
+        ),
+        quest_team_accept=(
+            "Друг открывает книгу и нажимает «Команда». В правой колонке «Приглашения» "
+            "он выбирает вашу команду и нажимает «Присоединиться»."
+        ),
+        quest_team_progress=(
+            "У команды общий прогресс BetterQuesting. За приваты отвечает команда FTB. "
+            "Настройка «Одна награда на всех» делает квестовую награду общей."
+        ),
         claims_intro="В левом верхнем углу нажмите кнопку FTB «Занятые чанки».",
         claims_button=(30, 52),
         claims=(
@@ -190,6 +234,37 @@ PACK_GUIDES = {
         quest_intro=(
             "Книга FTB Quests показывает вступление, главы и условия заданий. "
             "Откройте первую главу и заберите награду после выполнения задания."
+        ),
+        quest_team_steps=(
+            (
+                "Инвентарь",
+                "Нажмите значок с тремя цветными фигурками в левом верхнем углу.",
+            ),
+            ("Create a Party", "Выберите имя команды и подтвердите создание."),
+            (
+                "Пригласить",
+                "Нажмите зелёный плюс справа вверху, выберите друга и нажмите Invite.",
+            ),
+        ),
+        quest_team_screens=(
+            GuideScreenshot(
+                "cte2-quest-team.png",
+                "Инвентарь CTE2. Стрелка указывает на значок FTB Teams.",
+                (17, 18),
+            ),
+            GuideScreenshot(
+                "cte2-quest-invite.png",
+                "Окно FTB Teams. Стрелка указывает на зелёный плюс для приглашения.",
+                (1093, 94),
+            ),
+        ),
+        quest_team_accept=(
+            "Друг нажимает зелёную галочку в приглашении в игровом чате. "
+            "После принятия его ник появится в списке участников."
+        ),
+        quest_team_progress=(
+            "У команды FTB Teams общий прогресс FTB Quests. "
+            "Доступ друзей к участку настраивается отдельно в Flan."
         ),
         claims_intro=(
             "Flan защищает прямоугольный участок в Обычном мире. "

@@ -76,6 +76,20 @@ def test_commands_live_in_the_command_section_and_rules_have_no_commands(
     assert {"/flan menu", "/flan list"}.issubset(cte2)
     assert "/rtp" not in cte2 and "/chunks claim" not in cte2
     assert all(text.isascii() for text in common + dj2 if text.startswith("/"))
+    for tab, pack, tools in (
+        (1, "dj2", ("BetterQuesting", "«Пригласить»")),
+        (2, "cte2", ("FTB Teams", "зелёный плюс")),
+    ):
+        for index, tool in enumerate(tools):
+            screenshot = scopes.widget(tab).findChild(
+                QLabel, f"questTeamScreenshot_{pack}_{index}"
+            )
+            assert not screenshot.pixmap().isNull()
+            assert tool in screenshot.accessibleName()
+    assert any("Присоединиться" in text for text in dj2)
+    assert any("поле Username" in text for text in dj2)
+    assert "Create a Party" in cte2
+    assert any("галочку в приглашении" in text for text in cte2)
 
     memory = window.cards["dj2"].memory.selected_mb
     qtbot.keyClick(dialog, Qt.Key.Key_Escape)
@@ -113,8 +127,9 @@ def test_controls_refresh_and_arrows_bisect_the_step_gaps(qtbot, tmp_path):
     hint = dialog.findChild(QLabel, "questBookControl")
     assert "Ё / `" in hint.text()
     qtbot.waitUntil(hint.isVisible)
-    steps = scopes.findChildren(QWidget, "questFlowStep")
-    arrows = scopes.findChildren(QLabel, "questFlowArrow")
+    steps = scopes.currentWidget().findChildren(QWidget, "questFlowStep")
+    arrows = scopes.currentWidget().findChildren(QLabel, "questFlowArrow")
+    assert len(steps) == 3 and len(arrows) == 2
     for index, arrow in enumerate(arrows):
         left, right = (step.geometry() for step in steps[index : index + 2])
         assert (
