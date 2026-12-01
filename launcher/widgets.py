@@ -181,6 +181,7 @@ class PackCard(QFrame):
         self.progress.setTextVisible(False)
         self.progress.hide()
         layout.addWidget(self.progress)
+        layout.addSpacing(padding - layout.spacing())
         row = QHBoxLayout()
         self.action = BusyButton(
             "Скоро" if profile.status == "planned" else "Скачать сборку"
