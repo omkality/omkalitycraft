@@ -1,6 +1,7 @@
 # Команды OmkalityCraft
 
 - [Команды и правила для игроков DJ2](dj2/README.md)
+- [Команды и правила для игроков CTE2](cte2/README.md)
 - [Снимок серверного реестра DJ2 2.21.3](dj2/REGISTRY.md) и [его JSON](dj2/registry.json)
 - [Терминал владельца](../OWNER_TUI.md) и [CLI](../ADMIN.md)
 - [Восстановление регионов](dj2/RECOVERY.md)
