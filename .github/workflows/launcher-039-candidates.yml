@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   launcher:
+    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
@@ -117,7 +118,6 @@ jobs:
           retention-days: 14
 
   cte2-macos:
-    if: ${{ false }}
     name: Craft to Exile 2 on Apple Silicon
     runs-on: macos-15
     timeout-minutes: 35

@@ -85,8 +85,15 @@ manifest = build_release(
 native = read_release(json.dumps(manifest).encode(), {
     hashlib.sha256(public).hexdigest()[:16]: base64.b64encode(public).decode()
 })
-subprocess.run(["lipo", "-verify_arch", "arm64", str(game / native.launch["java"])], check=True)
-subprocess.run([str(game / native.launch["java"]), "-version"], check=True)
+payload = manifest["manifest"]
+staged_bytes = {
+    "files": [(row["path"], row["size"], row["sha256"]) for row in payload["files"]],
+    "launch": payload["launch"],
+}
+print("CTE2_MACOS_PROFILE_SHA256", hashlib.sha256(json.dumps(staged_bytes, sort_keys=True).encode()).hexdigest(), flush=True)
+java = game / native.launch["java"]
+assert subprocess.check_output(["lipo", "-archs", str(java)], text=True).strip() == "arm64"
+subprocess.run([str(java), "-version"], check=True)
 
 swift = root / "window.swift"
 swift.write_text("""
