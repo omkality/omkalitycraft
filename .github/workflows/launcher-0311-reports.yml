@@ -98,7 +98,7 @@ jobs:
       - name: Verify archive contents and signed update handoff
         run: |
           archive=".local/release/OmkalityCraft-0.3.11-$OMK_PLATFORM.zip"
-          uv run --no-sync python scripts/release_materials.py --archive "$archive"
+          uv run --no-sync python -c 'import sys; from pathlib import Path; from scripts.release.release_materials import verify_materials; verify_materials(Path(sys.argv[1]), "0.3.11", sys.argv[2])' "$archive" "$OMK_PLATFORM"
           uv run --no-sync python - "$archive" <<'PY'
           import json
           import sys
@@ -121,11 +121,11 @@ jobs:
           PY
           if [ "$OMK_PLATFORM" = macos-arm64 ]; then
             test "$(lipo -archs .local/release/OmkalityCraft/OmkalityCraft.app/Contents/MacOS/OmkalityCraft)" = arm64
-            uv run --no-sync python scripts/smoke_bundle.py --finder-archive "$archive"
+            uv run --no-sync python scripts/smoke_bundle.py --finder-archive "$archive" --version 0.3.11
             test ! -e "$HOME/Library/Application Support/OmkalityCraft"
           fi
           uv run --no-sync python scripts/smoke_bundle.py --prepare
-          uv run --no-sync python scripts/smoke_bundle.py --archive "$archive"
+          uv run --no-sync python scripts/smoke_bundle.py --archive "$archive" --version 0.3.11
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: OmkalityCraft-0.3.11-${{ matrix.platform }}
