@@ -30,7 +30,9 @@ def test_only_listed_backup_can_be_exported(tmp_path):
     payload = b"synthetic world"
     with ZipFile(path, "w") as archive:
         archive.writestr("world/level.dat", payload)
-    config = SimpleNamespace(servers={"cte2": root}, game_consoles={"cte2": True})
+    config = SimpleNamespace(
+        private=tmp_path, servers={"cte2": root}, game_consoles={"cte2": True}
+    )
     with backup_file(config, "cte2", str(path)) as opened:
         assert opened.filename == "cte2-world_test.zip"
         assert b"".join(opened.chunks()) == path.read_bytes()

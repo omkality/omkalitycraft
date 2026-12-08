@@ -87,7 +87,16 @@ def _receive(stream, deadline):
 def command(config, password, text, *, timeout=8):
     # Fixed owner operations only; no arbitrary RCON text or player message.
     if config.adapter == "forge120-rcon-v1":
-        if text not in FORGE_ACTIONS and FORGE_KICK.fullmatch(text) is None:
+        if (
+            text not in FORGE_ACTIONS
+            and text != "worldborder get"
+            and FORGE_KICK.fullmatch(text) is None
+            and re.fullmatch(r"worldborder set [1-9][0-9]{0,7}", text) is None
+            and re.fullmatch(
+                r"execute in [a-z0-9_.-]+:[a-z0-9_./-]+ run time query gametime", text
+            )
+            is None
+        ):
             raise ConsoleError("Unsupported Forge 1.20 console command")
     elif config.adapter != "omk-core112-rcon-v1" or (
         text

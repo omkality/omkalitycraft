@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from omk.cli import main
-from omk.owner import pumpkin_backup, pumpkin_reset
+from omk.owner import cold_world_reset, pumpkin_backup, pumpkin_reset
 from omk.owner.admin import AdminError, _write_private
 from omk.owner.panels import owner_world_reset as wipe
 from omk.owner.panels.owner_volumes import reset_target
@@ -27,7 +27,7 @@ def test_pumpkin_requires_verified_backup_before_installing(monkeypatch, tmp_pat
     dimension.mkdir()
     marker = dimension / "original"
     marker.write_bytes(b"fixture world")
-    monkeypatch.setattr(pumpkin_reset, "operations_clear", Mock())
+    monkeypatch.setattr(cold_world_reset, "operations_clear", Mock())
     monkeypatch.setattr(pumpkin_reset, "game_credential", Mock(return_value=(None, "")))
     monkeypatch.setattr(pumpkin_reset, "player_roster", Mock(return_value={}))
     monkeypatch.setattr(
@@ -39,15 +39,14 @@ def test_pumpkin_requires_verified_backup_before_installing(monkeypatch, tmp_pat
         Mock(return_value={"verified": False, "id": "snapshot-" + "a" * 32}),
     )
     install = Mock()
-    monkeypatch.setattr(pumpkin_reset, "_install", install)
+    monkeypatch.setattr(cold_world_reset, "install", install)
     with pytest.raises(AdminError, match="backup was not verified"):
-        pumpkin_reset._reset(
+        cold_world_reset._execute(
             settings,
             "pumpkin",
-            tmp_path,
-            dimension,
-            dimension.name,
-            pumpkin_reset._directory(dimension),
+            pumpkin_reset.PumpkinResetAdapter(settings, "pumpkin"),
+            cold_world_reset.WorldResetTarget("minecraft:the_nether", "Ад", dimension),
+            cold_world_reset.directory(dimension),
             "a" * 32,
             {},
             Mock(),

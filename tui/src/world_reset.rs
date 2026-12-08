@@ -132,7 +132,10 @@ pub struct Receipt {
 impl Receipt {
     pub fn parse(raw: &[u8], request: &Request) -> Result<Self, String> {
         let value: Self = serde_json::from_slice(raw).map_err(|_| "Неверный ответ вайпа")?;
-        let native = value.mode.as_deref() == Some("pumpkin-dimension");
+        let cold = matches!(
+            value.mode.as_deref(),
+            Some("pumpkin-dimension" | "forge120-dimension")
+        );
         if value.schema_version != 1
             || value.action != "owner.world-reset"
             || value.server_id != request.server
@@ -202,19 +205,19 @@ impl Receipt {
             .into_iter()
             .flatten()
             .any(|s| !hex(s, 32))
-            || value.mode.is_some() && !native
+            || value.mode.is_some() && !cold
             || value.backup_snapshot.as_deref().is_some_and(|id| {
-                !native || !id.strip_prefix("snapshot-").is_some_and(|s| hex(s, 32))
+                !cold || !id.strip_prefix("snapshot-").is_some_and(|s| hex(s, 32))
             })
-            || native
+            || cold
                 && (matches!(value.stage.as_str(), "apply" | "start")
                     || value.stage == "complete" && value.backup_snapshot.is_none())
-            || !native
+            || !cold
                 && matches!(value.stage.as_str(), "apply" | "start" | "complete")
                 && (value.backup.is_none()
                     || value.maintenance.is_none()
                     || value.resource.is_none())
-            || !native
+            || !cold
                 && matches!(value.stage.as_str(), "start" | "complete")
                 && value.installation.is_none()
             || value.ok
@@ -299,12 +302,10 @@ impl Receipt {
             "no-ingress" => "Настройте управление игровым входом.",
             "used-target" => "Не удалось подготовить следующий вайп.",
             "prepare" => {
-                if self.mode.as_deref() == Some("pumpkin-dimension") {
-                    "Сервер отключит игроков, проверит полный архив и сбросит выбранное измерение. Дома и приваты в нём будут удалены. Координаты игроков сохранятся."
-                } else if self.dimension == Some(0) {
-                    "Вайп сбросит все измерения, предметы, квесты и достижения.\nИгроков отключит. Сервер сохранит копию, создаст новый мир со случайным сидом и запустится."
+                if self.dimension == Some(0) {
+                    "Вайп сбросит все измерения, предметы, квесты и достижения.\nИгроков отключит. Сервер сохранит копию, создаст новый мир и запустится."
                 } else {
-                    "Игроков отключит. Сервер сохранит копию, сбросит выбранный мир и запустится."
+                    "Сервер отключит игроков, проверит копию и сбросит выбранное измерение. Игроки из него при входе окажутся в безопасной точке Верхнего мира."
                 }
             }
             "apply" => {

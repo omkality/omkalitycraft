@@ -10,7 +10,6 @@ from pathlib import Path
 from omk.game import project_moderation
 from omk.owner.admin import load_operator_config, run_admin
 from omk.owner.export_files import ExportFile, backup_file
-from omk.owner.game_adapter import is_pumpkin
 from omk.owner.owner_access import require_private
 from omk.owner.panels import (
     owner_console,
@@ -32,9 +31,7 @@ class OwnerPanel:
 
     def _require_world_reset(self, server):
         config = load_operator_config(self.path)
-        if server not in config.recovery_consoles and not is_pumpkin(
-            config.game_consoles.get(server)
-        ):
+        if not owner_world_reset.supports(config, server):
             raise ValueError("Операция недоступна на выбранном сервере")
 
     def overview(self, server=None):

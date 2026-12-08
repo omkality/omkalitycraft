@@ -83,15 +83,19 @@ def inventory(config, server):
             if _complete_native_archive(path, entry)
         ]
     else:
-        folder = hourly_backups._path(config, server)
-        rows = [
-            BackupEntry(
-                time=int(datetime.fromisoformat(row["time"]).timestamp()),
-                bytes=row["bytes"],
-                path=str(folder / "store" / row["snapshot"] / "archive.zip"),
-            )
-            for row in hourly_backups._exports(folder)
-        ]
+        rows = []
+    folder = hourly_backups._path(config, server)
+    if folder.exists():
+        rows.extend(
+            [
+                BackupEntry(
+                    time=int(datetime.fromisoformat(row["time"]).timestamp()),
+                    bytes=row["bytes"],
+                    path=str(folder / "store" / row["snapshot"] / "archive.zip"),
+                )
+                for row in hourly_backups._exports(folder)
+            ]
+        )
     return sorted(rows, key=lambda row: (row.time, row.path), reverse=True)[:6]
 
 
