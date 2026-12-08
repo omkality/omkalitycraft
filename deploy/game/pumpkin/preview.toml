@@ -14,7 +14,7 @@ online_mode = true
 max_players = 20
 view_distance = 24
 simulation_distance = 10
-motd = "OmkalityCraft В· Pumpkin"
+motd = "OmkalityCraft · Pumpkin"
 
 [networking.java.authentication]
 enabled = true

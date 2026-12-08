@@ -264,7 +264,12 @@ class LauncherWindow(QMainWindow):
         layout.addWidget(self.progress)
         layout.addWidget(SocialFooter(update_warning))
         self.setCentralWidget(root)
-        self._setup_server_status(status_origin)
+        self._setup_server_status(
+            status_origin,
+            runner.default_server
+            if preview is not None and runner is not None
+            else None,
+        )
         self._setup_installation(installer, runner)
         if auto_restore:
             QTimer.singleShot(0, self._restore)
@@ -276,10 +281,13 @@ class LauncherWindow(QMainWindow):
             self._painted = True
             QTimer.singleShot(0, self, self.first_painted.emit)
 
-    def _setup_server_status(self, origin: str | None) -> None:
+    def _setup_server_status(
+        self, origin: str | None, preview_target: tuple[str, int] | None
+    ) -> None:
         self.server_status = ServerStatusController(
             self,
             origin=origin,
+            preview_target=preview_target,
             active=lambda: (
                 self.isVisible() and self.pages.currentWidget() == self.home_page
             ),
