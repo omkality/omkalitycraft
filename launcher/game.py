@@ -15,7 +15,13 @@ from launcher.pack.client_defaults import prepare_client_defaults
 from launcher.pack.log_policy import prepare_logging, prune_game_logs
 from launcher.pack.mod_policy import clean_extra_mods, verify_mods
 from launcher.paths import BRAND_ICON, DJ2_GAME_ICON
-from launcher.releases import FORGE_BOOTSTRAP_MAIN, Release, ReleaseError, inside
+from launcher.releases import (
+    FORGE_BOOTSTRAP_MAIN,
+    FORGE_LEGACY_MAIN,
+    Release,
+    ReleaseError,
+    inside,
+)
 from launcher.session import Session
 from launcher.version import VERSION
 from omk.observability.diagnostics import (
@@ -102,13 +108,19 @@ class GameRunner:
     """Prepare a verified game instance and supervise its Java process."""
 
     def __init__(
-        self, root: Path, *, memory_mb: int = 6144, report_origin: str | None = None
+        self,
+        root: Path,
+        *,
+        memory_mb: int = 6144,
+        report_origin: str | None = None,
+        default_server: tuple[str, int] | None = None,
     ) -> None:
         if not 1024 <= memory_mb <= 16384:
             raise ValueError("Invalid memory setting")
         self.root = resolved(root)
         self.memory_mb = memory_mb
         self.report_origin = report_origin
+        self.default_server = default_server
 
     def ensure_stopped(self, release: Release) -> None:
         """Detect a surviving client from any portable copy under the current account."""
@@ -238,9 +250,10 @@ class GameRunner:
             raise ReleaseError(
                 "Не удалось подготовить параметры запуска сборки."
             ) from None
+        server = server or self.default_server
         if server:
             host, port = server
-            if launch["main_class"] == FORGE_BOOTSTRAP_MAIN:
+            if launch["main_class"] != FORGE_LEGACY_MAIN:
                 address = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
                 command.extend(["--quickPlayMultiplayer", address])
             else:

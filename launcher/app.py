@@ -66,6 +66,7 @@ from launcher.widgets import BusyButton
 from omk.accounts import MIN_PASSWORD_LENGTH
 from omk.accounts.drasl import DraslClient, DraslError
 from omk.observability.diagnostics import event, failure
+from omk.shared.profiles import ServerProfile
 
 
 def label(text: str, *, muted: bool = False) -> QLabel:
@@ -208,6 +209,7 @@ class LauncherWindow(QMainWindow):
         update_warning: str = "",
         status_origin: str | None = None,
         discord_application_id: str | None = None,
+        preview: ServerProfile | None = None,
     ) -> None:
         super().__init__()
         self._painted = False
@@ -248,7 +250,7 @@ class LauncherWindow(QMainWindow):
         layout.addLayout(title_header())
         self.pages = QStackedWidget()
         self.auth_page = self._auth_page()
-        self.home_page = self._home_page(installer)
+        self.home_page = self._home_page(installer, preview)
         for page in [self.auth_page, self.home_page]:
             self.pages.addWidget(page)
         layout.addWidget(self.pages, 1)
@@ -384,10 +386,13 @@ class LauncherWindow(QMainWindow):
         tabs.addTab(signup, "Первый вход")
         return page
 
-    def _home_page(self, installer: Installer | None) -> Dashboard:
+    def _home_page(
+        self, installer: Installer | None, preview: ServerProfile | None
+    ) -> Dashboard:
         page = Dashboard(
             self.preferences,
             instance_directory=getattr(installer, "directory", None),
+            preview=preview,
         )
         page.message.connect(self.status_message)
         self.greeting = page.greeting

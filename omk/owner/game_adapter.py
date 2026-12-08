@@ -1,0 +1,169 @@
+"""Common game operations over the private Forge RCON and Pumpkin MSMP adapters."""
+
+import json
+import re
+import time
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
+
+from omk.labs.recovery.recovery_console import (
+    ConsoleConfig,
+    ConsoleError,
+    online_players,
+)
+from omk.shared.fs import regular
+
+PUMPKIN = "pumpkin-msmp-v1"
+FORGE_ACTIONS = {"players": "list uuids", "tps": "forge tps", "save": "save-all flush"}
+_NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
+
+
+def is_pumpkin(endpoint) -> bool:
+    """Identify a configured Pumpkin management endpoint."""
+    return getattr(endpoint, "adapter", None) == PUMPKIN
+
+
+def _msmp(endpoint: ConsoleConfig, secret: str, method: str, params=None, *, timeout=4):
+    if (
+        not is_pumpkin(endpoint)
+        or endpoint.host != "127.0.0.1"
+        or not isinstance(secret, str)
+        or not re.fullmatch(r"[A-Za-z0-9]{40}", secret)
+    ):
+        raise ConsoleError("Invalid Pumpkin management configuration")
+    request_id = uuid4().hex
+    request = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        request["params"] = params
+    deadline = time.monotonic() + timeout
+    try:
+        with connect(
+            f"ws://127.0.0.1:{endpoint.port}/",
+            additional_headers={"Authorization": f"Bearer {secret}"},
+            proxy=None,
+            compression=None,
+            open_timeout=min(timeout, 2),
+            close_timeout=1,
+            max_size=65536,
+            max_queue=8,
+        ) as ws:
+            ws.send(json.dumps(request))
+            for _ in range(32):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                response = json.loads(ws.recv(timeout=remaining))
+                if not isinstance(response, dict) or response.get("jsonrpc") != "2.0":
+                    break
+                if "id" not in response and isinstance(response.get("method"), str):
+                    continue
+                if (
+                    response.get("id") != request_id
+                    or "result" not in response
+                    or "error" in response
+                ):
+                    break
+                return response["result"]
+    except OSError, ValueError, WebSocketException:
+        pass
+    raise ConsoleError("Pumpkin management operation did not return a valid result")
+
+
+def _players(rows) -> dict[str, str]:
+    if not isinstance(rows, list) or len(rows) > 1000:
+        raise ConsoleError("Invalid Pumpkin roster")
+    result = {}
+    names = set()
+    for row in rows:
+        try:
+            uid, name = str(UUID(row["id"])), row["name"]
+        except KeyError, TypeError, ValueError, AttributeError:
+            raise ConsoleError("Invalid Pumpkin roster entry") from None
+        if (
+            not isinstance(name, str)
+            or not _NAME.fullmatch(name)
+            or uid in result
+            or name.casefold() in names
+        ):
+            raise ConsoleError("Invalid Pumpkin roster entry")
+        result[uid] = name
+        names.add(name.casefold())
+    return result
+
+
+def player_roster(endpoint, credential, rcon) -> dict[str, str]:
+    """Get the online identity map for the selected game."""
+    if is_pumpkin(endpoint):
+        return _players(_msmp(endpoint, credential, "minecraft:players"))
+    return online_players(rcon(endpoint, credential, FORGE_ACTIONS["players"]))
+
+
+def pumpkin_ticks(root: Path) -> tuple[float, float]:
+    """Read the fresh tick measurement emitted by the Pumpkin utilities plugin."""
+    path = root / "plugins/data/omkality-utilities/metrics.json"
+    if not regular(path, root):
+        raise ConsoleError("Pumpkin tick measurement unavailable")
+    with path.open("rb") as stream:
+        raw = stream.read(513)
+    if len(raw) > 512:
+        raise ConsoleError("Invalid Pumpkin tick measurement")
+    try:
+        row = json.loads(raw)
+        stamp, mspt, tps = (row[key] for key in ("time", "mspt", "tps"))
+        if (
+            type(stamp) not in {float, int}
+            or type(mspt) not in {float, int}
+            or type(tps) not in {float, int}
+            or not -1 <= time.time() - stamp <= 15
+            or not 0 <= tps <= 20
+            or not 0 <= mspt <= 1e6
+        ):
+            raise ValueError
+        return float(mspt), float(tps)
+    except KeyError, TypeError, ValueError:
+        raise ConsoleError("Pumpkin tick measurement unavailable") from None
+
+
+def menu_action(endpoint, credential, action, root: Path, rcon) -> str:
+    """Dispatch one named owner menu action without relaying free-form commands."""
+    if not is_pumpkin(endpoint):
+        return rcon(endpoint, credential, FORGE_ACTIONS[action])
+    if action == "players":
+        rows = player_roster(endpoint, credential, rcon)
+        return (
+            "\n".join(f"{name} · {uid}" for uid, name in rows.items())
+            or "В игре никого нет."
+        )
+    if action == "tps":
+        mspt, tps = pumpkin_ticks(root)
+        return f"Overall: Mean tick time: {mspt:.2f} ms. Mean TPS: {tps:.2f}"
+    if action == "save":
+        if (
+            _msmp(endpoint, credential, "minecraft:server/save", [True], timeout=30)
+            is True
+        ):
+            return "Pumpkin завершил команду сохранения мира."
+        raise ConsoleError("Pumpkin did not acknowledge the save")
+    raise ValueError("Unsupported game menu action")
+
+
+def kick_player(endpoint, credential, identity, reason, rcon) -> bool:
+    """Disconnect a current player using the implementation for its game."""
+    if is_pumpkin(endpoint):
+        uid = str(UUID(identity))
+        result = _msmp(
+            endpoint,
+            credential,
+            "minecraft:players/kick",
+            [[{"player": {"id": uid}, "message": {"literal": reason}}]],
+        )
+        return isinstance(result, list) and any(
+            isinstance(row, dict) and row.get("id") == uid for row in result
+        )
+    players = player_roster(endpoint, credential, rcon)
+    if name := players.get(identity):
+        rcon(endpoint, credential, f"kick {name} {reason}")
+    return identity not in player_roster(endpoint, credential, rcon)

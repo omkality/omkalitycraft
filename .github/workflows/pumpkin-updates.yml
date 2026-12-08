@@ -1,0 +1,31 @@
+name: Pumpkin upstream releases
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Compare the numbered upstream release with the repository pin
+        shell: bash
+        run: |
+          python3 -m scripts.release.check_pumpkin --candidate pumpkin-candidate.json > "$RUNNER_TEMP/pumpkin-summary"
+          cat "$RUNNER_TEMP/pumpkin-summary" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save the version and hashes for staging
+        if: ${{ hashFiles('pumpkin-candidate.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pumpkin-release-candidate
+          path: pumpkin-candidate.json
+          if-no-files-found: error
+          retention-days: 7

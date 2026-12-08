@@ -448,7 +448,11 @@ class OwnerBot:
             "\n".join([f"OmkalityCraft · {server.upper()}", "", *readings]),
             [
                 [
-                    button("TPS по мирам", self.world_tps, server),
+                    button(
+                        "TPS сервера" if server == "pumpkin" else "TPS по мирам",
+                        self.world_tps,
+                        server,
+                    ),
                     button("История TPS", self.history, "5m"),
                 ],
                 [
@@ -458,7 +462,11 @@ class OwnerBot:
                         f"Сохранить мир {server.upper()}?",
                         partial(self.backend.console, server, "save", confirmed=True),
                     ),
-                    button("Вайп мира", self.worlds),
+                    *(
+                        [button("Вайп мира", self.worlds)]
+                        if server != "pumpkin"
+                        else []
+                    ),
                 ],
                 [
                     button("К серверам", self.servers),
@@ -509,8 +517,9 @@ class OwnerBot:
     def world_tps(self, server):
         """Show loaded dimensions and the whole server's tick time."""
         result = self.backend.console(server, "tps")
+        title = "TPS сервера" if server == "pumpkin" else "TPS по мирам"
         self.text_pages(
-            f"TPS по мирам · {server.upper()}",
+            f"{title} · {server.upper()}",
             tps_lines(result["output"]) if result["ok"] else answer_text(result),
             tail=[
                 [button("Обновить", self.world_tps, server)],
@@ -568,6 +577,9 @@ class OwnerBot:
             for row in value.get("backups") or []
         ]
         title = f"Резервные копии · {server.upper()}"
+        confirmation = f"Создать резервную копию {server.upper()}?"
+        if server == "pumpkin":
+            confirmation += "\n\nPumpkin остановится на время создания копии."
         if not rows:
             title += "\n\n" + answer_text(value)
         self.screen(
@@ -578,7 +590,7 @@ class OwnerBot:
                     button(
                         "Создать копию",
                         self.confirm,
-                        f"Создать резервную копию {server.upper()}?",
+                        confirmation,
                         partial(
                             self.backend.console,
                             server,

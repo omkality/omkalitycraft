@@ -17,6 +17,7 @@ from tuf.api.metadata import Metadata, Root
 
 from launcher.install import current_platform
 from launcher.paths import MACOS_APP, MACOS_RUNTIME, bundle_entrypoint
+from launcher.pumpkin_preview import PREVIEW_MINIMUM, check_preview
 from launcher.releases import generation_floors
 from launcher.version import VERSION
 from omk.accounts.drasl import DraslClient
@@ -85,6 +86,25 @@ def _write_zip(archive: Path, bundle: Path, *, macos: bool) -> None:
                 target.write(path, path.relative_to(bundle).as_posix())
 
 
+def _preview_keys(
+    auth_url: str,
+    api_url: str,
+    version: str,
+    port: int | None,
+    keys: Path | None,
+) -> Path:
+    if port is None:
+        if keys is not None:
+            raise ValueError("Preview signing keys belong to a loopback preview build")
+        return PROJECT_ROOT / "launcher/assets/release-keys.json"
+    check_preview(auth_url, api_url, port)
+    if keys is None or Version(version) < Version(PREVIEW_MINIMUM):
+        raise ValueError(
+            "Provide the preview signing public key and increase the preview launcher version"
+        )
+    return keys
+
+
 def build(
     output: Path,
     root_metadata: Path,
@@ -94,6 +114,8 @@ def build(
     *,
     minimum_pack_generations: dict[str, int] | None = None,
     send_client_reports: bool = False,
+    pumpkin_preview_port: int | None = None,
+    preview_pack_keys: Path | None = None,
 ) -> Path:
     Version(version)
     floors = generation_floors(minimum_pack_generations or {})
@@ -149,10 +171,17 @@ def build(
         "social-twitch.svg",
         "social-kick.svg",
         "social-telegram.svg",
-        "release-keys.json",
         "branding/icon.png",
         "branding/eden.png",
         "branding/eden-provenance.json",
+        *(
+            [
+                "branding/pumpkin.png",
+                "branding/pumpkin-provenance.json",
+            ]
+            if pumpkin_preview_port is not None
+            else []
+        ),
         "branding/provenance.json",
         "guides/cte2-quest-invite.png",
         "guides/cte2-quest-team.png",
@@ -169,6 +198,12 @@ def build(
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(PROJECT_ROOT / "launcher/assets" / name, destination)
     shutil.copyfile(root_metadata, assets / "tuf-root.json")
+    shutil.copyfile(
+        _preview_keys(
+            auth_url, api_url, version, pumpkin_preview_port, preview_pack_keys
+        ),
+        assets / "release-keys.json",
+    )
     icon = packaging_icon(assets / "branding/eden.png", stage)
     (assets / "deployment.json").write_text(
         json.dumps(
@@ -177,6 +212,7 @@ def build(
                 "api_url": api_url,
                 "minimum_pack_generations": floors,
                 "send_client_reports": send_client_reports,
+                "pumpkin_preview_port": pumpkin_preview_port,
             }
         ),
         encoding="utf-8",
@@ -294,6 +330,8 @@ def main() -> None:
         help="Send a short crash report to the trusted API after a crash",
     )
     parser.add_argument("--version", default=VERSION)
+    parser.add_argument("--pumpkin-preview-port", type=int)
+    parser.add_argument("--preview-pack-keys", type=Path)
     parser.add_argument(
         "--minimum-pack-generations",
         type=json.loads,
@@ -310,6 +348,8 @@ def main() -> None:
             args.version,
             minimum_pack_generations=args.minimum_pack_generations,
             send_client_reports=args.send_client_reports,
+            pumpkin_preview_port=args.pumpkin_preview_port,
+            preview_pack_keys=args.preview_pack_keys,
         )
     )
 

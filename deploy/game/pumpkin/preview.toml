@@ -1,0 +1,50 @@
+default_level_name = "preview"
+default_gamemode = "Survival"
+default_difficulty = "Hard"
+spawn_protection = 24
+accepts_transfers = false
+scrub_ips = true
+allow_chat_reports = false
+
+[networking.java]
+enabled = true
+address = "127.0.0.1:25667"
+encryption = true
+online_mode = true
+max_players = 20
+view_distance = 24
+simulation_distance = 10
+motd = "OmkalityCraft В· Pumpkin"
+
+[networking.java.authentication]
+enabled = true
+url = "http://127.0.0.1:25668/session/minecraft/hasJoined?username={username}&serverId={server_hash}"
+profile_by_name_url = "http://127.0.0.1:25668/users/profiles/minecraft/{username}"
+profile_by_uuid_url = "http://127.0.0.1:25668/session/minecraft/profile/{uuid}"
+fallbacks = []
+profile_by_name_fallbacks = []
+profile_by_uuid_fallbacks = []
+prevent_proxy_connections = false
+
+[networking.java.authentication.textures]
+enabled = true
+allowed_url_schemes = ["http"]
+allowed_url_domains = ["localhost"]
+
+[networking.bedrock]
+enabled = false
+
+[networking.management]
+enabled = false
+
+[networking.query]
+enabled = false
+
+[networking.proxy]
+enabled = false
+
+[networking.lan_broadcast]
+enabled = false
+
+[telemetry]
+enabled = false

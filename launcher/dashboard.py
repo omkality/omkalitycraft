@@ -18,7 +18,7 @@ from launcher.memory import MemorySnapshot, Preferences
 from launcher.skin_view import SkinView
 from launcher.ui.player_guide import PlayerGuideDialog
 from launcher.widgets import BusyButton, PackCard
-from omk.shared.profiles import load_profiles
+from omk.shared.profiles import ServerProfile, load_profiles
 
 
 class Dashboard(QWidget):
@@ -34,11 +34,12 @@ class Dashboard(QWidget):
         machine: MemorySnapshot | None = None,
         *,
         instance_directory: Callable[[str], Path] | None = None,
+        preview: ServerProfile | None = None,
     ) -> None:
         super().__init__()
         self.preferences = preferences or Preferences()
         self._instance_directory = instance_directory
-        self._profiles = tuple(load_profiles())
+        self._profiles = (preview,) if preview is not None else tuple(load_profiles())
         machine = machine or MemorySnapshot.read()
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 24, 0, 0)
@@ -46,13 +47,14 @@ class Dashboard(QWidget):
         content = QWidget()
         packs = QVBoxLayout(content)
         packs.setContentsMargins(0, 0, 8, 0)
-        heading = QLabel("Наши сборки")
+        heading = QLabel("Тестовая сборка" if preview is not None else "Наши сборки")
         heading.setStyleSheet("font-size:23px;margin-bottom:6px")
         header = QHBoxLayout()
         header.addWidget(heading)
         header.addStretch()
         self.guide_button = QPushButton("Памятка игрока")
         self.guide_button.setObjectName("openPlayerGuide")
+        self.guide_button.setVisible(preview is None)
         self.guide_button.clicked.connect(self._show_guide)
         header.addWidget(self.guide_button)
         packs.addLayout(header)

@@ -18,6 +18,7 @@ from launcher.discord_presence import APPLICATION_ID
 from launcher.game import GameRunner
 from launcher.install import Installer, ReleaseClient
 from launcher.paths import default_data_dir
+from launcher.pumpkin_preview import PUMPKIN, check_preview
 from launcher.storage import FileSessionStore
 from launcher.ui.theme import ASSETS, STYLE, install_font
 from launcher.updater import LauncherUpdater, acknowledge_health
@@ -116,6 +117,43 @@ def _update_before_window(app: QApplication, updater: LauncherUpdater, lock):
     return None, lock, warning
 
 
+def _create_window(root: Path, config: dict, update_warning: str) -> LauncherWindow:
+    preview_port = config.get("pumpkin_preview_port")
+    if preview_port is not None:
+        check_preview(config["auth_url"], config["api_url"], preview_port)
+    keys = json.loads((ASSETS / "release-keys.json").read_text(encoding="utf-8"))
+    service = AccountService(
+        DraslClient(config["auth_url"]),
+        FileSessionStore(root / "userdata/session.json"),
+    )
+    installer = Installer(
+        root,
+        ReleaseClient(
+            config["api_url"],
+            keys,
+            minimum_generations=config.get("minimum_pack_generations"),
+        ),
+    )
+    report_origin = (
+        config["api_url"] if config.get("send_client_reports") is True else None
+    )
+    return LauncherWindow(
+        service,
+        installer=installer,
+        runner=GameRunner(
+            root,
+            report_origin=report_origin,
+            default_server=("127.0.0.1", preview_port)
+            if preview_port is not None
+            else None,
+        ),
+        status_origin=config["api_url"],
+        update_warning=update_warning,
+        discord_application_id=APPLICATION_ID if preview_port is None else None,
+        preview=PUMPKIN if preview_port is not None else None,
+    )
+
+
 def main() -> int:
     args = _arguments()
     root = args.root.resolve()
@@ -148,30 +186,7 @@ def main() -> int:
             exit_code, lock, update_warning = _update_before_window(app, updater, lock)
             if exit_code is not None:
                 return exit_code
-        keys = json.loads((ASSETS / "release-keys.json").read_text(encoding="utf-8"))
-        service = AccountService(
-            DraslClient(config["auth_url"]),
-            FileSessionStore(root / "userdata/session.json"),
-        )
-        installer = Installer(
-            root,
-            ReleaseClient(
-                config["api_url"],
-                keys,
-                minimum_generations=config.get("minimum_pack_generations"),
-            ),
-        )
-        report_origin = (
-            config["api_url"] if config.get("send_client_reports") is True else None
-        )
-        window = LauncherWindow(
-            service,
-            installer=installer,
-            runner=GameRunner(root, report_origin=report_origin),
-            status_origin=config["api_url"],
-            update_warning=update_warning,
-            discord_application_id=APPLICATION_ID,
-        )
+        window = _create_window(root, config, update_warning)
         window.setWindowTitle(f"OmkalityCraft · {VERSION}")
 
         def window_ready():

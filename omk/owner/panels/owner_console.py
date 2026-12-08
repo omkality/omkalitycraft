@@ -1,4 +1,4 @@
-"""Small fixed owner command palette using the existing private loopback RCON."""
+"""Fixed owner actions over the configured private game adapter."""
 
 import re
 import stat
@@ -21,10 +21,11 @@ from omk.owner.admin import (
     load_operator_config,
 )
 from omk.owner.admin_maintenance import game_credential
+from omk.owner.game_adapter import FORGE_ACTIONS, is_pumpkin, menu_action, player_roster
 from omk.owner.owner_result import ServerId
 from omk.owner.panels import owner_backups
 
-COMMANDS = {"players": "list uuids", "tps": "forge tps", "save": "save-all flush"}
+COMMANDS = FORGE_ACTIONS
 VIEWS = {"roster", "permanent-bans", "invites", "player-names", "backup-status"}
 BACKUP_COMMANDS = {"backups", "backup-create"}
 MAX_PLAYER_NAMES = 1000
@@ -152,6 +153,14 @@ def _simple_backups(config, server):
 
 def _view(config, action, server):
     if action == "backup-status":
+        if is_pumpkin(config.game_consoles.get(server)):
+            entries = owner_backups.inventory(config, server)
+            return (
+                "\n".join(
+                    f"{row.clock} · {row.bytes / 1024**2:.1f} МиБ" for row in entries
+                )
+                or "Готовых архивов пока нет."
+            )
         if server in config.game_consoles:
             return _simple_backups(config, server)
         from omk.owner.hourly_backups import overview  # noqa: PLC0415
@@ -168,14 +177,13 @@ def _view(config, action, server):
         )
     from omk.labs.recovery.recovery_console import (  # noqa: PLC0415
         command,
-        online_players,
     )
 
     if action == "roster":
         return _roster(config, server, command)
     if action == "player-names":
         endpoint, password = game_credential(config, server)
-        online = online_players(command(endpoint, password, COMMANDS["players"]))
+        online = player_roster(endpoint, password, command)
         return _nickname_list(set(online.values()))
     raise ValueError("Unknown owner view")
 
@@ -232,7 +240,9 @@ def run(path, server, action, *, confirmed=False):
         elif action in VIEWS:
             output = _view(config, action, server)
         else:
-            output = command(endpoint, password, COMMANDS[action])
+            output = menu_action(
+                endpoint, password, action, config.servers[server], command
+            )
         limit = {
             "roster": MAX_ROSTER_LENGTH,
             "player-names": MAX_PLAYER_NAMES * 17 - 1,

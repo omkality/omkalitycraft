@@ -11,9 +11,9 @@ from uuid import UUID
 GAME_COMMANDS = frozenset({"list uuids", "forge tps", "save-all flush"})
 
 BACKUP_CHAT = {
-    "started": "say Начинается резервное копирование мира.",
-    "complete": "say Резервная копия мира сохранена.",
-    "failed": "say Резервное копирование мира не удалось.",
+    "started": "say РќР°С‡РёРЅР°РµС‚СЃСЏ СЂРµР·РµСЂРІРЅРѕРµ РєРѕРїРёСЂРѕРІР°РЅРёРµ РјРёСЂР°.",
+    "complete": "say Р РµР·РµСЂРІРЅР°СЏ РєРѕРїРёСЏ РјРёСЂР° СЃРѕС…СЂР°РЅРµРЅР°.",
+    "failed": "say Р РµР·РµСЂРІРЅРѕРµ РєРѕРїРёСЂРѕРІР°РЅРёРµ РјРёСЂР° РЅРµ СѓРґР°Р»РѕСЃСЊ.",
 }
 FORGE_ACTIONS = {
     *GAME_COMMANDS,
@@ -21,7 +21,7 @@ FORGE_ACTIONS = {
     "simplebackups backup start",
     "kubejs reload server_scripts",
 }
-FORGE_KICK = re.compile(r"kick [A-Za-z0-9_]{1,16} [^\x00-\x1f\x7f§]{1,128}")
+FORGE_KICK = re.compile(r"kick [A-Za-z0-9_]{1,16} [^\x00-\x1f\x7fВ§]{1,128}")
 
 
 class ConsoleError(RuntimeError):
@@ -42,7 +42,8 @@ class ConsoleConfig:
     def __post_init__(self):
         if (
             self.host != "127.0.0.1"
-            or self.adapter not in {"omk-core112-rcon-v1", "forge120-rcon-v1"}
+            or self.adapter
+            not in {"omk-core112-rcon-v1", "forge120-rcon-v1", "pumpkin-msmp-v1"}
             or type(self.port) is not int
             or not 1024 <= self.port <= 65535
             or not isinstance(self.credential_file, str)
@@ -88,21 +89,26 @@ def command(config, password, text, *, timeout=8):
     if config.adapter == "forge120-rcon-v1":
         if text not in FORGE_ACTIONS and FORGE_KICK.fullmatch(text) is None:
             raise ConsoleError("Unsupported Forge 1.20 console command")
-    elif text not in {
-        *GAME_COMMANDS,
-        *BACKUP_CHAT.values(),
-        "list omk-recovery version",
-        "list omk-maintenance probe",
-        "list omk-maintenance operators",
-        "list omk-moderation project",
-    } and not any(
-        re.fullmatch(pattern, text)
-        for pattern in (
-            r"list omk-moderation lookup-ban [a-f0-9]{32} [A-Za-z0-9_]{1,16}",
-            r"list omk-moderation (?:kick|ban|mute|unban) [a-f0-9]{32} [a-f0-9-]{36} "
-            r"[A-Za-z0-9_]{1,16} (?:0|[1-9][0-9]{0,7}) [A-Za-z0-9_-]{1,684} v1",
-            r"list omk-recovery (?:inspect|drain) [a-f0-9-]{36} [A-Za-z0-9_]{3,16}",
-            r"list omk-maintenance warn [a-f0-9]{32} [a-f0-9]{32} (?:[1-9][0-9]{0,2}|[12][0-9]{3}|3[0-5][0-9]{2}|3600)",
+    elif config.adapter != "omk-core112-rcon-v1" or (
+        text
+        not in {
+            *GAME_COMMANDS,
+            *BACKUP_CHAT.values(),
+            "list omk-recovery version",
+            "list omk-maintenance probe",
+            "list omk-maintenance operators",
+            "list omk-moderation project",
+        }
+        and not any(
+            re.fullmatch(pattern, text)
+            for pattern in (
+                r"list omk-moderation lookup-ban [a-f0-9]{32} [A-Za-z0-9_]{1,16}",
+                r"list omk-moderation (?:kick|ban|mute|unban) [a-f0-9]{32} [a-f0-9-]{36} "
+                r"[A-Za-z0-9_]{1,16} (?:0|[1-9][0-9]{0,7}) [A-Za-z0-9_-]{1,684} v1",
+                r"list omk-recovery (?:inspect|drain) [a-f0-9-]{36} [A-Za-z0-9_]{3,16}",
+                r"list omk-maintenance warn [a-f0-9]{32} [a-f0-9]{32} "
+                r"(?:[1-9][0-9]{0,2}|[12][0-9]{3}|3[0-5][0-9]{2}|3600)",
+            )
         )
     ):
         raise ConsoleError("Unsupported recovery console command")
