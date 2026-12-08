@@ -139,6 +139,8 @@ def build(
             "__init__.py",
             "accounts/__init__.py",
             "accounts/drasl.py",
+            "game/__init__.py",
+            "game/minecraft_status.py",
             "observability/__init__.py",
             "observability/diagnostics.py",
             "observability/incident_delivery.py",
