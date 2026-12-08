@@ -126,12 +126,31 @@ pub fn queue_backup_path(socket: &std::path::Path, path: &str) -> std::io::Resul
 }
 
 #[cfg(not(windows))]
-pub fn queue_file_download(socket: &std::path::Path, selection: &[&str]) -> std::io::Result<bool> {
+pub fn queue_file_download(
+    socket: &std::path::Path,
+    ticket: &str,
+    selection: &[String],
+) -> std::io::Result<bool> {
     let value = serde_json::to_string(selection)?;
     if value.len() > 3900 {
         return Ok(false);
     }
-    queue_clipboard_buffer(socket, "omk-file-download", &value)
+    queue_clipboard_buffer(socket, "omk-file-download", &format!("{ticket} {value}"))
+}
+
+#[cfg(not(windows))]
+pub fn file_download_status(socket: &std::path::Path, cancel: &AtomicBool) -> Option<String> {
+    const STATUS: &str = "omk-file-download-status";
+    let mut reader = Command::new("/usr/bin/tmux");
+    reader
+        .arg("-S")
+        .arg(socket)
+        .args(["show-buffer", "-b", STATUS]);
+    let (data, ok) = capture_limit(reader, cancel, Duration::from_secs(2), 128, None).ok()?;
+    if !ok {
+        return None;
+    }
+    String::from_utf8(data).ok()
 }
 
 #[cfg(not(windows))]

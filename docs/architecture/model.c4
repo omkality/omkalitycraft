@@ -86,7 +86,7 @@ model {
 
     tui = container 'Терминал владельца' {
       technology 'Rust / Ratatui'
-      description 'Подключение по SSH показывает общий обзор и вызывает узкий CLI. Windows EXE открывает актуальную серверную версию.'
+      description 'Подключение по SSH показывает общий обзор и вызывает узкий CLI. Windows EXE открывает актуальную серверную версию и передаёт ей ход скачивания.'
     }
     bot = container 'Панель в Telegram' {
       technology 'Python / Telegram Bot API'
