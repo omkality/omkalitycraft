@@ -19,6 +19,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 class FixtureAuth(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/health':
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path != '/minecraft/profile' or self.headers.get('Authorization') != 'Bearer {TOKEN}':
             return self.send_error(401)
         body = json.dumps({{'id': '{PLAYER}', 'name': 'FixturePlayer'}}).encode()
@@ -45,11 +49,20 @@ def test_report_compose_writes_only_its_private_volume(api_image):
         "  reports:\n"
         "    restart: 'no'\n"
         "    network_mode: service:issuer\n"
+        "    depends_on:\n"
+        "      issuer:\n"
+        "        condition: service_healthy\n"
         "    volumes: !override\n"
         "      - inbox:/data/client-reports\n"
         "  issuer:\n"
         f"    image: {image}\n"
         "    network_mode: none\n"
+        "    healthcheck:\n"
+        "      test: ['CMD', '.venv/bin/python', '-c', \"from urllib.request import urlopen; "
+        f"urlopen('http://127.0.0.1:{AUTH_PORT}/health', timeout=1)\"]\n"
+        "      interval: 1s\n"
+        "      timeout: 2s\n"
+        "      retries: 8\n"
         "    entrypoint:\n"
         "      - .venv/bin/python\n"
         "      - -c\n"
@@ -100,6 +113,7 @@ def test_report_compose_writes_only_its_private_volume(api_image):
         script = f"""
 import json, os, sqlite3, time
 from contextlib import closing
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 assert os.geteuid() == 10001
@@ -109,16 +123,21 @@ request = Request(
     data={json.dumps(payload).encode()!r},
     headers={{'Authorization': 'Bearer {TOKEN}', 'Content-Type': 'application/json'}},
 )
-for _ in range(50):
+for _ in range(100):
     try:
-        with urlopen(request, timeout=1) as response:
-            assert response.status == 201
-            assert json.load(response)['id'] == {payload["id"]!r}
+        with urlopen('http://127.0.0.1:{REPORT_PORT}/health', timeout=1) as response:
+            assert response.status == 200
         break
-    except OSError:
+    except URLError:
         time.sleep(0.1)
 else:
-    raise AssertionError('Report inbox did not accept the fixture')
+    raise AssertionError('Report API health endpoint did not become ready')
+try:
+    with urlopen(request, timeout=5) as response:
+        assert response.status == 201
+        assert json.load(response)['id'] == {payload["id"]!r}
+except HTTPError as error:
+    raise AssertionError(f'Fixture POST failed: {{error.code}} {{error.read(512)!r}}') from None
 with closing(sqlite3.connect('/data/client-reports/client-reports.sqlite3')) as db:
     assert db.execute('SELECT player FROM reports').fetchall() == [({PLAYER!r},)]
 assert os.stat('/data/client-reports/client-reports.sqlite3').st_uid == 10001
