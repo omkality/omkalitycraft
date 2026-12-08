@@ -12,7 +12,35 @@
                      entity_id: self.entity.entity_id,
 --- a/crates/pumpkin-core/src/entity/projectile/arrow.rs
 +++ b/crates/pumpkin-core/src/entity/projectile/arrow.rs
-@@ -904,10 +904,6 @@
+@@ -542,7 +542,7 @@
+     }
+
+     #[allow(clippy::too_many_lines)]
+-    fn tick(&self, caller: &dyn EntityBase, _server: &Server) {
++    fn tick(&self, caller: &dyn EntityBase, server: &Server) {
+         let entity = self.get_entity();
+         let world = entity.world.load();
+         self.owner.check_left_owner(entity);
+@@ -749,9 +749,16 @@
+         }
+
+         // Entity collisions
+-        let candidates = world.get_entities_at_box(&search_box);
++        let candidates = world.get_all_at_box(&search_box);
+         for cand in candidates {
+-            if self.should_skip_collision(entity, &cand) {
++            if cand.is_spectator() || self.should_skip_collision(entity, &cand) {
++                continue;
++            }
++
++            if !server.advanced_config.pvp.enabled
++                && cand.get_player().is_some()
++                && self.owner.get_player(&world).is_some()
++            {
+                 continue;
+             }
+
+@@ -904,10 +911,6 @@
                  let is_enderman =
                      target.get_entity().entity_type == &pumpkin_data::entity::EntityType::ENDERMAN;
                  let is_on_fire = entity.is_on_fire() || self.is_flame.load(Ordering::Relaxed);
@@ -23,7 +51,7 @@
                  let punch = self.punch_level.load(Ordering::Relaxed);
                  let is_spectral = entity.entity_type.id == EntityType::SPECTRAL_ARROW.id;
                  let pierce = self.pierce_level.load(Ordering::Relaxed);
-@@ -934,8 +930,11 @@
+@@ -934,8 +937,11 @@
                      return;
                  }
 
