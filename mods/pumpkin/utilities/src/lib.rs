@@ -47,7 +47,7 @@ impl Location {
     fn player(player: &Player) -> Self {
         let (x, y, z) = player.get_position();
         Self {
-            world: player.get_world().get_id(),
+            world: player.get_world().get_dimension(),
             x,
             y,
             z,
@@ -212,7 +212,7 @@ fn make_landing(world: &World, x: i32, z: i32) -> Option<Location> {
             return None;
         }
         Some(Location {
-            world: world.get_id(),
+            world: world.get_dimension(),
             x: fx,
             y: f64::from(y),
             z: fz,
@@ -435,7 +435,7 @@ impl UtilityCommand {
                     }
                 }
                 let (x, _, z) = player.get_position();
-                let world_id = world.get_id();
+                let world_id = world.get_dimension();
                 let target = [RTP_RADIUS, 320, 128]
                     .into_iter()
                     .find_map(|radius| {

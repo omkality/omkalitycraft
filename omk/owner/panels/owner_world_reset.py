@@ -18,6 +18,7 @@ from omk.owner import (
     admin_backups as backups,
     admin_maintenance as maintenance,
     admin_reset_staging as staging,
+    pumpkin_reset,
 )
 from omk.owner.admin import (
     AdminError,
@@ -26,6 +27,7 @@ from omk.owner.admin import (
     load_operator_config,
 )
 from omk.owner.admin_resource_reset import discover_saved_worlds
+from omk.owner.game_adapter import is_pumpkin
 from omk.owner.operation_windows import record_window
 from omk.owner.panels import owner_moderation, owner_volumes
 from omk.worlds import world_cutover as cutover
@@ -583,6 +585,17 @@ def run(
             return result
         config = load_operator_config(path)
         with backups.locked(config) if action != "inspect" else nullcontext():
+            if is_pumpkin(config.game_consoles.get(server)):
+                return pumpkin_reset.run(
+                    config,
+                    server,
+                    action,
+                    confirmation,
+                    catalog,
+                    dimension,
+                    progress,
+                    result,
+                )
             worlds = _catalog(config, server) if catalog else {}
             if catalog:
                 if action == "inspect" or (

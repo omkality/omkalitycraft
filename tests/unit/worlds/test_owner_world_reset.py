@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from omk.cli import main
+from omk.owner import pumpkin_backup, pumpkin_reset
 from omk.owner.admin import AdminError, _write_private
 from omk.owner.panels import owner_world_reset as wipe
 from omk.owner.panels.owner_volumes import reset_target
@@ -18,6 +19,41 @@ def test_repeated_resets_use_distinct_destinations_bound_to_the_window():
     assert a["data_volume"] == "reset-" + "a" * 32
     assert b["data_volume"] == "reset-" + "b" * 32
     assert a["owner"] == b["owner"] == template["owner"]
+
+
+def test_pumpkin_requires_verified_backup_before_installing(monkeypatch, tmp_path):
+    settings = SimpleNamespace(servers={"pumpkin": tmp_path})
+    dimension = tmp_path / "the_nether"
+    dimension.mkdir()
+    marker = dimension / "original"
+    marker.write_bytes(b"fixture world")
+    monkeypatch.setattr(pumpkin_reset, "operations_clear", Mock())
+    monkeypatch.setattr(pumpkin_reset, "game_credential", Mock(return_value=(None, "")))
+    monkeypatch.setattr(pumpkin_reset, "player_roster", Mock(return_value={}))
+    monkeypatch.setattr(
+        pumpkin_backup, "stopped", Mock(return_value=nullcontext(Mock()))
+    )
+    monkeypatch.setattr(
+        pumpkin_backup,
+        "create_stopped",
+        Mock(return_value={"verified": False, "id": "snapshot-" + "a" * 32}),
+    )
+    install = Mock()
+    monkeypatch.setattr(pumpkin_reset, "_install", install)
+    with pytest.raises(AdminError, match="backup was not verified"):
+        pumpkin_reset._reset(
+            settings,
+            "pumpkin",
+            tmp_path,
+            dimension,
+            dimension.name,
+            pumpkin_reset._directory(dimension),
+            "a" * 32,
+            {},
+            Mock(),
+        )
+    install.assert_not_called()
+    assert marker.read_bytes() == b"fixture world"
 
 
 def test_managed_wipe_finishes_before_opening_ingress(monkeypatch):
@@ -111,7 +147,9 @@ def test_cli_inspection_reports_unconfigured_fixture(monkeypatch, tmp_path, caps
     monkeypatch.setattr(
         wipe,
         "load_operator_config",
-        lambda _: SimpleNamespace(private=tmp_path, servers={"sandbox": tmp_path}),
+        lambda _: SimpleNamespace(
+            private=tmp_path, servers={"sandbox": tmp_path}, game_consoles={}
+        ),
     )
     assert (
         main(
@@ -134,7 +172,9 @@ def test_cli_inspection_reports_unconfigured_fixture(monkeypatch, tmp_path, caps
 
 def test_mutations_require_current_server_and_stage_confirmation(monkeypatch):
     value = wipe.State(dimension=-18000, stage="prepare", target={"data_volume": "A"})
-    monkeypatch.setattr(wipe, "load_operator_config", lambda _: object())
+    monkeypatch.setattr(
+        wipe, "load_operator_config", lambda _: SimpleNamespace(game_consoles={})
+    )
     monkeypatch.setattr(wipe, "_state", lambda *_: value)
     monkeypatch.setattr(wipe.backups, "locked", lambda _: nullcontext())
 
@@ -311,7 +351,9 @@ def test_catalog_selects_by_dimension_without_authorizing_other_worlds(
     monkeypatch.setattr(
         wipe,
         "load_operator_config",
-        lambda _: SimpleNamespace(private=tmp_path, servers={"dj2": tmp_path}),
+        lambda _: SimpleNamespace(
+            private=tmp_path, servers={"dj2": tmp_path}, game_consoles={}
+        ),
     )
     monkeypatch.setattr(
         wipe, "_read_json", lambda *_: {"schema": 1, "servers": {"dj2": worlds}}
@@ -357,7 +399,9 @@ def test_catalog_rejects_terminal_control_characters(monkeypatch, tmp_path):
     monkeypatch.setattr(
         wipe,
         "load_operator_config",
-        lambda _: SimpleNamespace(private=tmp_path, servers={"dj2": tmp_path}),
+        lambda _: SimpleNamespace(
+            private=tmp_path, servers={"dj2": tmp_path}, game_consoles={}
+        ),
     )
     monkeypatch.setattr(
         wipe,
@@ -378,7 +422,7 @@ def test_discovered_world_is_visible_but_does_not_grant_reset_authority(monkeypa
     main = {"dimension": 0, "name": "Основной", "description": "Базы игроков"}
     dynamic = {"dimension": 60, "name": "Шахта", "description": "Мир RFTools"}
     configured = {0: main}
-    context = object()
+    context = SimpleNamespace(game_consoles={})
     current = wipe.State(dimension=0, stage="prepare", managed=True)
     discover = Mock(
         return_value={
@@ -431,7 +475,9 @@ def test_rftools_confirmation_rechecks_the_saved_selection_before_wipe(monkeypat
         "rftools_identity": "a" * 64,
     }
     mutate = Mock(side_effect=AssertionError("Stale confirmation reached a wipe"))
-    monkeypatch.setattr(wipe, "load_operator_config", lambda _: object())
+    monkeypatch.setattr(
+        wipe, "load_operator_config", lambda _: SimpleNamespace(game_consoles={})
+    )
     monkeypatch.setattr(wipe, "_catalog", lambda *_: {0: main})
     monkeypatch.setattr(wipe.backups, "locked", lambda _: nullcontext())
     monkeypatch.setattr(wipe, "discover_saved_worlds", lambda *_: {6000: dict(entry)})
@@ -488,7 +534,9 @@ def test_rftools_restart_uses_the_sealed_cold_plan_after_the_seed_changes():
 def test_unavailable_saved_catalog_keeps_the_configured_worlds(monkeypatch):
     main = {"dimension": 0, "name": "Основной", "description": "Базы игроков"}
     current = wipe.State(dimension=0, stage="prepare", managed=True)
-    monkeypatch.setattr(wipe, "load_operator_config", lambda _: object())
+    monkeypatch.setattr(
+        wipe, "load_operator_config", lambda _: SimpleNamespace(game_consoles={})
+    )
     monkeypatch.setattr(wipe, "_catalog", lambda *_: {0: main})
     monkeypatch.setattr(wipe, "_state", lambda *_, **__: current)
     monkeypatch.setattr(
