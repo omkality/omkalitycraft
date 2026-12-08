@@ -151,6 +151,7 @@ def _create_window(root: Path, config: dict, update_warning: str) -> LauncherWin
         update_warning=update_warning,
         discord_application_id=APPLICATION_ID if preview_port is None else None,
         preview=PUMPKIN if preview_port is not None else None,
+        include_pumpkin=config.get("include_pumpkin") is True,
     )
 
 

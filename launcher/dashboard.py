@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from launcher.memory import MemorySnapshot, Preferences
+from launcher.pumpkin_preview import PUMPKIN
 from launcher.skin_view import SkinView
 from launcher.ui.player_guide import PlayerGuideDialog
 from launcher.widgets import BusyButton, PackCard
@@ -35,11 +36,14 @@ class Dashboard(QWidget):
         *,
         instance_directory: Callable[[str], Path] | None = None,
         preview: ServerProfile | None = None,
+        include_pumpkin: bool = False,
     ) -> None:
         super().__init__()
         self.preferences = preferences or Preferences()
         self._instance_directory = instance_directory
         self._profiles = (preview,) if preview is not None else tuple(load_profiles())
+        if include_pumpkin and preview is None:
+            self._profiles += (PUMPKIN,)
         machine = machine or MemorySnapshot.read()
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 24, 0, 0)

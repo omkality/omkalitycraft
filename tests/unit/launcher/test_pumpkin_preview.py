@@ -25,6 +25,15 @@ def test_preview_is_bound_to_loopback_and_launches_the_signed_vanilla_profile(
     launch = {
         **original["manifest"]["launch"],
         "main_class": VANILLA_MAIN,
+        "client_defaults": {
+            "servers": [
+                {
+                    "id": "pumpkin",
+                    "name": "Pumpkin",
+                    "address": "game.example.test:25567",
+                }
+            ]
+        },
     }
     arguments = {
         "version": "26.3-pumpkin.1",
@@ -58,8 +67,10 @@ def test_preview_is_bound_to_loopback_and_launches_the_signed_vanilla_profile(
             lambda self: require_launcher(self, PREVIEW_MINIMUM),
         )
         command = runner.command(release, files, session)
+        live_command = GameRunner(tmp_path).command(release, files, session)
     assert VANILLA_MAIN in command
     assert command[-2:] == ["--quickPlayMultiplayer", "127.0.0.1:25667"]
+    assert live_command[-2:] == ["--quickPlayMultiplayer", "game.example.test:25567"]
     assert (
         "-javaagent:"
         + str(files / launch["agent"])

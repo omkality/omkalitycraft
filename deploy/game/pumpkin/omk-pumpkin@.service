@@ -6,8 +6,8 @@ After=network.target
 Type=exec
 User=omk-pumpkin
 Group=omk-pumpkin
-WorkingDirectory=/srv/omkalitycraft/games/%i
-ExecStart=/srv/omkalitycraft/games/%i/pumpkin
+WorkingDirectory=/srv/omkalitycraft-games/%i
+ExecStart=/srv/omkalitycraft-games/%i/pumpkin
 Environment=TZ=UTC
 UMask=0027
 Restart=on-failure
@@ -18,7 +18,7 @@ CPUQuota=350%
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ReadWritePaths=/srv/omkalitycraft/games/%i
+ReadWritePaths=/srv/omkalitycraft-games/%i
 
 [Install]
 WantedBy=multi-user.target

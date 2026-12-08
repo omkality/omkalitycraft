@@ -9,6 +9,7 @@ import sys
 import zipfile
 from importlib.metadata import version as installed_version
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from packaging.version import Version
@@ -116,12 +117,22 @@ def build(
     send_client_reports: bool = False,
     pumpkin_preview_port: int | None = None,
     preview_pack_keys: Path | None = None,
+    include_pumpkin: bool = False,
 ) -> Path:
     Version(version)
     floors = generation_floors(minimum_pack_generations or {})
     if not isinstance(Metadata.from_file(str(root_metadata)).signed, Root):
         raise ValueError("Expected public TUF root metadata")
     auth_url, api_url = DraslClient(auth_url).base_url, DraslClient(api_url).base_url
+    if include_pumpkin and (
+        pumpkin_preview_port is not None
+        or urlsplit(api_url).scheme != "https"
+        or urlsplit(auth_url).scheme != "https"
+        or Version(version) < Version(PREVIEW_MINIMUM)
+    ):
+        raise ValueError(
+            "The live Pumpkin profile requires HTTPS and a supported launcher"
+        )
     stage = PROJECT_ROOT / ".local/build" / uuid4().hex[:10]
     stage.mkdir(parents=True)
     for package, names in {
@@ -181,7 +192,7 @@ def build(
                 "branding/pumpkin.png",
                 "branding/pumpkin-provenance.json",
             ]
-            if pumpkin_preview_port is not None
+            if include_pumpkin or pumpkin_preview_port is not None
             else []
         ),
         "branding/provenance.json",
@@ -215,6 +226,7 @@ def build(
                 "minimum_pack_generations": floors,
                 "send_client_reports": send_client_reports,
                 "pumpkin_preview_port": pumpkin_preview_port,
+                "include_pumpkin": include_pumpkin,
             }
         ),
         encoding="utf-8",
@@ -334,6 +346,7 @@ def main() -> None:
     parser.add_argument("--version", default=VERSION)
     parser.add_argument("--pumpkin-preview-port", type=int)
     parser.add_argument("--preview-pack-keys", type=Path)
+    parser.add_argument("--include-pumpkin", action="store_true")
     parser.add_argument(
         "--minimum-pack-generations",
         type=json.loads,
@@ -352,6 +365,7 @@ def main() -> None:
             send_client_reports=args.send_client_reports,
             pumpkin_preview_port=args.pumpkin_preview_port,
             preview_pack_keys=args.preview_pack_keys,
+            include_pumpkin=args.include_pumpkin,
         )
     )
 

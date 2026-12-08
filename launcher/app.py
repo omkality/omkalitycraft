@@ -210,6 +210,7 @@ class LauncherWindow(QMainWindow):
         status_origin: str | None = None,
         discord_application_id: str | None = None,
         preview: ServerProfile | None = None,
+        include_pumpkin: bool = False,
     ) -> None:
         super().__init__()
         self._painted = False
@@ -250,7 +251,7 @@ class LauncherWindow(QMainWindow):
         layout.addLayout(title_header())
         self.pages = QStackedWidget()
         self.auth_page = self._auth_page()
-        self.home_page = self._home_page(installer, preview)
+        self.home_page = self._home_page(installer, preview, include_pumpkin)
         for page in [self.auth_page, self.home_page]:
             self.pages.addWidget(page)
         layout.addWidget(self.pages, 1)
@@ -395,12 +396,16 @@ class LauncherWindow(QMainWindow):
         return page
 
     def _home_page(
-        self, installer: Installer | None, preview: ServerProfile | None
+        self,
+        installer: Installer | None,
+        preview: ServerProfile | None,
+        include_pumpkin: bool,
     ) -> Dashboard:
         page = Dashboard(
             self.preferences,
             instance_directory=getattr(installer, "directory", None),
             preview=preview,
+            include_pumpkin=include_pumpkin,
         )
         page.message.connect(self.status_message)
         self.greeting = page.greeting

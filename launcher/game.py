@@ -7,14 +7,17 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import psutil
 
 from launcher.pack.client_defaults import prepare_client_defaults
+from launcher.pack.client_policy import ClientDefaults
 from launcher.pack.log_policy import prepare_logging, prune_game_logs
 from launcher.pack.mod_policy import clean_extra_mods, verify_mods
 from launcher.paths import BRAND_ICON, DJ2_GAME_ICON
+from launcher.pumpkin_preview import PUMPKIN
 from launcher.releases import (
     FORGE_BOOTSTRAP_MAIN,
     FORGE_LEGACY_MAIN,
@@ -102,6 +105,18 @@ class GameProcess:
     def poll(self) -> int | None:
         """Return the Java exit code when the child has stopped."""
         return self.process.poll()
+
+
+def _signed_pumpkin_server(release: Release) -> tuple[str, int] | None:
+    if release.pack_id != PUMPKIN.id:
+        return None
+    defaults = ClientDefaults.parse(release.launch.get("client_defaults", {}))
+    for entry in defaults.servers:
+        if entry.id == release.pack_id:
+            target = urlsplit("//" + entry.address)
+            if target.hostname is not None:
+                return target.hostname, target.port or 25565
+    return None
 
 
 class GameRunner:
@@ -250,7 +265,7 @@ class GameRunner:
             raise ReleaseError(
                 "Не удалось подготовить параметры запуска сборки."
             ) from None
-        server = server or self.default_server
+        server = server or self.default_server or _signed_pumpkin_server(release)
         if server:
             host, port = server
             if launch["main_class"] != FORGE_LEGACY_MAIN:
