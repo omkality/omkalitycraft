@@ -17,16 +17,18 @@ from omk.game.project_permanent_bans import (
 from omk.owner.admin import (
     _client,
     _credential,
-    _private_path,
-    _read_json,
     invitation_summary,
     load_operator_config,
 )
+from omk.owner.admin_maintenance import game_credential
 from omk.owner.owner_result import ServerId
+from omk.owner.panels import owner_backups
 
 COMMANDS = {"players": "list uuids", "tps": "forge tps", "save": "save-all flush"}
 VIEWS = {"roster", "permanent-bans", "invites", "player-names", "backup-status"}
+BACKUP_COMMANDS = {"backups", "backup-create"}
 MAX_PLAYER_NAMES = 1000
+MAX_ROSTER_LENGTH = 100 * MAX_PLAYER_NAMES
 
 
 class InvitationEntry(BaseModel):
@@ -53,13 +55,18 @@ class ConsoleResult(BaseModel):
         "tps",
         "save",
         "backup-status",
+        "backups",
+        "backup-create",
     ]
     ok: bool
     effect: Literal["none", "unknown"]
-    output: str = Field(default="", max_length=MAX_PLAYER_NAMES * 17 - 1)
+    output: str = Field(default="", max_length=MAX_ROSTER_LENGTH)
     error: Literal["invalid_configuration", "console_unavailable"] | None = None
     invitations: list[InvitationEntry] | None = Field(
         default=None, exclude_if=lambda rows: rows is None
+    )
+    backups: list[owner_backups.BackupEntry] | None = Field(
+        default=None, max_length=6, exclude_if=lambda rows: rows is None
     )
 
 
@@ -90,34 +97,29 @@ def _project_members(config):
     return names, banned
 
 
-def _roster(config, online):
+def _roster(config, server, command):
+    from omk.owner.panels.owner_presence import snapshot  # noqa: PLC0415
+
     names, banned = _project_members(config)
-    current = {name for uid, name in (online or {}).items() if uid not in banned}
-    names.update(current)
+    presence = snapshot(
+        config, names, credential=game_credential, command=command, selected=server
+    )
+    names.update(
+        name
+        for online in presence.online.values()
+        for uid, name in online.items()
+        if uid not in banned
+    )
     if not names:
         return "В списке пока нет игроков."
+    if len(names) > MAX_PLAYER_NAMES:
+        raise ValueError("Too many players in project roster")
     ordered = sorted(names, key=str.casefold)
-    if online is None:
-        return "\n".join(["Не удалось проверить, кто в игре.", "", *ordered])
-    return "\n".join(
-        f"{name:<16}  {'В игре' if name in current else 'Не в игре'}"
-        for name in ordered
-    )
-
-
-def game_credential(config, server):
-    """Read the selected server's private console credential."""
-    endpoint = config.game_consoles.get(server)
-    if endpoint is None:
-        from omk.owner.admin_maintenance import credential  # noqa: PLC0415
-
-        return credential(config, server)
-    value = _read_json(
-        _private_path(config.private, endpoint.credential_file), config.private
-    )
-    if set(value) != {"password"}:
-        raise ValueError("Invalid game console credential")
-    return endpoint, value["password"]
+    lines = [f"{name:<16}  {presence.label(name)}" for name in ordered]
+    if presence.unavailable:
+        servers = ", ".join(name.upper() for name in sorted(presence.unavailable))
+        lines[:0] = [f"Не удалось проверить, кто в игре · {servers}", ""]
+    return "\n".join(lines)
 
 
 def _simple_backups(config, server):
@@ -169,16 +171,13 @@ def _view(config, action, server):
         online_players,
     )
 
-    try:
+    if action == "roster":
+        return _roster(config, server, command)
+    if action == "player-names":
         endpoint, password = game_credential(config, server)
         online = online_players(command(endpoint, password, COMMANDS["players"]))
-    except ValueError, RuntimeError, OSError, KeyError:
-        online = None
-    if action == "player-names":
-        if online is None:
-            raise ValueError("Player list unavailable")
         return _nickname_list(set(online.values()))
-    return _roster(config, online)
+    raise ValueError("Unknown owner view")
 
 
 def _nickname_list(names: set[str]) -> str:
@@ -192,15 +191,16 @@ def run(path, server, action, *, confirmed=False):
     effect = "none"
     try:
         config = load_operator_config(path)
-        if server not in config.servers or (
-            action not in COMMANDS and action not in VIEWS
+        if (
+            server not in config.servers
+            or action not in COMMANDS.keys() | VIEWS | BACKUP_COMMANDS
         ):
             raise ValueError("Unknown console action or server")
-        if action == "save" and not confirmed:
-            raise ValueError("Explicit confirmation required for save")
+        if action in {"save", "backup-create"} and not confirmed:
+            raise ValueError("Explicit confirmation required")
         from omk.labs.recovery.recovery_console import command  # noqa: PLC0415
 
-        if action not in VIEWS:
+        if action in COMMANDS:
             endpoint, password = game_credential(config, server)
     except Exception:
         return ConsoleResult(
@@ -212,8 +212,9 @@ def run(path, server, action, *, confirmed=False):
         ).model_dump(mode="json")
     try:
         # From this point a save may have reached the server, even on lost reply.
-        effect = "unknown" if action == "save" else "none"
+        effect = "unknown" if action in {"save", "backup-create"} else "none"
         invitations = None
+        backups = None
         if action == "invites":
             invitations = [
                 InvitationEntry(reference=reference, code=code, date=date)
@@ -222,13 +223,21 @@ def run(path, server, action, *, confirmed=False):
             if len({row.reference for row in invitations}) != len(invitations):
                 raise ValueError("Ambiguous invitation inventory")
             output = ""
+        elif action == "backups":
+            backups = owner_backups.inventory(config, server)
+            output = "Копии на VPS" if backups else "Готовых архивов пока нет."
+        elif action == "backup-create":
+            backups = [owner_backups.create(config, server)]
+            output = "Копия на VPS готова."
         elif action in VIEWS:
             output = _view(config, action, server)
         else:
             output = command(endpoint, password, COMMANDS[action])
-        if (action != "player-names" and len(output) > 8192) or (
-            action not in VIEWS and password in output
-        ):
+        limit = {
+            "roster": MAX_ROSTER_LENGTH,
+            "player-names": MAX_PLAYER_NAMES * 17 - 1,
+        }.get(action, 8192)
+        if len(output) > limit or (action in COMMANDS and password in output):
             raise ValueError("Invalid console output")
         # Terminal escape sequences must never be interpreted by the UI.
         output = "".join(
@@ -243,6 +252,7 @@ def run(path, server, action, *, confirmed=False):
             effect=effect,
             output=output,
             invitations=invitations,
+            backups=backups,
         ).model_dump(mode="json")
     except Exception:
         return ConsoleResult(

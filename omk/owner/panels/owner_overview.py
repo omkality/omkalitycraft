@@ -17,6 +17,14 @@ MAX_CANDIDATES = 2000
 MAX_OPERATIONS = 128
 
 
+class GameOverview(BaseModel):
+    """Expose the current measurements for one configured game server."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    server_id: ServerId
+    metrics: list[Metric] = Field(max_length=3)
+
+
 class Overview(BaseModel):
     """Aggregate configured server status for the owner dashboard."""
 
@@ -39,10 +47,13 @@ class Overview(BaseModel):
         "disabled"
     )
     metrics: list[Metric] = Field(default_factory=list, max_length=6)
+    game_servers: list[GameOverview] | None = Field(
+        default=None, max_length=100, exclude_if=lambda rows: rows is None
+    )
     error: Literal["invalid_configuration", "overview_unavailable"] | None = None
 
 
-def sample(config, server=None):
+def sample(config, server=None, *, include_all=False):
     from omk.owner import (  # noqa: PLC0415
         admin_backups,
         admin_maintenance,
@@ -93,6 +104,25 @@ def sample(config, server=None):
     if selected is not None and selected not in config.servers:
         raise AdminError("Unknown server")
     metric_status, metrics = owner_metrics.sample(config, selected)
+    game_servers = None
+    if include_all:
+        game_servers = []
+        for game_server in servers:
+            readings = (
+                metrics
+                if game_server == selected
+                else owner_metrics.sample(config, game_server)[1]
+            )
+            game_servers.append(
+                GameOverview(
+                    server_id=game_server,
+                    metrics=[
+                        Metric.model_validate(row)
+                        for row in readings
+                        if row["key"].startswith("game_")
+                    ],
+                )
+            )
     return Overview(
         ok=True,
         server_ids=servers,
@@ -103,16 +133,17 @@ def sample(config, server=None):
         selected_server=selected,
         metrics_status=metric_status,
         metrics=metrics,
+        game_servers=game_servers,
     ).model_dump(mode="json")
 
 
-def run(path, server=None):
+def run(path, server=None, *, include_all=False):
     try:
         config = load_operator_config(path)
     except Exception:
         return Overview(ok=False, error="invalid_configuration").model_dump(mode="json")
     try:
-        return sample(config, server)
+        return sample(config, server, include_all=include_all)
     except Exception:
         # No paths, credential material or raw journal errors cross this boundary.
         return Overview(ok=False, error="overview_unavailable").model_dump(mode="json")

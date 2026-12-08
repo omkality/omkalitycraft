@@ -10,6 +10,18 @@ fn parse(v: &serde_json::Value) -> bool {
 }
 
 #[test]
+fn overview_accepts_dj2_first_and_rejects_duplicate_servers() {
+    let mut value = demo();
+    value["server_ids"] = serde_json::json!(["dj2", "cte2"]);
+    value["console_servers"] = serde_json::json!(["cte2"]);
+    let overview = Overview::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
+    assert_eq!(overview.server_ids, ["dj2", "cte2"]);
+
+    value["server_ids"] = serde_json::json!(["dj2", "cte2", "dj2"]);
+    assert!(!parse(&value));
+}
+
+#[test]
 fn rejects_drift_and_inconsistent_operation_state() {
     assert!(parse(&demo()));
     for (key, value) in [

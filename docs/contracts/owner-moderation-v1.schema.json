@@ -34,6 +34,19 @@
       "title": "Player",
       "type": "string"
     },
+    "target_server": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target Server"
+    },
     "ok": {
       "title": "Ok",
       "type": "boolean"

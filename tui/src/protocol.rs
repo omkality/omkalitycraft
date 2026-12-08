@@ -204,6 +204,13 @@ impl TpsHistory {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct GameOverview {
+    pub server_id: String,
+    pub metrics: Vec<Metric>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Overview {
     pub schema_version: u32,
     pub action: String,
@@ -219,6 +226,8 @@ pub struct Overview {
     pub selected_server: Option<String>,
     pub metrics_status: String,
     pub metrics: Vec<Metric>,
+    #[serde(default)]
+    pub game_servers: Vec<GameOverview>,
     #[serde(deserialize_with = "required_option")]
     pub error: Option<String>,
 }
@@ -238,8 +247,11 @@ impl Overview {
                     .all(|s| value.server_ids.contains(s))
                 && value.operations.len() <= 128
                 && value.skipped <= 128
-                && value.server_ids.iter().all(|s| valid_server(s))
-                && value.server_ids.windows(2).all(|w| w[0] < w[1])
+                && value
+                    .server_ids
+                    .iter()
+                    .enumerate()
+                    .all(|(i, s)| valid_server(s) && !value.server_ids[..i].contains(s))
                 && value.operations.iter().all(|o| {
                     o.valid()
                         && o.phase.is_some()
@@ -261,23 +273,17 @@ impl Overview {
                     "disabled" | "available" | "partial" | "unavailable"
                 )
                 && value.metrics.len() <= 6
-                && value.metrics.iter().enumerate().all(|(i, m)| {
-                    METRICS.contains(&m.key.as_str())
-                        && !value.metrics[..i].iter().any(|p| p.key == m.key)
-                        && match m.state.as_str() {
-                            "fresh" => m.value.is_some_and(|v| {
-                                v.is_finite()
-                                    && v >= 0.0
-                                    && v <= match m.key.as_str() {
-                                        "host_cpu" | "host_ram" | "host_disk" => 100.0,
-                                        "game_tps" => 20.0,
-                                        _ => 1e9,
-                                    }
-                            }),
-                            "missing" | "stale" | "invalid" => m.value.is_none(),
-                            _ => false,
-                        }
-                })
+                && valid_metrics(&value.metrics)
+                && (value.game_servers.is_empty()
+                    || (value.game_servers.len() == value.server_ids.len()
+                        && value.game_servers.iter().zip(&value.server_ids).all(
+                            |(game, server)| {
+                                game.server_id == *server
+                                    && game.metrics.len() == 3
+                                    && game.metrics.iter().all(|m| m.key.starts_with("game_"))
+                                    && valid_metrics(&game.metrics)
+                            },
+                        )))
                 && if value.ok {
                     value.error.is_none()
                         && (value.server_ids.is_empty() == value.selected_server.is_none())
@@ -298,6 +304,25 @@ impl Overview {
             Err("Нарушен контракт обзора v1".into())
         }
     }
+}
+
+fn valid_metrics(metrics: &[Metric]) -> bool {
+    metrics.iter().enumerate().all(|(index, metric)| {
+        METRICS.contains(&metric.key.as_str())
+            && !metrics[..index].iter().any(|entry| entry.key == metric.key)
+            && match metric.state.as_str() {
+                "fresh" => metric.value.is_some_and(|value| {
+                    let maximum = match metric.key.as_str() {
+                        "host_cpu" | "host_ram" | "host_disk" => 100.0,
+                        "game_tps" => 20.0,
+                        _ => 1e9,
+                    };
+                    value.is_finite() && (0.0..=maximum).contains(&value)
+                }),
+                "missing" | "stale" | "invalid" => metric.value.is_none(),
+                _ => false,
+            }
+    })
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -336,6 +361,27 @@ pub fn valid_invite_code(code: &str) -> bool {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct BackupEntry {
+    pub time: u64,
+    pub bytes: u64,
+    pub path: String,
+    pub clock: String,
+}
+
+impl BackupEntry {
+    fn valid(&self) -> bool {
+        self.bytes > 0
+            && self.time <= 253402300799
+            && std::path::Path::new(&self.path).is_absolute()
+            && self.path.chars().count() <= 512
+            && !self.path.chars().any(char::is_control)
+            && self.clock.chars().count() <= 32
+            && !self.clock.chars().any(char::is_control)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ConsoleResult {
     pub schema_version: u32,
     pub action: String,
@@ -347,6 +393,7 @@ pub struct ConsoleResult {
     #[serde(deserialize_with = "required_option")]
     pub error: Option<String>,
     pub invitations: Option<Vec<InvitationEntry>>,
+    pub backups: Option<Vec<BackupEntry>>,
 }
 
 impl ConsoleResult {
@@ -367,9 +414,20 @@ impl ConsoleResult {
                     | "tps"
                     | "save"
                     | "backup-status"
+                    | "backups"
+                    | "backup-create"
             )
             || !matches!(v.effect.as_str(), "none" | "unknown")
-            || (command != "save" && v.effect != "none")
+            || (!matches!(command, "save" | "backup-create") && v.effect != "none")
+            || if matches!(command, "backups" | "backup-create") && v.ok {
+                !v.backups.as_ref().is_some_and(|rows| {
+                    rows.len() <= 6
+                        && (command != "backup-create" || rows.len() == 1)
+                        && rows.iter().all(BackupEntry::valid)
+                })
+            } else {
+                v.backups.is_some()
+            }
             || if command == "invites" && v.ok {
                 !v.output.is_empty()
                     || !v.invitations.as_ref().is_some_and(|rows| {
@@ -385,7 +443,7 @@ impl ConsoleResult {
             || if command == "player-names" {
                 !valid_player_names(&v.output)
             } else {
-                !valid_terminal_output(&v.output)
+                !valid_output(&v.output, if command == "roster" { 100_000 } else { 8192 })
             }
             || if v.ok {
                 v.error.is_some()
@@ -434,7 +492,11 @@ fn valid_player_names(output: &str) -> bool {
 }
 
 fn valid_terminal_output(value: &str) -> bool {
-    value.chars().count() <= 8192
+    valid_output(value, 8192)
+}
+
+fn valid_output(value: &str, limit: usize) -> bool {
+    value.chars().count() <= limit
         && !value.chars().any(|c| {
             (c.is_control() && c != '\n')
                 || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')

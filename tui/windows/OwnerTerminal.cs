@@ -109,6 +109,11 @@ internal static class OwnerTerminal
                                     try { CopyInvitation(line.Substring(5)); }
                                     catch (ExternalException) { }
                                 }
+                                else if (line.StartsWith("CLIP_PATH ", StringComparison.Ordinal))
+                                {
+                                    try { CopyBackupPath(line.Substring(10)); }
+                                    catch (ExternalException) { }
+                                }
                                 else if (line.Length != 0)
                                     Save(line);
                             }
@@ -221,6 +226,21 @@ internal static class OwnerTerminal
                 return false;
         }
         Clipboard.SetText(Encoding.ASCII.GetString(bytes), TextDataFormat.UnicodeText);
+        return true;
+    }
+
+    internal static bool CopyBackupPath(string encoded)
+    {
+        if (encoded.Length > 684)
+            return false;
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(encoded); }
+        catch (FormatException) { return false; }
+        var path = Encoding.ASCII.GetString(bytes);
+        if (bytes.Length > 512 || !Regex.IsMatch(path, @"\A/[A-Za-z0-9._/-]+\.zip\z") ||
+            path.Contains("/../") || path.Contains("/./"))
+            return false;
+        Clipboard.SetText(path, TextDataFormat.UnicodeText);
         return true;
     }
 
