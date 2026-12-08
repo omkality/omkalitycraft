@@ -194,7 +194,7 @@ def reviewed_server_source(tmp_path):
         pins=versions,
         profile=profile_file,
         runtime={
-            "mods/OmkalityCore-0.3.18.jar": jars["core"],
+            "mods/OmkalityCore-0.3.19.jar": jars["core"],
             "mods/1.12.2/OmkalityPackFix.jar": jars["dj2fix"],
             "config/omkalitycore-profile.properties": profile.replace(b"\n", b"\r\n"),
         },

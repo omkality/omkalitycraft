@@ -2,9 +2,9 @@
   "schema": 1,
   "artifacts": {
     "core": {
-      "version": "0.3.18",
-      "file": "OmkalityCore-0.3.18.jar",
-      "sha256": "52e6cbcd7449df32ee729924d67408e6bdc26f4cb0c1057cc73cdb962bcec08d"
+      "version": "0.3.19",
+      "file": "OmkalityCore-0.3.19.jar",
+      "sha256": "a2900eb99cf0673cfcb548506130bec5f1b1c756d0430b75090e88a393da9bf9"
     },
     "dj2fix": {
       "version": "0.1.21",

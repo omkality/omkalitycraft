@@ -50,7 +50,7 @@ def plan_args(fixture, export):
 @pytest.mark.parametrize(
     ("file", "fault", "error"),
     [
-        ("mods/OmkalityCore-0.3.18.jar", b"wrong core", "OmkalityCore differs"),
+        ("mods/OmkalityCore-0.3.19.jar", b"wrong core", "OmkalityCore differs"),
         ("mods/1.12.2/OmkalityPackFix.jar", b"older fix", "DJ2Fix differs"),
         ("mods/OmkalityDJ2Fix-0.1.20.jar", b"second fix", "exactly one DJ2Fix"),
         ("config/omkalitycore-profile.properties", b"older profile", "profile differs"),
@@ -111,7 +111,7 @@ def test_matching_commit_is_saved_and_checked_again_before_writes(
         name: archive.digest(fixture.args["game"] / name) for name in checkout.runtime
     }
     tampered = copy.deepcopy(plan)
-    tampered["server_source"]["mods/OmkalityCore-0.3.18.jar"] = "a" * 64
+    tampered["server_source"]["mods/OmkalityCore-0.3.19.jar"] = "a" * 64
     with pytest.raises(OffsiteError, match="saved source verification"):
         project_stage.stage(fixture.out, target, expected=tampered)
     assert not list(target.iterdir())
