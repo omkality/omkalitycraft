@@ -1,6 +1,8 @@
 import json
 import os
 from pathlib import Path
+from threading import Barrier, Lock
+from urllib.error import HTTPError
 
 import pytest
 
@@ -78,7 +80,7 @@ def test_modular_forge_manifest_requires_signed_modules_and_launcher_floor(repos
     ]
 
 
-def test_download_resume_repair_and_user_data(repository, tmp_path: Path):
+def test_download_resume_repair_and_user_data(repository, tmp_path: Path, monkeypatch):
     root, _, envelope, keys, _ = repository
     with serve(root) as (url, requests):
         installer = Installer(tmp_path / "portable", ReleaseClient(url, keys))
@@ -89,9 +91,22 @@ def test_download_resume_repair_and_user_data(repository, tmp_path: Path):
         source = root / f"releases/dj2/{current_platform()}/files/{partial_file.path}"
         partial.write_bytes(source.read_bytes()[:25])
         progress = []
+        from launcher.releases import Release  # noqa: PLC0415
+
+        calls = 0
+        total_size = Release.total_size.fget
+
+        def count_size(value):
+            nonlocal calls
+            calls += 1
+            return total_size(value)
+
+        monkeypatch.setattr(Release, "total_size", property(count_size))
         folder = installer.install(release, progress.append)
         assert any(offset == 25 for _, offset in requests)
         assert progress[-1].percent == 100
+        assert progress[-1].done == progress[-1].total == total_size(release)
+        assert calls == 1
         assert installer.local_state("dj2")["state"] == "installed"
         (folder / "saves").mkdir()
         (folder / "saves/personal.dat").write_bytes(b"keep me")
@@ -107,6 +122,116 @@ def test_download_resume_repair_and_user_data(repository, tmp_path: Path):
         assert (
             read_release(json.dumps(envelope).encode(), keys).digest == release.digest
         )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX executable permissions")
+def test_integrity_repair_restores_java_mode_without_download(repository, tmp_path):
+    root, _, _, keys, _ = repository
+    with serve(root) as (url, requests):
+        installer = Installer(tmp_path / "portable", ReleaseClient(url, keys))
+        release = installer.client.fetch("dj2")
+        folder = installer.install(release, lambda _: None)
+        java = folder / release.launch["java"]
+        java.chmod(0o644)
+        requests.clear()
+        installer.install(release, lambda _: None)
+        assert java.stat().st_mode & 0o100
+        assert not requests
+
+
+def test_parallel_retry_and_range_restart_keep_exact_progress(
+    repository, tmp_path, monkeypatch
+):
+    root, files, _, keys, _ = repository
+    with serve(root) as (url, requests):
+        installer = Installer(
+            tmp_path / "portable", ReleaseClient(url, keys), workers=2
+        )
+        release = installer.client.fetch("dj2")
+        artifact = next(entry for entry in release.files if entry.path == "agent.jar")
+        partial = installer.root / f"cache/downloads/{artifact.sha256}.part"
+        partial.parent.mkdir(parents=True)
+        partial.write_bytes((files / artifact.path).read_bytes()[:256])
+
+        opener = installer.client.transport._opener
+        open_request = opener.open
+        joined = Barrier(2, timeout=5)
+        attempts, gate = {}, Lock()
+
+        def sometimes_unavailable(request, *args, **kwargs):
+            name = request.full_url.rsplit("/", 1)[-1]
+            with gate:
+                attempts[name] = attempts.get(name, 0) + 1
+                first = attempts[name] == 1
+            if name in {"agent.jar", "test.cfg"} and first:
+                joined.wait()
+                if name == "agent.jar":
+                    raise HTTPError(request.full_url, 503, "fixture retry", {}, None)
+            if name == "agent.jar":
+                assert request.get_header("Range") == "bytes=256-"
+                request.remove_header("Range")  # CDN chooses a full 200 response.
+            return open_request(request, *args, **kwargs)
+
+        monkeypatch.setattr(opener, "open", sometimes_unavailable)
+        progress = []
+        folder = installer.install(release, progress.append)
+        assert attempts["agent.jar"] == 2 and attempts["test.cfg"] == 1
+        assert any(
+            name.endswith("/agent.jar") and offset == 0 for name, offset in requests
+        )
+        assert (folder / artifact.path).read_bytes() == (
+            files / artifact.path
+        ).read_bytes()
+        assert all(0 <= value.done <= value.total for value in progress)
+        assert progress[-1].done == release.total_size == progress[-1].total
+
+
+def test_automatic_recovery_rechecks_every_file_against_new_generation(
+    repository, tmp_path, monkeypatch
+):
+    root, files, envelope, keys, key = repository
+    manifest = files.parent / "manifest.json"
+
+    def publish(generation):
+        document = build_release(
+            files,
+            pack_id="dj2",
+            version=f"1.{generation}",
+            minecraft="1.12.2",
+            platform=current_platform(),
+            launch=envelope["manifest"]["launch"],
+            generation=generation,
+            key=key,
+        )
+        manifest.write_text(json.dumps(document))
+
+    publish(1)
+    with serve(root) as (url, requests):
+        installer = Installer(
+            tmp_path / "portable", ReleaseClient(url, keys), workers=1
+        )
+        initial = installer.client.fetch("dj2")
+        download = installer._download
+
+        def publish_after_first_file(release, file, *rest):
+            download(release, file, *rest)
+            if release.generation == 1 and file.path == "agent.jar":
+                for name in ("agent.jar", "forge.jar"):
+                    path = files / name
+                    path.write_bytes(b"n" * path.stat().st_size)
+                (files / "mods/old.jar").unlink()
+                publish(2)
+
+        monkeypatch.setattr(installer, "_download", publish_after_first_file)
+        selected, folder = installer.install_current(initial, lambda _: None)
+        assert selected.generation == 2
+        assert installer.local_state("dj2")["state"] == "installed"
+        assert installer.local_state("dj2")["release"].digest == selected.digest
+        assert all(
+            sha256_file(folder / entry.path) == entry.sha256 for entry in selected.files
+        )
+        assert not (folder / "mods/old.jar").exists()
+        assert sum(name.endswith("manifest.json") for name, _ in requests) == 2
 
 
 def test_bad_file_hash_never_becomes_installed(repository, tmp_path: Path):

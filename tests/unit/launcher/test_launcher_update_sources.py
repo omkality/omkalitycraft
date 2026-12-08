@@ -22,6 +22,7 @@ from omk.distribution.release_cli import add_release_commands, prepare_release
 from omk.distribution.updates import publish_update
 from tests.fixtures.http import serve
 from tests.fixtures.unit.launcher.launcher_update_sources import asset, release
+from tests.fixtures.unit.launcher.launcher_updates import accept_update
 
 __all__ = ["asset", "release"]
 
@@ -346,34 +347,22 @@ def test_metadata_unavailable_never_uses_unverified_github_or_changes_active_ver
 ):
     temporary, _repository, root, payload = release
     portable = temporary / "portable"
-    old = portable / "app_versions/old/app"
-    old.parent.mkdir(parents=True)
-    old.write_bytes(b"last healthy fixture")
-    state = portable / "userdata/updates/state.json"
-    state.parent.mkdir(parents=True)
-    state.write_text(
-        json.dumps(
-            {
-                "active": {
-                    "folder": "app_versions/old",
-                    "entrypoint": "app",
-                    "version": "1.0.1",
-                    "digest": "previous",
-                }
-            }
-        )
+    prior = temporary / "prior/updates"
+    prior_root = publish_update(
+        prior, temporary / "keys", temporary / "bundle.zip", "1.0.1", "OmkalityCraft"
     )
+    with serve(prior.parent) as (origin, _):
+        original = LauncherUpdater(portable, origin, prior_root.read_bytes(), "1.0")
+        previous = original.prepare(lambda _: None)
+        accept_update(original, previous)
+    state = original.state_file
     before = state.read_bytes()
     with serve(temporary / "empty") as (origin, _), github_wire(payload) as github:
         updater = LauncherUpdater(portable, origin, root, "1.0")
         with pytest.raises(exceptions.DownloadError):
             updater.prepare(lambda _: None)
-        assert updater.active().entrypoint == old
-    assert (
-        not github
-        and state.read_bytes() == before
-        and old.read_bytes() == b"last healthy fixture"
-    )
+        assert updater.active() == previous
+    assert not github and state.read_bytes() == before and previous.entrypoint.is_file()
 
 
 def test_unavailable_primary_and_corrupt_mirror_preserve_user_files(release):

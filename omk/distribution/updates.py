@@ -1,11 +1,17 @@
 """Offline release preparation. Private signing keys never belong to the CDN."""
 
+import errno
 import json
 import os
 import re
 import shutil
+import tempfile
+import time
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -30,20 +36,101 @@ from launcher.updater import MAX_ARCHIVE, LauncherUpdater
 def _signer(folder: Path, role: str) -> CryptoSigner:
     path = folder / f"{role}.pem"
     if not path.exists():
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         key = Ed25519PrivateKey.generate()
-        with path.open("xb") as file:
-            file.write(
-                key.private_bytes(
-                    serialization.Encoding.PEM,
-                    serialization.PrivateFormat.PKCS8,
-                    serialization.NoEncryption(),
+        # mkstemp opens exclusively with mode 0600. A concurrent reader sees
+        # the name only after the key is complete, and an existing key wins.
+        descriptor, name = tempfile.mkstemp(prefix=f".{role}-", dir=folder)
+        try:
+            with os.fdopen(descriptor, "wb") as file:
+                file.write(
+                    key.private_bytes(
+                        serialization.Encoding.PEM,
+                        serialization.PrivateFormat.PKCS8,
+                        serialization.NoEncryption(),
+                    )
                 )
-            )
-        path.chmod(0o600)
+                file.flush()
+                os.fsync(file.fileno())
+            with suppress(FileExistsError):
+                os.link(name, path)
+                _sync_directory(folder)
+        finally:
+            Path(name).unlink(missing_ok=True)
     return CryptoSigner(
         serialization.load_pem_private_key(path.read_bytes(), password=None)
     )
+
+
+@contextmanager
+def _publication_lock(repository: Path) -> Generator[None]:
+    # Keep one stable inode beside the public tree, including on first publish.
+    repository.parent.mkdir(parents=True, exist_ok=True)
+    with repository.with_name(f".{repository.name}.publish.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt  # noqa: PLC0415
+
+            deadline = time.monotonic() + 900
+            while True:
+                try:
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as error:
+                    if error.errno != errno.EACCES or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.05)
+        else:
+            import fcntl  # noqa: PLC0415
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield  # Closing the descriptor releases the OS lock, including on exit.
+
+
+def _sync_directory(directory: Path) -> None:
+    if os.name != "nt":
+        descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+def _publish_bytes(path: Path, data: bytes) -> None:
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    try:
+        with temporary.open("wb") as output:
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _published_targets(
+    metadata: Path, root: Metadata[Root]
+) -> tuple[int, dict[str, TargetFile]]:
+    try:
+        blob = (metadata / "timestamp.json").read_bytes()
+    except FileNotFoundError:
+        return 1, {}
+    timestamp = Metadata.from_bytes(blob)
+    root.verify_delegate("timestamp", timestamp)
+    snapshot_info = cast("Timestamp", timestamp.signed).snapshot_meta
+    data = (metadata / f"{snapshot_info.version}.snapshot.json").read_bytes()
+    snapshot_info.verify_length_and_hashes(data)
+    snapshot = Metadata.from_bytes(data)
+    root.verify_delegate("snapshot", snapshot)
+    targets_info = cast("Snapshot", snapshot.signed).meta["targets.json"]
+    data = (metadata / f"{targets_info.version}.targets.json").read_bytes()
+    targets_info.verify_length_and_hashes(data)
+    targets = Metadata.from_bytes(data)
+    root.verify_delegate("targets", targets)
+    counter = max(
+        timestamp.signed.version, snapshot.signed.version, targets.signed.version
+    )
+    return counter + 1, dict(cast("Targets", targets.signed).targets)
 
 
 def _target_custom(
@@ -71,7 +158,8 @@ def publish_update(
     """Sign one platform bundle while retaining targets for other platforms."""
     import zipfile  # noqa: PLC0415
 
-    if keys.resolve().is_relative_to(repository.resolve()):
+    repository = repository.resolve()
+    if keys.resolve().is_relative_to(repository):
         raise ValueError("Private signing keys must be outside the public repository")
     platform = platform or current_platform()
     if platform not in PLATFORMS or archive.stat().st_size > MAX_ARCHIVE:
@@ -84,6 +172,19 @@ def publish_update(
         if entrypoint not in bundle.namelist():
             raise ValueError("Entrypoint missing from bundle")
     now = now or datetime.now(UTC)
+    with _publication_lock(repository):
+        return _publish(repository, keys, archive, version, platform, now, custom)
+
+
+def _publish(
+    repository: Path,
+    keys: Path,
+    archive: Path,
+    version: str,
+    platform: str,
+    now: datetime,
+    custom: dict[str, str],
+) -> Path:
     signers = {
         role: _signer(keys, role)
         for role in ["root", "targets", "snapshot", "timestamp"]
@@ -91,24 +192,30 @@ def publish_update(
     metadata = repository / "metadata"
     metadata.mkdir(parents=True, exist_ok=True)
     root_path = _root(metadata, signers, now)
-    targets_path = metadata / "targets.json"
-    if targets_path.exists():
-        previous = Metadata.from_file(str(targets_path)).signed
-        counter, retained = previous.version + 1, dict(previous.targets)
-    else:
-        counter, retained = 1, {}
+    root = Metadata.from_file(str(root_path))
+    if not root.signed.consistent_snapshot:
+        raise ValueError("TUF publication requires consistent snapshots")
+    counter, retained = _published_targets(metadata, root)
     target_name = f"{platform}/launcher.zip"
-    _validate_version(retained.get(target_name), version, archive)
-    consistent = Metadata.from_file(str(root_path)).signed.consistent_snapshot
-    storage_name = (
-        f"{platform}/{sha256_file(archive)}.launcher.zip" if consistent else target_name
-    )
+    digest = sha256_file(archive)
+    _validate_version(retained.get(target_name), version, digest)
+    storage_name = f"{platform}/{digest}.launcher.zip"
     destination = repository / "targets" / storage_name
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(".tmp")
-    if not destination.exists() or sha256_file(destination) != sha256_file(archive):
-        shutil.copyfile(archive, temporary)
-        os.replace(temporary, destination)
+    if not destination.exists() or sha256_file(destination) != digest:
+        try:
+            with archive.open("rb") as source, temporary.open("wb") as output:
+                shutil.copyfileobj(source, output, 1024 * 1024)
+                output.flush()
+                os.fsync(output.fileno())
+            if sha256_file(temporary) != digest:
+                raise ValueError("Launcher archive changed during publication")
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+    _sync_directory(destination.parent)
+    _sync_directory(destination.parent.parent)
     target = TargetFile.from_file(target_name, str(destination), ["sha256"])
     target.unrecognized_fields["custom"] = custom
     retained[target_name] = target
@@ -136,22 +243,22 @@ def publish_update(
         )
     )
     timestamp.sign(signers["timestamp"])
-    for name, document in [
-        ("targets", targets),
-        ("snapshot", snapshot),
-        ("timestamp", timestamp),
+    for name, data in [
+        ("targets", targets.to_bytes()),
+        ("snapshot", snapshot.to_bytes()),
     ]:
-        if consistent and name != "timestamp":
-            document.to_file(str(metadata / f"{counter}.{name}.json"))
-        temporary = metadata / f"{name}.tmp"
-        document.to_file(str(temporary))
-        os.replace(temporary, metadata / f"{name}.json")
-    (repository / "release.json").write_text(
+        _publish_bytes(metadata / f"{counter}.{name}.json", data)
+        _publish_bytes(metadata / f"{name}.json", data)
+    _publish_bytes(
+        repository / "release.json",
         json.dumps(
             {"version": version, "platform": platform, "metadata_version": counter}
-        ),
-        encoding="utf-8",
+        ).encode(),
     )
+    _sync_directory(metadata)
+    _sync_directory(repository)
+    _publish_bytes(metadata / "timestamp.json", timestamp.to_bytes())
+    _sync_directory(metadata)
     return root_path
 
 
@@ -174,7 +281,8 @@ def _root(metadata: Path, signers: dict[str, CryptoSigner], now: datetime) -> Pa
             root.add_key(signer.public_key, role)
         document = Metadata(root)
         document.sign(signers["root"])
-        document.to_file(str(root_path))
+        _publish_bytes(root_path, document.to_bytes())
+        _sync_directory(metadata)
     else:
         # Key rotation is a separate explicit operation, never an accidental overwrite.
         root = Metadata.from_file(str(root_path)).signed
@@ -185,7 +293,7 @@ def _root(metadata: Path, signers: dict[str, CryptoSigner], now: datetime) -> Pa
 
 
 def _validate_version(
-    previous_target: TargetFile | None, version: str, archive: Path
+    previous_target: TargetFile | None, version: str, digest: str
 ) -> None:
     if previous_target is not None and Version(version) < Version(
         previous_target.custom["version"]
@@ -194,6 +302,6 @@ def _validate_version(
     if (
         previous_target is not None
         and Version(version) == Version(previous_target.custom["version"])
-        and previous_target.hashes["sha256"] != sha256_file(archive)
+        and previous_target.hashes["sha256"] != digest
     ):
         raise ValueError("Changed launcher contents require a new version")

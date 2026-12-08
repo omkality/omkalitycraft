@@ -1,6 +1,7 @@
 """Fixtures piped to the disposable API image by the container smoke."""
 
 import json
+import os
 import sys
 from importlib.util import find_spec
 from pathlib import Path
@@ -14,6 +15,19 @@ def main(mode: str) -> object:
             return json.load(response)
     if mode == "pid1":
         return Path("/proc/1/cmdline").read_bytes().decode().split(chr(0))
+    if mode == "privileges":
+        fields = dict(
+            line.split(":\t", 1)
+            for line in Path("/proc/1/status").read_text().splitlines()
+            if ":\t" in line
+        )
+        return [
+            os.getuid(),
+            int(fields["Uid"].split()[0]),
+            int(fields["CapEff"], 16),
+            int(fields["NoNewPrivs"]),
+            bool(os.statvfs("/").f_flag & os.ST_RDONLY),
+        ]
     if mode == "settings":
         from api.settings.config import settings  # noqa: PLC0415
 

@@ -11,6 +11,7 @@ import os
 import shutil
 import sqlite3
 import tarfile
+from contextlib import closing
 from pathlib import Path, PurePosixPath
 
 MAX_BYTES = 128 * 1024**2  # Explicit lab budget, not a production retention policy.
@@ -41,7 +42,12 @@ def inventory(root):
 def integrity(root):
     # mode=ro still observes a WAL. It must run in the writable isolated helper
     # mount, as SQLite may need to create shared memory. No active Drasl process.
-    with sqlite3.connect((root / "drasl.db").as_uri() + "?mode=ro", uri=True) as db:
+    with (
+        closing(
+            sqlite3.connect((root / "drasl.db").as_uri() + "?mode=ro", uri=True)
+        ) as db,
+        db,
+    ):
         if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise ValueError("SQLite integrity check failed")
 

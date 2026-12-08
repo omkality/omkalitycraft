@@ -9,6 +9,8 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
     environment:
       API_HOST: "127.0.0.1"
       API_PORT: "${OMK_REPORTS_PORT:-18001}"

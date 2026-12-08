@@ -73,6 +73,9 @@ docker compose --env-file <api.env> -f deploy/api/compose.yaml up -d --build
 - Перед сборкой Docker применяет `deploy/api/Dockerfile.dockerignore`. В образ
   входят исходники API, используемые общие модули и зависимости shared/api
   из lock. Пример env и рабочие каталоги владельца находятся вне контекста.
+- Процесс API работает с UID и GID 10001, без Linux capabilities. Корень
+  контейнера доступен на чтение, временные файлы пишутся в отдельный `tmpfs`.
+  Выдайте UID 10001 права обхода и чтения каталога CDN до запуска.
 
 ### Источники настроек
 

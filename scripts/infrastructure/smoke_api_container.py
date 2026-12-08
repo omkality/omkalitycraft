@@ -45,6 +45,8 @@ def main():  # noqa: PLR0915 -- ordered real-container scenario with one owned c
     lab.mkdir(parents=True)
     content = lab / "content"
     (content / "instances" / "fixture").mkdir(parents=True)
+    (content / "launcher/files").mkdir(parents=True)
+    (content / "launcher/files/fixture.bin").write_bytes(b"fixture CDN payload")
     project = "omk-api-" + run
     image = project + ":lab"
     default_container = project + "-default"
@@ -317,6 +319,17 @@ def main():  # noqa: PLR0915 -- ordered real-container scenario with one owned c
             container_json(cid, "private") is True,
             "image_excludes_private_markers_and_gui_test_dependencies",
         )
+        expect(
+            container_json(cid, "privileges") == [10001, 10001, 0, 1, True],
+            "two_worker_compose_has_no_root_capabilities_or_writable_root",
+        )
+        with opener.open(
+            f"http://127.0.0.1:{port}/download/launcher/fixture.bin", timeout=5
+        ) as content_response:
+            expect(
+                content_response.read() == b"fixture CDN payload",
+                "compose_serves_cdn_bytes",
+            )
         for key in ["WORKERS_NUM", "SERVER_STATUS_TARGETS", "OMK_API_CPUS"]:
             sentinel = "fixture-invalid-value-must-not-be-logged"
             invalid = call(
@@ -346,6 +359,35 @@ def main():  # noqa: PLR0915 -- ordered real-container scenario with one owned c
         expect(
             outcome["ExitCode"] == 0 and not outcome["OOMKilled"],
             "override_pid1_handles_clean_stop_without_oom",
+        )
+        env_file.write_text(
+            env_file.read_text(encoding="utf-8").replace(
+                "WORKERS_NUM=2", "WORKERS_NUM=1"
+            ),
+            encoding="utf-8",
+        )
+        call([*compose, "up", "-d", "--no-build"], phase="one-worker compose up")
+        cid = call([*compose, "ps", "-q", "api"]).stdout.strip()
+        port = (
+            call([*compose, "port", "api", str(internal_port)])
+            .stdout.strip()
+            .rpartition(":")[2]
+        )
+        expect(
+            until(external_health)["instances_count"] == 1,
+            "one_worker_compose_serves_content",
+        )
+        expect(
+            container_json(cid, "settings")[0] == 1
+            and container_json(cid, "privileges") == [10001, 10001, 0, 1, True],
+            "one_worker_compose_has_no_root_capabilities_or_writable_root",
+        )
+        started_stop = time.monotonic()
+        call([*compose, "stop", "-t", "15"])
+        outcome = stopped_evidence(cid, "one-worker", started_stop)
+        expect(
+            outcome["ExitCode"] == 0 and not outcome["OOMKilled"],
+            "one_worker_clean_stop",
         )
         report["ok"] = True
     except (

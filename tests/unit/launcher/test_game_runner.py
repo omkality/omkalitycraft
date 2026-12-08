@@ -1,4 +1,3 @@
-import io
 import json
 import os
 import subprocess
@@ -32,7 +31,10 @@ def test_game_uses_portable_java_and_paths_without_shell(
         monkeypatch.setenv(name, "unexpected global java option")
     process = Mock()
     process.wait.return_value = 0
-    process.stdout = io.BytesIO(b"test-game-token test-client-token\nnormal output\n")
+    read_end, write_end = os.pipe()
+    with os.fdopen(write_end, "wb") as output:
+        output.write(b"test-game-token test-client-token\nnormal output\n")
+    process.stdout = os.fdopen(read_end, "rb")
     with patch("launcher.game.subprocess.Popen", return_value=process) as start:
         result = runner.start(release, folder, session)
     command = start.call_args.args[0]
@@ -212,7 +214,8 @@ def test_abnormal_child_exit_is_captured_automatically_without_ui(
         "omk.observability.incident_delivery.DraslClient.request", request
     )
     runner = ControlledRunner(
-        tmp_path, report_origin=None if outcome == "disabled" else "http://127.0.0.1:1"
+        tmp_path,
+        report_origin=None if outcome == "disabled" else session.origin,
     )
     result = runner.start(release, folder, session)
     assert result.diagnostics_done.wait(10)
@@ -269,6 +272,45 @@ def test_old_future_timestamp_crash_is_not_reported_after_clean_exit(tmp_path):
     assert result.diagnostics_done.wait(10)
     assert result.crash_report is None
     assert not (tmp_path / "userdata/client-incidents").exists()
+
+
+def test_inherited_pipe_finishes_diagnostics_and_next_start(tmp_path):
+    script = (
+        "import pathlib, subprocess, sys; "
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'], "
+        "stdout=sys.stdout, stderr=sys.stderr); "
+        "pathlib.Path('child-pid').write_text(str(child.pid)); "
+        "print('java.lang.TestException: inherited pipe fixture', flush=True); "
+        "sys.exit(1)"
+    )
+
+    class ControlledRunner(GameRunner):
+        def command(self, *args, **kwargs):
+            return [sys.executable, "-c", script]
+
+    folder, release, session = fixture(tmp_path)
+    runner = ControlledRunner(tmp_path)
+    result = runner.start(release, folder, session)
+    try:
+        assert result.process.wait(timeout=5) == 1
+        assert result.diagnostics_done.wait(timeout=4)
+        child = psutil.Process(int((folder / "child-pid").read_text()))
+        assert child.is_running()
+        assert "inherited pipe fixture" in result.log_path.read_text()
+        assert any(
+            "inherited pipe fixture" in item.read_text()
+            for item in (tmp_path / "userdata/client-incidents").glob("*.json")
+        )
+        script = "print('next start', flush=True)"
+        second = runner.start(release, folder, session)
+        assert second.diagnostics_done.wait(5)
+        assert second.poll() == 0
+        assert "next start" in second.log_path.read_text()
+    finally:
+        pid = folder / "child-pid"
+        if pid.exists():
+            fixture_child = psutil.Process(int(pid.read_text()))
+            fixture_child.kill()
 
 
 @pytest.mark.parametrize("name", ["crash-reports/crash-client.txt", "hs_err_pid42.log"])
