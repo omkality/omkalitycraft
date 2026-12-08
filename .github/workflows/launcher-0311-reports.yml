@@ -99,7 +99,26 @@ jobs:
         run: |
           archive=".local/release/OmkalityCraft-0.3.11-$OMK_PLATFORM.zip"
           uv run --no-sync python scripts/release_materials.py --archive "$archive"
-          uv run --no-sync python -c 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); entries=[x for x in z.namelist() if x.endswith("/launcher/assets/deployment.json")]; assert entries and all(json.loads(z.read(x))["send_client_reports"] is True for x in entries)' "$archive"
+          uv run --no-sync python - "$archive" <<'PY'
+          import json
+          import sys
+          import tempfile
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          from PyInstaller.archive.readers import CArchiveReader
+
+          asset = "launcher/assets/deployment.json"
+          with ZipFile(sys.argv[1]) as bundle, tempfile.TemporaryDirectory() as work:
+              if "macos-arm64" in sys.argv[1]:
+                  runtime = "OmkalityCraft.app/Contents/MacOS/OmkalityCraftRuntime"
+                  target = Path(work) / "runtime"
+                  target.write_bytes(bundle.read(runtime))
+                  data = CArchiveReader(str(target)).extract(asset)
+              else:
+                  data = bundle.read("_internal/" + asset)
+              assert json.loads(data)["send_client_reports"] is True
+          PY
           if [ "$OMK_PLATFORM" = macos-arm64 ]; then
             test "$(lipo -archs .local/release/OmkalityCraft/OmkalityCraft.app/Contents/MacOS/OmkalityCraft)" = arm64
             uv run --no-sync python scripts/smoke_bundle.py --finder-archive "$archive"
