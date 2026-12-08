@@ -23,8 +23,7 @@ pub const ROSTER_UNAVAILABLE: &str = "Игроки проекта\n\nСписо�
 const MAIN_MENU: &str = "1  Игроки проекта\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\ni  Выдать приглашение\nl  Активные приглашения\n\n←/→  Выбрать сервер   Enter  Открыть";
 
 const SERVER_MENU: &str = "2  TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\nt  Период истории TPS\n\nEsc  К проекту";
-const PUMPKIN_MENU: &str =
-    "2  TPS сервера\n3  Сохранить мир\n5  Резервные копии\nt  Период истории TPS\n\nEsc  К проекту";
+const PUMPKIN_MENU: &str = "2  TPS сервера\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\nt  Период истории TPS\n\nEsc  К проекту";
 
 pub enum Confirmation {
     Invitation { approved: bool },
@@ -350,13 +349,6 @@ impl App {
             .get(self.selected_server)
             .map(String::as_str)
     }
-    pub fn core_controls(&self) -> bool {
-        !self.overview.as_ref().is_some_and(|overview| {
-            self.server()
-                .is_some_and(|server| overview.console_servers.iter().any(|id| id == server))
-        })
-    }
-
     pub fn window(&self) -> TpsWindow {
         TPS_WINDOWS[self.window_index]
     }
@@ -885,7 +877,7 @@ fn render_project_metrics(frame: &mut Frame, app: &App, area: Rect) {
                 value("game_players").map_or("—".to_owned(), |value| format!("{value:.0}"));
             Line::from(vec![
                 Span::styled(
-                    format!(" {:<7}", server.to_uppercase()),
+                    format!(" {:<7} ", server.to_uppercase()),
                     Style::default().fg(ACCENT),
                 ),
                 Span::raw(format!("{tps} TPS · {tick} мс · {players} игр.")),
