@@ -150,8 +150,8 @@ class SocketPanel:
                 else 150
             )
             conn.connect(str(self.path))
+            # A newline completes the request, even when the broker replies and closes immediately.
             conn.sendall(payload)
-            conn.shutdown(socket.SHUT_WR)
             with conn.makefile("rb") as stream:
                 yield stream
 

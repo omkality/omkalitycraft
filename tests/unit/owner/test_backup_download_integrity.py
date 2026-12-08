@@ -8,8 +8,11 @@ import os
 from contextlib import nullcontext
 from email import policy
 from email.parser import BytesParser
+from errno import ENOTCONN
 from http.client import HTTPConnection
 from threading import Thread
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 from zipfile import ZipFile
 
 import pytest
@@ -17,6 +20,7 @@ import pytest
 from omk.owner.backup_integrity import BackupIntegrityError
 from omk.owner.export_files import ExportFile, backup_file
 from omk.owner.panels.owner_backups import attest_native, inventory
+from omk.owner.telegram import socket_panel
 from omk.owner.telegram.__main__ import download
 from omk.owner.telegram.downloads import Downloads, Server
 from omk.owner.telegram.socket_panel import SocketPanel
@@ -30,6 +34,23 @@ from tests.fixtures.unit.owner.backup_download import (  # noqa: F401
 
 SERVERS = ("dj2", "cte2")
 __all__ = ["backup_broker"]
+
+
+def test_broker_can_read_a_reply_after_its_peer_closes(monkeypatch, tmp_path):
+    panel = SocketPanel(tmp_path / "owner.sock")
+    socket = MagicMock()
+    socket.__enter__.return_value = socket
+    socket.shutdown.side_effect = OSError(ENOTCONN, "Socket is not connected")
+    socket.makefile.return_value = io.BytesIO(b'{"result": {"ready": true}}\n')
+    monkeypatch.setattr(panel, "_checked_socket", lambda: None)
+    monkeypatch.setattr(
+        socket_panel,
+        "socket",
+        SimpleNamespace(AF_UNIX=1, SHUT_WR=1, socket=MagicMock(return_value=socket)),
+    )
+
+    assert panel.project_overview() == {"ready": True}
+    assert socket.sendall.call_args.args[0].endswith(b"\n")
 
 
 def assert_world(data):
