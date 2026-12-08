@@ -2,7 +2,7 @@
 
 from urllib.parse import urlsplit
 
-from omk.shared.profiles import ServerProfile
+from omk.shared.profiles import HardwareTier, ServerProfile, SystemRequirements
 
 PUMPKIN = ServerProfile(
     id="pumpkin",
@@ -19,6 +19,28 @@ PUMPKIN = ServerProfile(
     artwork="branding/pumpkin.png",
     memory_default_mb=4096,
     memory_recommended_mb=4096,
+    requirements=SystemRequirements(
+        state="preliminary",
+        scope=(
+            "Ориентиры Mojang для 1080p. Минимум рассчитан на 30 FPS "
+            "с быстрой графикой, рекомендуемые требования на 60 FPS "
+            "с красивой графикой. При встроенной графике нужно от 12 ГБ ОЗУ."
+        ),
+        platforms="Профиль OmkalityCraft для Windows 10 и 11 (x64).",
+        note="Лаунчер установит Java 25 автоматически.",
+        minimum=HardwareTier(
+            cpu="Core i3-10100 / Ryzen 3 3100",
+            ram_gb=8,
+            graphics="Vulkan 1.3, от 2 ГБ видеопамяти",
+            storage_gb=2,
+        ),
+        recommended=HardwareTier(
+            cpu="Core i5-12400 / Ryzen 5 5600",
+            ram_gb=16,
+            graphics="RTX 2060 / RX 5600 XT, 6 ГБ",
+            storage_gb=4,
+        ),
+    ),
 )
 VANILLA_MAIN = "net.minecraft.client.main.Main"
 PREVIEW_MINIMUM = "0.3.12.dev1"
