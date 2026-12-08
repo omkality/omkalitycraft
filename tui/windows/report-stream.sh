@@ -28,6 +28,13 @@ while :; do
                fi ;;
         esac
     fi
+    if path=$(tmux -L omkalitycraft-owner-tui-hourly show-buffer -b omk-backup-clipboard \; delete-buffer -b omk-backup-clipboard 2>/dev/null); then
+        if [[ ${#path} -le 512 && "$path" =~ ^/[A-Za-z0-9._/-]+\.zip$ && "$path" != */../* && "$path" != */./* ]]; then
+            printf 'CLIP_PATH '
+            printf '%s' "$path" | base64 -w0
+            printf '\n'
+        fi
+    fi
     current=$(report_version "$file")
     if [ -n "$current" ] && [ "$current" != "$sent" ]; then
         head -c 8193 -- "$file" | base64 -w0

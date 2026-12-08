@@ -35,6 +35,10 @@ class OwnerPanel:
         """Read the configured servers, host metrics and recent operation states."""
         return owner_overview.run(self.path, server)
 
+    def project_overview(self):
+        """Read the measurements for the whole project in one request."""
+        return owner_overview.run(self.path, include_all=True)
+
     def console(self, server, command, *, confirmed=False):
         """Read an existing console view or flush the explicitly confirmed world."""
         return owner_console.run(self.path, server, command, confirmed=confirmed)
@@ -48,18 +52,16 @@ class OwnerPanel:
         return owner_player_stats.run(self.path, server, player)
 
     def restrictions(self, server):
-        """List active project-level restrictions for a Core-managed server."""
-        self._core(server)
+        """List active project-level restrictions."""
         return owner_restrictions.run(self.path)
 
     def moderate(self, server, command, player, duration, reason, profile=None):
         """Execute one confirmed moderation action through the owner backend."""
         if command == "revoke-invite":
             return project_moderation.run(self.path, command, player, confirmed=True)
-        self._core(server)
         if command == "kick":
             return owner_moderation.run(
-                self.path, server, command, player, reason=reason
+                self.path, server, command, player, reason=reason, project=True
             )
         if command not in {"ban", "mute", "unban", "unmute"}:
             raise ValueError("Неизвестная команда модерации")
@@ -75,7 +77,8 @@ class OwnerPanel:
 
     def worlds(self, server, dimension=None):
         """Read the world catalog or inspect one selected dimension."""
-        self._core(server)
+        if server not in load_operator_config(self.path).recovery_consoles:
+            raise ValueError("Для этого сервера пока нет настроенного плана вайпа.")
         return owner_world_reset.run(
             self.path, server, "inspect", "", catalog=True, dimension=dimension
         )

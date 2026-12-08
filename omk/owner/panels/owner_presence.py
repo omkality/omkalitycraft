@@ -10,15 +10,23 @@ from omk.labs.recovery.recovery_console import online_players
 from omk.observability.diagnostics import regular
 from omk.owner.hourly_backup_schedule import MINECRAFT_STYLE, MOSCOW
 
-_EVENT = re.compile(
+_TIME = re.compile(
     r"^\[(?:(\d{4}-\d{2}-\d{2}|\d{2}[A-Za-z]{3}\d{4}) )?"
     r"(\d{2}:\d{2}:\d{2})(?:\.\d+)?\]"
+)
+_EVENT = re.compile(
     r" \[Server thread/INFO\] "
     r"\[(?:minecraft/(?:MinecraftServer|DedicatedServer)|"
     r"net\.minecraft\.server\.(?:MinecraftServer|dedicated\.DedicatedServer))/?\]: "
     r"([A-Za-z0-9_]{1,16}) (?:joined|left) the game$"
 )
+_LOGIN = re.compile(
+    r" \[Server thread/INFO\] \[(?:minecraft/PlayerList|"
+    r"net\.minecraft\.server\.(?:management|players)\.PlayerList)/?\]: "
+    r"([A-Za-z0-9_]{1,16})\[[^\]\n]+\] logged in with entity id \d+ at .+"
+)
 _ROTATED = re.compile(r"(\d{4}-\d{2}-\d{2})-([1-9]\d*)\.log\.gz")
+_ROLLING = re.compile(r"latest-([1-9]\d*)\.log\.gz")
 _MAX_FILE = 2 * 1024**2
 _MAX_ARCHIVES = 14
 
@@ -60,11 +68,14 @@ def _sources(root):
         yield current, datetime.fromtimestamp(current.stat().st_mtime, UTC).date()
     archives = []
     for path in islice(log_dir.iterdir(), 256):
-        match = _ROTATED.fullmatch(path.name)
-        if match and regular(path, root):
-            archives.append((match[1], int(match[2]), path))
+        dated = _ROTATED.fullmatch(path.name)
+        if not (dated or _ROLLING.fullmatch(path.name)) or not regular(path, root):
+            continue
+        stamp = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+        day = datetime.fromisoformat(dated[1]).date() if dated else stamp.date()
+        archives.append((day, stamp, path))
     for day, _, path in sorted(archives, reverse=True)[:_MAX_ARCHIVES]:
-        yield path, datetime.fromisoformat(day).date()
+        yield path, day
 
 
 def _events(root, names, now):
@@ -82,23 +93,32 @@ def _events(root, names, now):
                 stream.seek(max(0, path.stat().st_size - _MAX_FILE))
                 data = stream.read(_MAX_FILE)
         next_time = None
-        for line in reversed(data.decode("utf-8", errors="replace").splitlines()):
-            match = _EVENT.fullmatch(MINECRAFT_STYLE.sub("", line))
-            if match is None:
+        for raw in reversed(data.decode("utf-8", errors="replace").splitlines()):
+            line = MINECRAFT_STYLE.sub("", raw)
+            clock = _TIME.match(line)
+            if clock is None:
                 continue
-            logged_date = match[1]
-            if logged_date and "-" not in logged_date:
-                logged_date = datetime.strptime(logged_date, "%d%b%Y").date()
-            when = datetime.fromisoformat(f"{logged_date or day}T{match[2]}+00:00")
-            if match[1] is None and next_time is not None and when > next_time:
+            logged_date = clock[1]
+            try:
+                if logged_date and "-" not in logged_date:
+                    logged_date = datetime.strptime(logged_date, "%d%b%Y").date()
+                when = datetime.fromisoformat(f"{logged_date or day}T{clock[2]}+00:00")
+            except ValueError:
+                continue
+            if (
+                clock[1] is None
+                and next_time
+                and when - next_time > timedelta(hours=12)
+            ):
                 day -= timedelta(days=1)
                 when -= timedelta(days=1)
             next_time = when
-            player = match[3].casefold()
+            event = _EVENT.fullmatch(line, clock.end()) or _LOGIN.fullmatch(
+                line, clock.end()
+            )
+            player = event[1].casefold() if event else None
             if player in names and when <= now and when > latest.get(player, oldest):
                 latest[player] = when
-        if names <= latest.keys():
-            break
     return latest
 
 

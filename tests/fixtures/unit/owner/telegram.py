@@ -45,6 +45,19 @@ class Chat:
             "operations": [],
             "metrics": [{"key": "game_players", "state": "fresh", "value": 0.0}],
         }
+        self.backend.project_overview.side_effect = lambda: {
+            **self.backend.overview(),
+            "game_servers": [
+                {
+                    "server_id": "dj2",
+                    "metrics": self.backend.overview("dj2")["metrics"],
+                },
+                {
+                    "server_id": "cte2",
+                    "metrics": self.backend.overview("cte2")["metrics"],
+                },
+            ],
+        }
         self.bot = OwnerBot(self.api, BotIdentity(BOT, OWNER), self.backend, executor)
         self.messages = []
 

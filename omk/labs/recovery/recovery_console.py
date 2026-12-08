@@ -15,6 +15,13 @@ BACKUP_CHAT = {
     "complete": "say Резервная копия мира сохранена.",
     "failed": "say Резервное копирование мира не удалось.",
 }
+FORGE_ACTIONS = {
+    *GAME_COMMANDS,
+    *BACKUP_CHAT.values(),
+    "simplebackups backup start",
+    "kubejs reload server_scripts",
+}
+FORGE_KICK = re.compile(r"kick [A-Za-z0-9_]{1,16} [^\x00-\x1f\x7f§]{1,128}")
 
 
 class ConsoleError(RuntimeError):
@@ -78,9 +85,10 @@ def _receive(stream, deadline):
 
 def command(config, password, text, *, timeout=8):
     # Fixed owner operations only; no arbitrary RCON text or player message.
-    if config.adapter == "forge120-rcon-v1" and text not in GAME_COMMANDS:
-        raise ConsoleError("Unsupported Forge 1.20 console command")
-    if text not in {
+    if config.adapter == "forge120-rcon-v1":
+        if text not in FORGE_ACTIONS and FORGE_KICK.fullmatch(text) is None:
+            raise ConsoleError("Unsupported Forge 1.20 console command")
+    elif text not in {
         *GAME_COMMANDS,
         *BACKUP_CHAT.values(),
         "list omk-recovery version",

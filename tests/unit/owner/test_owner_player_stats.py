@@ -1,4 +1,6 @@
 import gzip
+import os
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -6,9 +8,29 @@ from omk.cli import main
 from omk.game import project_moderation as moderation
 from omk.owner.admin import load_operator_config
 from omk.owner.panels import owner_player_stats as stats
+from omk.owner.panels.owner_presence import _events
 from tests.fixtures.unit.game.project_moderation import UUID, project
 
 __all__ = ["project"]
+
+
+def test_last_connection_in_an_undated_dj2_rotation(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    rotation = logs / "latest-1.log.gz"
+    with gzip.open(rotation, "wt", encoding="utf-8") as stream:
+        stream.write(
+            "[23:50:00] [Server thread/INFO] [net.minecraft.server.management.PlayerList]: "
+            "FirstJoin[/127.0.0.1:12345] logged in with entity id 3 at (0, 64, 0)\n"
+            "[00:01:00] [Server thread/INFO] [MinecraftServer]: Saving world\n"
+            "[00:02:00] [Server thread/INFO] [MinecraftServer]: "
+            "Bogus[/127.0.0.1:12345] logged in with entity id 3 at (0, 64, 0)\n"
+        )
+    after_midnight = datetime(2026, 12, 8, 0, 5, tzinfo=UTC)
+    os.utime(rotation, (after_midnight.timestamp(), after_midnight.timestamp()))
+    assert _events(tmp_path, {"firstjoin", "bogus"}, after_midnight) == {
+        "firstjoin": datetime(2026, 12, 7, 23, 50, tzinfo=UTC)
+    }
 
 
 def test_stats_cli_reads_saved_time_and_active_and_past_moderation(

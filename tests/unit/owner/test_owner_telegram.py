@@ -284,24 +284,42 @@ def test_operation_edits_progress_and_keeps_other_open_screens(chat):
     pending.set_result({"ok": True, "output": "Проверено"})
     chat.bot.flush_work()
     assert "Выбери сервер" in chat.text
-    chat.tap("DJ2")
+    chat.tap("Меню")
     chat.tap("Операция")
     assert "Проверено" in chat.text
     assert chat.bot.message_id == anchor
     chat.api.send.assert_called_once()
 
 
-def test_server_capabilities_save_and_callback_replay(chat):
+def test_project_actions_and_both_server_menus_are_consistent(chat):
     chat.backend.console.return_value = {"ok": True, "output": "Сохранено"}
     chat.text_from_owner("/start")
-    assert "Вайп мира" in chat.buttons
+    assert "DJ2" in chat.text and "CTE2" in chat.text
+    assert "Вайп мира" not in chat.buttons
+    assert {
+        "Кик",
+        "Бан",
+        "Мут",
+        "Выдать приглашение",
+        "Краш-отчёты",
+    } <= chat.buttons.keys()
+    chat.tap("Серверы")
+    chat.tap("DJ2")
+    dj2_buttons = chat.buttons.keys()
+    chat.tap("К серверам")
+    chat.tap("CTE2")
+    assert dj2_buttons == chat.buttons.keys()
+    assert {"Вайп мира", "История TPS"} <= chat.buttons.keys()
+    assert "Баны и муты" not in chat.buttons
+    chat.api.send.assert_called_once()
+
+
+def test_server_save_requires_confirmation_and_rejects_replay(chat):
+    chat.backend.console.return_value = {"ok": True, "output": "Сохранено"}
+    chat.text_from_owner("/start")
     chat.tap("Серверы")
     chat.tap("CTE2")
-    assert "CTE2" in chat.text and "Вайп мира" not in chat.buttons
-    assert "История TPS" in chat.buttons and "Баны и муты" not in chat.buttons
-
     chat.tap("Сохранить мир")
-    chat.tap("CTE2")
     chat.backend.console.assert_not_called()
     assert "Сохранить мир CTE2?" in chat.text
     outsider = chat.callback("Подтвердить", sender=OUTSIDER, chat=OUTSIDER)
@@ -312,14 +330,37 @@ def test_server_capabilities_save_and_callback_replay(chat):
     chat.bot.expires = -1
     chat.bot.handle(stale)
     chat.backend.console.assert_not_called()
-    chat.text_from_owner("/menu")
-    chat.tap("Сохранить мир")
+    chat.tap("Серверы")
     chat.tap("CTE2")
+    chat.tap("Сохранить мир")
     valid = chat.callback("Подтвердить")
     chat.bot.handle(valid)
     chat.bot.handle(valid)
     chat.done()
     chat.backend.console.assert_called_once_with("cte2", "save", confirmed=True)
+
+
+def test_dimension_tps_formats_both_forge_response_styles(chat):
+    for server, report in [
+        (
+            "DJ2",
+            "Dim  0 (overworld) : Mean tick time: 4.500 ms. Mean TPS: 20.000"
+            "Overall: Mean tick time: 5.000 ms. Mean TPS: 20.000",
+        ),
+        (
+            "CTE2",
+            "Dim minecraft:overworld (minecraft:overworld): Mean tick time: 4.500 ms. Mean TPS: 20.000\n"
+            "Overall: Mean tick time: 5.000 ms. Mean TPS: 20.000",
+        ),
+    ]:
+        chat.backend.console.return_value = {"ok": True, "output": report}
+        chat.text_from_owner("/menu")
+        chat.tap("Серверы")
+        chat.tap(server)
+        chat.tap("TPS по мирам")
+        assert "Весь сервер · 20.00 TPS · 5.00 мс" in chat.text
+        assert "Основной мир · 20.00 TPS · 4.50 мс" in chat.text
+        assert "Mean tick" not in chat.text
 
 
 def test_tps_history_lists_clock_times_and_preserves_gaps_in_one_panel(chat):
@@ -462,6 +503,8 @@ def test_world_reset_requires_exact_selected_world_and_one_confirmation(chat):
         "stage": "review",
     }
     chat.text_from_owner("/start")
+    chat.tap("Серверы")
+    chat.tap("DJ2")
     chat.tap("Вайп мира")
     chat.tap("Мир A")
     chat.tap("Подготовить подтверждение")

@@ -37,6 +37,10 @@ METRICS = {
     "host_ram": ("RAM", "%"),
     "host_disk": ("Диск", "%"),
 }
+FORGE_TICK = re.compile(
+    r"(?:Dim\s+([^\n]*?)\s*|Overall):\s*Mean tick time:\s*"
+    r"(\d+(?:\.\d+)?)\s*ms\.\s*Mean TPS:\s*(\d+(?:\.\d+)?)"
+)
 PROGRESS = {
     "closing": "Закрываем вход",
     "disconnecting": "Отключаем игроков",
@@ -75,10 +79,52 @@ def clean(text, limit=1800):
     )
 
 
+def metric_line(metric):
+    """Format one current reading with the same precision on both servers."""
+    key = metric["key"]
+    label, unit = METRICS[key]
+    number = metric["value"]
+    digits = {"game_players": 0, "game_tps": 2, "game_mspt": 2}.get(key, 1)
+    if metric["state"] == "fresh" and number is not None:
+        value = f"{number:.{digits}f}{unit}"
+    else:
+        value = {
+            "stale": "данные устарели",
+            "invalid": "ошибка показания",
+        }.get(metric["state"], "нет данных")
+    return f"{label} · {value}"
+
+
+def tps_lines(report):
+    """Format Forge 1.12 and 1.20 rows, including concatenated RCON lines."""
+    names = {
+        "0 (overworld)": "Основной мир",
+        "-1 (the_nether)": "Нижний мир",
+        "1 (the_end)": "Край",
+        "minecraft:overworld": "Основной мир",
+        "minecraft:the_nether": "Нижний мир",
+        "minecraft:the_end": "Край",
+    }
+    overall, dimensions = [], []
+    for row in FORGE_TICK.finditer(report):
+        source, tick, tps = row.groups()
+        if source is None:
+            title = "Весь сервер"
+        else:
+            source = " ".join(source.split())
+            identifier = source.split(" ", 1)[0]
+            title = names.get(source, names.get(identifier, source))
+        target = overall if source is None else dimensions
+        target.append(f"{title} · {float(tps):.2f} TPS · {float(tick):.2f} мс")
+    return "\n".join(overall + dimensions) or "Замеры по мирам недоступны."
+
+
 def answer_text(result):
     """Summarize a one-shot operation without assuming success after lost evidence."""
     if result.get("ok") is True:
         lines = [result.get("output") or "Готово."]
+        if target := result.get("target_server"):
+            lines.append(f"Сервер · {target.upper()}")
         if expires := result.get("expires_at"):
             lines.append(
                 "Срок до " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(expires))
@@ -325,48 +371,34 @@ class OwnerBot:
             operation_view=operation_view,
         )
 
-    def menu(self, server=None):
-        """Show live host and selected server data and the actions available there."""
-        self.selected = self.selected if server is None else server
-        value = self.backend.overview(self.selected)
-        if not value["ok"] and self.selected is not None:
-            value = self.backend.overview()
+    def menu(self):
+        """Show the whole project and its shared owner actions."""
+        value = self.backend.project_overview()
         if not value["ok"] or value["selected_server"] is None:
-            self.screen("Обзор сервера недоступен.", [[button("Обновить", self.menu)]])
+            self.screen("Обзор проекта недоступен.", [[button("Обновить", self.menu)]])
             return
-        server = self.selected = value["selected_server"]
-        core = server not in value.get("console_servers", [])
-        game, host = [], []
-        for metric in value["metrics"]:
-            label, unit = METRICS[metric["key"]]
-            number = metric["value"]
-            shown = (
-                f"{number:g}{unit}"
-                if metric["state"] == "fresh" and number is not None
-                else {
-                    "stale": "данные устарели",
-                    "invalid": "ошибка показания",
-                }.get(metric["state"], "нет данных")
-            )
-            (game if metric["key"].startswith("game_") else host).append(
-                f"{label} · {shown}"
-            )
-        lines = [f"OmkalityCraft · {server.upper()}"]
-        if game:
-            lines.extend(["", "Minecraft", *game])
-        if host:
-            lines.extend(["", "Ресурсы VPS", *host])
-        active = [
-            op
-            for op in value["operations"]
-            if op["server_id"] == server and op["terminal"] is False
+        self.selected = value["selected_server"]
+        lines = ["OmkalityCraft · Проект"]
+        for server in value["game_servers"]:
+            game = "  |  ".join(metric_line(metric) for metric in server["metrics"])
+            lines.extend(["", server["server_id"].upper(), game or "Нет показаний."])
+        host = [
+            metric_line(metric)
+            for metric in value["metrics"]
+            if metric["key"].startswith("host_")
         ]
+        if host:
+            lines.extend(["", "Ресурсы VPS", "  |  ".join(host)])
+        active = [op for op in value["operations"] if not op["terminal"]]
         if active:
             lines.extend(
                 [
                     "",
                     "Текущие операции",
-                    *(f"{op['kind']} · {op['phase']}" for op in active[:4]),
+                    *(
+                        f"{op['server_id'].upper()} · {op['kind']} · {op['phase']}"
+                        for op in active[:4]
+                    ),
                 ]
             )
         rows = [
@@ -376,39 +408,64 @@ class OwnerBot:
                 button("Статистика игрока", self.player_menu, "stats"),
             ],
             [
-                button("TPS по мирам", self.console, "tps"),
-                button("История TPS", self.history, "5m"),
+                button(LABELS[action], self.player_menu, action)
+                for action in ("kick", "ban", "mute")
             ],
-            [
-                button("Сохранить мир", self.save_menu),
-                button("Резервные копии", self.console, "backup-status"),
-            ],
+            [button("Баны и муты", self.restrictions)],
             [
                 button("Приглашения", self.invites),
                 button("Выдать приглашение", self.new_invite),
             ],
-            [button("Краш-отчёты", self.reports)],
+            [
+                button("Краш-отчёты", self.reports),
+                button("Резервные копии", self.backup_servers),
+            ],
         ]
-        if core:
-            rows.extend(
-                [
-                    [button("Баны и муты", self.restrictions)],
-                    [
-                        button(LABELS[action], self.player_menu, action)
-                        for action in ("kick", "ban", "mute")
-                    ],
-                    [button("Вайп мира", self.worlds)],
-                ]
-            )
         if self.job is not None or self.last_result:
             rows.append([button("Операция", self.operation)])
         self.screen("\n".join(lines), rows)
+
+    def server_menu(self, server):
+        """Open server-specific measurements and world operations."""
+        value = self.backend.overview(server)
+        if not value["ok"]:
+            self.screen("Сервер недоступен.", self.back())
+            return
+        self.selected = server
+        readings = [
+            metric_line(metric)
+            for metric in value["metrics"]
+            if metric["key"].startswith("game_")
+        ]
+        self.screen(
+            "\n".join([f"OmkalityCraft · {server.upper()}", "", *readings]),
+            [
+                [
+                    button("TPS по мирам", self.world_tps, server),
+                    button("История TPS", self.history, "5m"),
+                ],
+                [
+                    button(
+                        "Сохранить мир",
+                        self.confirm,
+                        f"Сохранить мир {server.upper()}?",
+                        partial(self.backend.console, server, "save", confirmed=True),
+                    ),
+                    button("Вайп мира", self.worlds),
+                ],
+                [
+                    button("К серверам", self.servers),
+                    button("Обновить", self.server_menu, server),
+                ],
+                *self.back(),
+            ],
+        )
 
     def servers(self, page=0):
         """Show the servers returned by the existing owner overview."""
         value = self.backend.overview()
         rows = [
-            [button(server.upper(), self.menu, server)]
+            [button(server.upper(), self.server_menu, server)]
             for server in value["server_ids"]
         ]
         self.screen(
@@ -442,17 +499,16 @@ class OwnerBot:
             [*nav, [button("Обновить", self.roster, page)], *self.back()],
         )
 
-    def console(self, command):
-        """Show per-dimension TPS or configured backup status."""
-        result = self.backend.console(self.selected, command)
-        label = {
-            "tps": "TPS по мирам",
-            "backup-status": "Резервные копии",
-        }[command]
+    def world_tps(self, server):
+        """Show loaded dimensions and the whole server's tick time."""
+        result = self.backend.console(server, "tps")
         self.text_pages(
-            f"{label} · {self.selected.upper()}",
-            answer_text(result),
-            tail=[[button("Обновить", self.console, command)]],
+            f"TPS по мирам · {server.upper()}",
+            tps_lines(result["output"]) if result["ok"] else answer_text(result),
+            tail=[
+                [button("Обновить", self.world_tps, server)],
+                [button("К серверу", self.server_menu, server)],
+            ],
         )
 
     def history(self, window):
@@ -480,28 +536,75 @@ class OwnerBot:
             f"История TPS · {self.selected.upper()} · {periods[window]}\n\n{body}",
             [
                 [button(label, self.history, key) for key, label in periods.items()],
+                [button("К серверу", self.server_menu, self.selected)],
                 *self.back(),
             ],
         )
 
-    def save_menu(self, page=0):
-        """Choose the exact server to save before requesting confirmation."""
+    def backup_servers(self, page=0):
+        """Choose storage to inspect from the project-level backup view."""
         value = self.backend.overview()
         rows = [
-            [
-                button(
-                    server.upper(),
-                    self.confirm,
-                    f"Сохранить мир {server.upper()}?",
-                    partial(self.backend.console, server, "save", confirmed=True),
-                )
-            ]
+            [button(server.upper(), self.backups, server)]
             for server in value["server_ids"]
         ]
         self.screen(
-            "Выбери сервер для сохранения.",
-            self._selectable(rows, page, self.save_menu),
+            "Резервные копии\n\nВыбери сервер.",
+            self._selectable(rows, page, self.backup_servers),
         )
+
+    def backups(self, server):
+        """Browse archive dates and sizes, with an explicit manual backup."""
+        value = self.backend.console(server, "backups")
+        rows = [
+            [button(self.backup_label(row), self.backup_details, server, row)]
+            for row in value.get("backups") or []
+        ]
+        title = f"Резервные копии · {server.upper()}"
+        if not rows:
+            title += "\n\n" + answer_text(value)
+        self.screen(
+            title,
+            [
+                *rows,
+                [
+                    button(
+                        "Создать копию",
+                        self.confirm,
+                        f"Создать резервную копию {server.upper()}?",
+                        partial(
+                            self.backend.console,
+                            server,
+                            "backup-create",
+                            confirmed=True,
+                        ),
+                    ),
+                    button("Обновить", self.backups, server),
+                ],
+                [button("К списку серверов", self.backup_servers)],
+                *self.back(),
+            ],
+        )
+
+    @staticmethod
+    def backup_label(row):
+        stamp = datetime.fromtimestamp(row["time"], MOSCOW)
+        return f"{stamp:%d.%m %H:%M} МСК · {row['bytes'] / 1024**2:.1f} МиБ"
+
+    def backup_details(self, server, row, show_path=False):
+        """Reveal a long path only on request, and keep it outside the list."""
+        path = row["path"]
+        rows = [[button("К копиям", self.backups, server)], *self.back()]
+        text = f"Копия · {server.upper()}\n\n{self.backup_label(row)}"
+        if show_path:
+            text += "\n\n" + path
+        elif len(path) <= 256:
+            rows.insert(0, [Button("Скопировать путь", copy=path)])
+        else:
+            rows.insert(
+                0, [button("Показать путь", self.backup_details, server, row, True)]
+            )
+        self.screen(text, rows)
 
     def prompt(self, text, fn):
         """Open an expiring chat input form inside the owner panel."""
@@ -597,7 +700,7 @@ class OwnerBot:
             reason = parts[2] if len(parts) == 3 else ""
         if len(reason) > 128 or clean(reason, 128) != reason or "\n" in reason:
             raise ValueError("Причина должна быть одной строкой до 128 символов.")
-        scope = server.upper() if command == "kick" else "весь проект"
+        scope = "весь проект"
         description = " · ".join(
             filter(None, (LABELS[command], player, scope, duration, reason))
         )

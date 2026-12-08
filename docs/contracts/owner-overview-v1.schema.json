@@ -1,5 +1,30 @@
 {
   "$defs": {
+    "GameOverview": {
+      "additionalProperties": false,
+      "description": "Expose the current measurements for one configured game server.",
+      "properties": {
+        "server_id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
+          "title": "Server Id",
+          "type": "string"
+        },
+        "metrics": {
+          "items": {
+            "$ref": "#/$defs/Metric"
+          },
+          "maxItems": 3,
+          "title": "Metrics",
+          "type": "array"
+        }
+      },
+      "required": [
+        "server_id",
+        "metrics"
+      ],
+      "title": "GameOverview",
+      "type": "object"
+    },
     "Metric": {
       "additionalProperties": false,
       "description": "Describe the observed value and availability of a monitoring metric.",
@@ -226,6 +251,22 @@
       "maxItems": 6,
       "title": "Metrics",
       "type": "array"
+    },
+    "game_servers": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/GameOverview"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Game Servers"
     },
     "error": {
       "anyOf": [

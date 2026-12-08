@@ -10,6 +10,7 @@ from functools import partial
 
 OPERATIONS = {
     "overview",
+    "project_overview",
     "console",
     "history",
     "stats",
@@ -112,7 +113,12 @@ class SocketPanel:
         self._checked_socket()
         with socket.socket(socket.AF_UNIX) as conn:
             conn.settimeout(
-                3600 if operation == "reset" else 330 if operation == "stats" else 150
+                3600
+                if operation == "reset"
+                or (operation == "console" and args[1:2] == ("backup-create",))
+                else 330
+                if operation == "stats"
+                else 150
             )
             conn.connect(str(self.path))
             conn.sendall(payload)

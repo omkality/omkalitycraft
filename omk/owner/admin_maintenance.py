@@ -96,6 +96,19 @@ def credential(config, server):
     return console, value["password"]
 
 
+def game_credential(config, server):
+    """Read the selected configured game's private console credential."""
+    endpoint = config.game_consoles.get(server)
+    if endpoint is None:
+        return credential(config, server)
+    value = _read_json(
+        _private_path(config.private, endpoint.credential_file), config.private
+    )
+    if set(value) != {"password"}:
+        raise ValueError("Invalid game console credential")
+    return endpoint, value["password"]
+
+
 def snapshot(target, endpoint):
     """Metadata whitelist. Inspect never exposes Env, Args, properties or tokens."""
     rows = json.loads(
