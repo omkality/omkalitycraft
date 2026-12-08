@@ -147,7 +147,22 @@ def forge_tps_reading(report):
 
 
 def _game_readings(config, server):
+    from omk.owner.game_adapter import (  # noqa: PLC0415
+        is_pumpkin,
+        player_roster,
+        pumpkin_ticks,
+    )
+
     endpoint, password = game_credential(config, server)
+    if is_pumpkin(endpoint):
+        readings = {
+            "game_players": float(len(player_roster(endpoint, password, command)))
+        }
+        try:
+            mspt, tps = pumpkin_ticks(config.servers[server])
+        except OSError, RuntimeError, ValueError:
+            return readings
+        return {**readings, "game_tps": tps, "game_mspt": mspt}
     roster = command(endpoint, password, "list uuids", timeout=2)
     report = command(endpoint, password, "forge tps", timeout=2)
     readings = {"game_players": float(len(online_players(roster)))}

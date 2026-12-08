@@ -54,4 +54,5 @@ Qt и игровые сценарии выполняйте последоват�
 | Сборка лаунчера и публикация пакета | [Релизы](RELEASES.md) |
 | Операции владельца | [TUI](OWNER_TUI.md), [CLI](ADMIN.md) |
 | Forge и игровая приёмка | [Моды](../mods/README.md), [матрица проверок](GAME_TEST_MATRIX.md) |
+| Локальная сборка Minecraft на Rust | [Тест Pumpkin](PUMPKIN_PREVIEW.md) |
 | История изменений | [CHANGELOG](../CHANGELOG.md), [журнал разработки до 0.3.3](https://github.com/omkality/omkalitycraft/blob/820fc8dac3e452755cd2c97d2b23ad73fb4e7f88/docs/DEVELOPMENT.md) |

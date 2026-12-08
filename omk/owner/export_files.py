@@ -83,10 +83,10 @@ def backup_file(config, server, selector) -> Generator[ExportFile]:
         raise ValueError("Копия больше недоступна. Обнови список.")
     path = Path(entry.path)
     with open_archive(path, entry.bytes) as source:
-        if native:
-            digest = native_archive_sha256(config.private, path, source, entry.bytes)
-        elif entry.sha256 is not None:
+        if entry.sha256 is not None:
             digest = archive_sha256(source, entry.sha256)
+        elif native and path.parent == config.servers[server] / "simplebackups":
+            digest = native_archive_sha256(config.private, path, source, entry.bytes)
         else:
             raise BackupIntegrityError("Missing managed backup checksum")
         archive = path.parent.name + ".zip" if path.name == "archive.zip" else path.name

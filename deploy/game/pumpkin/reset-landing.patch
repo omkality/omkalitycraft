@@ -1,0 +1,61 @@
+--- a/crates/pumpkin-core/src/world/mod.rs
++++ b/crates/pumpkin-core/src/world/mod.rs
+@@ -627,4 +627,58 @@
++    // The owner asks for this only while shutting down a dimension reset.
++    // Use the active chunk engine instead of decoding .pump files out of process.
++    async fn owner_reset_landing(&self) -> Option<(i32, i32, i32)> {
++        let (spawn, _, _) = self.get_spawn_location();
++        if spawn.0.x.unsigned_abs() > 29_999_900 || spawn.0.z.unsigned_abs() > 29_999_900 {
++            return None;
++        }
++        let mut loaded = std::collections::BTreeSet::new();
++        for distance in 0i32..=24 {
++            for dx in -distance..=distance {
++                for dz in -distance..=distance {
++                    if dx.abs().max(dz.abs()) != distance {
++                        continue;
++                    }
++                    let (x, z) = (spawn.0.x + dx, spawn.0.z + dz);
++                    if !self.worldborder.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
++                        .contains_block(x, z)
++                    {
++                        continue;
++                    }
++                    if loaded.insert((x >> 4, z >> 4)) {
++                        self.level.get_or_fetch_chunk(Vector2::new(x >> 4, z >> 4), |_| ()).await;
++                    }
++                    let top = self.get_top_block(Vector2::new(x, z));
++                    for y in [top + 1, top] {
++                        if !(-63..=318).contains(&y) {
++                            continue;
++                        }
++                        let floor = self.get_block(&BlockPos::new(x, y - 1, z));
++                        if matches!(floor.name, "grass_block" | "dirt" | "stone" | "cobblestone"
++                            | "sand" | "red_sand" | "sandstone" | "red_sandstone" | "deepslate"
++                            | "bedrock" | "stone_bricks" | "oak_planks" | "spruce_planks")
++                            && self.get_block_state(&BlockPos::new(x, y, z)).is_air()
++                            && self.get_block_state(&BlockPos::new(x, y + 1, z)).is_air()
++                        {
++                            return Some((x, y, z));
++                        }
++                    }
++                }
++            }
++        }
++        None
++    }
++
+     pub async fn shutdown(&self) {
++        if self.dimension == Dimension::OVERWORLD
++            && std::path::Path::new(".omk-reset-check-landing").is_file()
++            && let Ok(Some((x, y, z))) = tokio::time::timeout(
++                std::time::Duration::from_secs(8),
++                self.owner_reset_landing(),
++            ).await
++        {
++            info!("OmkalityCraft verified reset landing: {x} {y} {z}");
++        }
++
+         let entities = self.entities.load_full();
+         self.save_entities_by_chunk(&entities, self.level.live_entity_chunk_positions())
+             .await;

@@ -18,6 +18,7 @@ from omk.owner.backup_integrity import (
     native_receipt,
     open_archive,
 )
+from omk.owner.game_adapter import is_pumpkin
 from omk.owner.hourly_backup_schedule import MOSCOW
 
 NATIVE_BACKUP_TIMEOUT = 15 * 60
@@ -80,23 +81,27 @@ def _complete_native_archive(path, entry):
 
 def inventory(config, server):
     """List completed archives in descending time order."""
-    if server in config.game_consoles:
+    if server in config.game_consoles and not is_pumpkin(config.game_consoles[server]):
         rows = [
             BackupEntry(time=int(entry.st_mtime), bytes=entry.st_size, path=str(path))
             for path, entry in _native_files(config.servers[server]).items()
             if _complete_native_archive(path, entry)
         ]
     else:
-        folder = hourly_backups._path(config, server)
-        rows = [
-            BackupEntry(
-                time=int(datetime.fromisoformat(row["time"]).timestamp()),
-                bytes=row["bytes"],
-                path=str(folder / "store" / row["snapshot"] / "archive.zip"),
-                sha256=row["sha256"],
-            )
-            for row in hourly_backups._exports(folder)
-        ]
+        rows = []
+    folder = hourly_backups._path(config, server)
+    if folder.exists():
+        rows.extend(
+            [
+                BackupEntry(
+                    time=int(datetime.fromisoformat(row["time"]).timestamp()),
+                    bytes=row["bytes"],
+                    path=str(folder / "store" / row["snapshot"] / "archive.zip"),
+                    sha256=row["sha256"],
+                )
+                for row in hourly_backups._exports(folder)
+            ]
+        )
     return sorted(rows, key=lambda row: (row.time, row.path), reverse=True)[:6]
 
 
@@ -106,6 +111,8 @@ def attest_native(config, server):
         raise ValueError("No native backup inventory")
     failures = 0
     for row in inventory(config, server):
+        if row.sha256 is not None:
+            continue
         path = Path(row.path)
         if native_receipt(config.private, path).exists():
             continue
@@ -149,9 +156,14 @@ def _create_native(config, server):
 
 def create(config, server):
     """Request one snapshot and return only after an archive has been verified."""
-    if server in config.game_consoles:
+    if is_pumpkin(config.game_consoles.get(server)):
+        from omk.owner.pumpkin_backup import create as create_pumpkin  # noqa: PLC0415
+
+        row = create_pumpkin(config, server)
+    elif server in config.game_consoles:
         return _create_native(config, server)
-    row = hourly_backups.run(config, server, manual=True)
+    else:
+        row = hourly_backups.run(config, server, manual=True)
     if not isinstance(row, dict):
         raise ValueError("Managed backup completion was not confirmed")
     folder = hourly_backups._path(config, server)

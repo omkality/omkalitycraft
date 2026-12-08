@@ -34,7 +34,7 @@ LABELS = {
 METRICS = {
     "game_players": ("В игре", ""),
     "game_tps": ("TPS", " / 20"),
-    "game_mspt": ("Средний тик", " мс"),
+    "game_mspt": (None, " мс"),
     "host_cpu": ("CPU", "%"),
     "host_ram": ("RAM", "%"),
     "host_disk": ("Диск", "%"),
@@ -51,7 +51,7 @@ PROGRESS = {
     "backup": "Создаём и проверяем резервную копию",
     "preparing": "Готовим новый мир",
     "installing": "Устанавливаем сохранение",
-    "starting": "Запускаем Forge",
+    "starting": "Запускаем сервер",
     "opening": "Открываем игровой вход",
 }
 WORLD_STAGE = {
@@ -94,7 +94,7 @@ def metric_line(metric):
             "stale": "данные устарели",
             "invalid": "ошибка показания",
         }.get(metric["state"], "нет данных")
-    return f"{label} · {value}"
+    return f"{label} · {value}" if label else value
 
 
 def tps_lines(report):
@@ -387,7 +387,7 @@ class OwnerBot:
             self.screen("Обзор проекта недоступен.", [[button("Обновить", self.menu)]])
             return
         self.selected = value["selected_server"]
-        lines = ["OmkalityCraft · Проект"]
+        lines = ["OmkalityCraft"]
         for server in value["game_servers"]:
             game = "  |  ".join(metric_line(metric) for metric in server["metrics"])
             lines.extend(["", server["server_id"].upper(), game or "Нет показаний."])
@@ -450,7 +450,11 @@ class OwnerBot:
             "\n".join([f"OmkalityCraft · {server.upper()}", "", *readings]),
             [
                 [
-                    button("TPS по мирам", self.world_tps, server),
+                    button(
+                        "TPS сервера" if server == "pumpkin" else "TPS по мирам",
+                        self.world_tps,
+                        server,
+                    ),
                     button("История TPS", self.history, "5m"),
                 ],
                 [
@@ -511,8 +515,9 @@ class OwnerBot:
     def world_tps(self, server):
         """Show loaded dimensions and the whole server's tick time."""
         result = self.backend.console(server, "tps")
+        title = "TPS сервера" if server == "pumpkin" else "TPS по мирам"
         self.text_pages(
-            f"TPS по мирам · {server.upper()}",
+            f"{title} · {server.upper()}",
             tps_lines(result["output"]) if result["ok"] else answer_text(result),
             tail=[
                 [button("Обновить", self.world_tps, server)],
@@ -570,6 +575,9 @@ class OwnerBot:
             for row in value.get("backups") or []
         ]
         title = f"Резервные копии · {server.upper()}"
+        confirmation = f"Создать резервную копию {server.upper()}?"
+        if server == "pumpkin":
+            confirmation += "\n\nPumpkin остановится на время создания копии."
         if not rows:
             title += "\n\n" + answer_text(value)
         self.screen(
@@ -580,7 +588,7 @@ class OwnerBot:
                     button(
                         "Создать копию",
                         self.confirm,
-                        f"Создать резервную копию {server.upper()}?",
+                        confirmation,
                         partial(
                             self.backend.console,
                             server,
@@ -944,7 +952,7 @@ class OwnerBot:
         result = self.backend.worlds(self.selected)
         rows = [
             [button(world["name"], self.world, self.selected, world["dimension"])]
-            for world in result["worlds"]
+            for world in result.get("worlds", [])
         ]
         self.screen(
             "Выбери измерение."
@@ -957,22 +965,40 @@ class OwnerBot:
         """Bind reset confirmation to this world's freshly inspected state."""
         result = self.backend.worlds(server, dimension)
         world = next(
-            (row for row in result["worlds"] if row["dimension"] == dimension), None
+            (row for row in result.get("worlds", []) if row["dimension"] == dimension),
+            None,
         )
         if world is None:
             raise ValueError("Измерение больше недоступно.")
-        title = f"{server.upper()} · {world['name']} (DIM{dimension})"
+        title = f"{server.upper()} · {world['name']}"
+        if result.get("mode") != "forge120-dimension":
+            title += f" (DIM{dimension})"
         stage = result["stage"]
         description = WORLD_STAGE.get(stage, WORLD_PREPARE[dimension == 0])
+        if (
+            result.get("mode") in {"pumpkin-dimension", "forge120-dimension"}
+            and stage == "prepare"
+        ):
+            description = world["description"]
+            if result["mode"] == "pumpkin-dimension":
+                description += "\nДома и приваты затронутых измерений будут удалены."
         diagnostic = result.get("diagnostic", "")
-        text = f"{title}\n{world['description']}\n\n{description}\n{diagnostic}"
+        detail = (
+            f"{world['description']}\n\n"
+            if not description.startswith(world["description"])
+            else ""
+        )
+        text = f"{title}\n{detail}{description}\n{diagnostic}"
         rows = [[button("К списку миров", self.worlds)], *self.back()]
         if (
             result["ok"]
             and stage in {"prepare", "apply", "start"}
             and result.get("confirmation")
         ):
-            description = f"Вайп · {title}\n{description}\nСервер отключит игроков."
+            description = (
+                f"Вайп · {title}\n{description}\n"
+                "Сервер отключит игроков и создаст проверенную резервную копию."
+            )
             action = partial(
                 self.backend.reset,
                 server,
@@ -1064,7 +1090,11 @@ class OwnerBot:
             result = job.result()
             self.last_result = answer_text(result)
             if result.get("action") == "owner.world-reset":
-                self.last_result += "\nЭтап · " + result["stage"]
+                self.last_result += "\n" + WORLD_STAGE.get(
+                    result["stage"], result["stage"]
+                )
+                if mark := result.get("backup_snapshot"):
+                    self.last_result += "\nРезервная копия · " + mark
                 if detail := result.get("diagnostic"):
                     self.last_result += "\n" + clean(detail, 3800)
                     self.last_document = self.last_result.encode("utf-8")

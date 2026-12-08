@@ -1,4 +1,4 @@
-"""Keep a bounded history for Forge consoles without a Prometheus exporter."""
+"""Keep a bounded history for game consoles without a Prometheus exporter."""
 
 import argparse
 import math
@@ -12,6 +12,7 @@ from omk.owner.admin import (
     _write_private,
     load_operator_config,
 )
+from omk.owner.game_adapter import is_pumpkin, pumpkin_ticks
 from omk.owner.panels.owner_console import game_credential
 from omk.owner.panels.owner_metrics import forge_tps_reading
 
@@ -23,7 +24,7 @@ MAX_SAMPLES = RETENTION_SECONDS // INTERVAL + 2
 
 def _file(config, server):
     if server not in config.game_consoles:
-        raise ValueError("Server has no standalone Forge console")
+        raise ValueError("Server has no standalone game console")
     return _private_path(config.private, f"console-tps/{server}.json")
 
 
@@ -53,18 +54,22 @@ def _load(config, path):
 
 
 def sample(config, server):
-    """Append one actual Forge measurement and atomically retire old values."""
+    """Append a fresh game measurement and atomically retire old values."""
     path = _file(config, server)
     endpoint, password = game_credential(config, server)
-    tps = forge_tps_reading(command(endpoint, password, "forge tps", timeout=2))
-    if tps is None:
-        raise ValueError("Forge returned no overall TPS")
+    reading = (
+        pumpkin_ticks(config.servers[server])
+        if is_pumpkin(endpoint)
+        else forge_tps_reading(command(endpoint, password, "forge tps", timeout=2))
+    )
+    if reading is None:
+        raise ValueError("Game returned no overall TPS")
     stamp = int(time.time()) // 5 * 5
     rows = _load(config, path)
     retained = [row for row in rows if stamp - RETENTION_SECONDS <= row[0] < stamp][
         -(MAX_SAMPLES - 1) :
     ]
-    _write_private(path, config.private, {"samples": [*retained, [stamp, tps[1]]]})
+    _write_private(path, config.private, {"samples": [*retained, [stamp, reading[1]]]})
 
 
 def history(config, server, start, end, step):
@@ -96,7 +101,7 @@ def main():
     try:
         sample(load_operator_config(args.config), args.server)
     except OSError, RuntimeError, ValueError, KeyError:
-        parser.exit(1, "Could not collect the private Forge TPS sample\n")
+        parser.exit(1, "Could not collect the private game TPS sample\n")
 
 
 if __name__ == "__main__":

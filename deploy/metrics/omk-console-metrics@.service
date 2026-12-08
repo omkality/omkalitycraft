@@ -1,5 +1,5 @@
 [Unit]
-Description=Sample OmkalityCraft Forge TPS (%i)
+Description=Sample OmkalityCraft game TPS (%i)
 After=docker.service
 
 [Service]

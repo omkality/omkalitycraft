@@ -25,7 +25,7 @@ impl Progress {
             "backup" => "Создаём и проверяем резервную копию",
             "preparing" => "Готовим новое сохранение",
             "installing" => "Устанавливаем новое сохранение",
-            "starting" => "Запускаем Forge и проверяем мир",
+            "starting" => "Запускаем сервер и проверяем мир",
             "opening" => "Открываем игровой вход",
             _ => return None,
         })
@@ -123,6 +123,8 @@ pub struct Receipt {
     resource: Option<String>,
     installation: Option<String>,
     diagnostic: Option<String>,
+    mode: Option<String>,
+    backup_snapshot: Option<String>,
     #[serde(default)]
     worlds: Vec<World>,
 }
@@ -130,6 +132,10 @@ pub struct Receipt {
 impl Receipt {
     pub fn parse(raw: &[u8], request: &Request) -> Result<Self, String> {
         let value: Self = serde_json::from_slice(raw).map_err(|_| "Неверный ответ вайпа")?;
+        let cold = matches!(
+            value.mode.as_deref(),
+            Some("pumpkin-dimension" | "forge120-dimension")
+        );
         if value.schema_version != 1
             || value.action != "owner.world-reset"
             || value.server_id != request.server
@@ -199,11 +205,21 @@ impl Receipt {
             .into_iter()
             .flatten()
             .any(|s| !hex(s, 32))
-            || matches!(value.stage.as_str(), "apply" | "start" | "complete")
+            || value.mode.is_some() && !cold
+            || value.backup_snapshot.as_deref().is_some_and(|id| {
+                !cold || !id.strip_prefix("snapshot-").is_some_and(|s| hex(s, 32))
+            })
+            || cold
+                && (matches!(value.stage.as_str(), "apply" | "start")
+                    || value.stage == "complete" && value.backup_snapshot.is_none())
+            || !cold
+                && matches!(value.stage.as_str(), "apply" | "start" | "complete")
                 && (value.backup.is_none()
                     || value.maintenance.is_none()
                     || value.resource.is_none())
-            || matches!(value.stage.as_str(), "start" | "complete") && value.installation.is_none()
+            || !cold
+                && matches!(value.stage.as_str(), "start" | "complete")
+                && value.installation.is_none()
             || value.ok
                 && request.mutating()
                 && !matches!(
@@ -240,6 +256,9 @@ impl Receipt {
             if let Some(id) = id {
                 lines.push(format!("{name}: {id}"));
             }
+        }
+        if let Some(snapshot) = &self.backup_snapshot {
+            lines.push(format!("Backup: {snapshot}"));
         }
         if let Some(detail) = &self.diagnostic {
             lines.push(detail.to_owned());
@@ -284,9 +303,9 @@ impl Receipt {
             "used-target" => "Не удалось подготовить следующий вайп.",
             "prepare" => {
                 if self.dimension == Some(0) {
-                    "Вайп сбросит все измерения, предметы, квесты и достижения.\nИгроков отключит. Сервер сохранит копию, создаст новый мир со случайным сидом и запустится."
+                    "Вайп сбросит все измерения, предметы, квесты и достижения.\nИгроков отключит. Сервер сохранит копию, создаст новый мир и запустится."
                 } else {
-                    "Игроков отключит. Сервер сохранит копию, сбросит выбранный мир и запустится."
+                    "Сервер отключит игроков, проверит копию и сбросит выбранное измерение. Игроки из него при входе окажутся в безопасной точке Верхнего мира."
                 }
             }
             "apply" => {
@@ -395,6 +414,9 @@ impl Form {
             }
         }
         body.push_str(&format!("\n{}\n", self.receipt.status()));
+        if let Some(snapshot) = &self.receipt.backup_snapshot {
+            body.push_str(&format!("Копия  {snapshot}\n"));
+        }
         if let Some(report) = &self.report {
             body.push_str(&format!("\n{report}\n"));
         }

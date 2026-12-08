@@ -2,12 +2,12 @@
 
 from pathlib import Path, PurePosixPath
 
-from launcher.releases import Release, ReleaseError, sha256_file
+from launcher.releases import Artifact, Release, ReleaseError, sha256_file
 
 ROOTS = {"mods", "coremods"}
 
 
-def _paths(release: Release):
+def _paths(release: Release) -> tuple[dict[str, Artifact], set[str]]:
     expected = {
         file.path: file
         for file in release.files
@@ -23,7 +23,7 @@ def _paths(release: Release):
     return expected, directories
 
 
-def _remove_extra(path: Path, folder: Path, budget: list[int], depth=0) -> int:
+def _remove_extra(path: Path, folder: Path, budget: list[int], depth: int = 0) -> int:
     # Never follow a link/junction or traverse beyond this instance's mod folders.
     if not path.parent.resolve().is_relative_to(folder.resolve()) or depth > 32:
         raise ReleaseError("Небезопасный путь в папке модов.")

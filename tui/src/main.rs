@@ -909,11 +909,7 @@ fn interactive(
                             && pending.as_ref().is_none_or(|work| !work.mutating)
                             && !app.demo =>
                     {
-                        if !app.core_controls() {
-                            app.show_detail(
-                                "Для этого сервера пока нет настроенного плана вайпа.".into(),
-                            );
-                        } else if let (Some(b), Some(server)) = (&backend, app.server()) {
+                        if let (Some(b), Some(server)) = (&backend, app.server()) {
                             drop(pending.take());
                             pending = Some(Pending::start(
                                 b.clone(),
@@ -976,6 +972,9 @@ fn interactive(
                             if previous != app.selected_server {
                                 drop(background.take());
                                 next_section_refresh = Instant::now();
+                                if app.server_view {
+                                    app.refresh_server_menu();
+                                }
                             }
                             request = Some(Request::Overview(
                                 app.server().map(str::to_owned),

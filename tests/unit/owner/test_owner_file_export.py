@@ -1,5 +1,6 @@
 """Verify download selection, transport bounds and one-use redemption."""
 
+import hashlib
 import io
 import json
 from contextlib import nullcontext
@@ -11,6 +12,8 @@ from zipfile import ZipFile
 
 import pytest
 
+from omk.owner import hourly_backups
+from omk.owner.backup_integrity import BackupIntegrityError
 from omk.owner.export_files import CHUNK, ExportFile, backup_file
 from omk.owner.telegram.downloads import Downloads, Server
 from omk.owner.telegram.socket_panel import serve_request
@@ -44,6 +47,45 @@ def test_only_listed_backup_can_be_exported(tmp_path):
     outside.write_bytes(path.read_bytes())
     with pytest.raises(ValueError), backup_file(config, "cte2", str(outside)):
         pytest.fail("An archive outside the inventory should not be opened")
+
+
+@pytest.mark.parametrize(
+    ("server", "adapter"), [("cte2", "forge-120"), ("pumpkin", "pumpkin-msmp-v1")]
+)
+def test_configured_game_server_exports_cold_archive_using_its_recorded_digest(
+    tmp_path, monkeypatch, server, adapter
+):
+    root = tmp_path.resolve()
+    private = root / ".omk-admin"
+    private.mkdir(mode=0o700)
+    config = SimpleNamespace(
+        private=private,
+        servers={server: root},
+        game_consoles={server: SimpleNamespace(adapter=adapter)},
+    )
+    snapshot = "snapshot-" + "0" * 32
+    path = hourly_backups._path(config, server) / "store" / snapshot / "archive.zip"
+    path.parent.mkdir(parents=True)
+    data = b"managed archive from a protected snapshot"
+    path.write_bytes(data)
+    monkeypatch.setattr(
+        hourly_backups,
+        "_exports",
+        lambda _: [
+            {
+                "time": "2026-12-08T14:00:00+00:00",
+                "bytes": len(data),
+                "snapshot": snapshot,
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        ],
+    )
+
+    with backup_file(config, server, str(path)) as opened:
+        assert b"".join(opened.chunks()) == data
+    path.write_bytes(data.replace(b"protected", b"untrusted"))
+    with pytest.raises(BackupIntegrityError), backup_file(config, server, str(path)):
+        pytest.fail("A changed managed archive should be rejected")
 
 
 def test_broker_copies_bytes_without_adding_a_json_error_after_truncation():

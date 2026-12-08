@@ -20,6 +20,8 @@ from launcher.version import VERSION
 FIRST_PARTY = {
     "omk",
     "omk.accounts",
+    "omk.game",
+    "omk.game.minecraft_status",
     "omk.observability",
     "omk.shared",
     "omk.accounts.drasl",

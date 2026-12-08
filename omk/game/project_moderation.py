@@ -18,7 +18,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from omk.accounts.account_recovery import _locked as account_lock
-from omk.labs.recovery.recovery_console import ConsoleError, command, online_players
+from omk.labs.recovery.recovery_console import ConsoleError, command
 from omk.owner.admin import (
     _client,
     _private_path,
@@ -28,6 +28,7 @@ from omk.owner.admin import (
     revoke_invite_reference,
 )
 from omk.owner.admin_maintenance import credential, game_credential
+from omk.owner.game_adapter import is_pumpkin, player_roster
 from omk.owner.panels.owner_moderation import duration_seconds
 from omk.shared.fs import resolved
 
@@ -44,6 +45,8 @@ TIMESTAMP = re.compile(r"[1-9][0-9]{0,11}")
 REVERSALS = {"unban": "ban", "unmute": "mute"}
 FORGE_RULES = "kubejs/config/omk-project-moderation.json"
 FORGE_RECEIPT = "kubejs/config/omk-project-moderation.applied.json"
+PUMPKIN_RULES = "plugins/data/omkality-utilities/project-moderation.json"
+PUMPKIN_RECEIPT = "plugins/data/omkality-utilities/project-moderation.applied.json"
 
 
 @dataclass(frozen=True)
@@ -296,7 +299,7 @@ def _find_player(config, store, player, result):
                 proof = command(endpoint, password, "list omk-moderation project")
                 if proof.strip() != f"OMK_PROJECT_MODERATION_V1 {store}":
                     raise Refused("inconsistent_servers")
-            return server, online_players(command(endpoint, password, "list uuids"))
+            return server, player_roster(endpoint, password, command)
         except OSError, ConsoleError:
             return server, None
 
@@ -320,9 +323,9 @@ def _find_player(config, store, player, result):
     return next(iter(matches.items()))
 
 
-def _forge_rule_file(path, payload):
+def _game_rule_file(path, payload):
     if path != resolved(path) or not path.parent.is_dir():
-        raise ValueError("Invalid Forge moderation directory")
+        raise ValueError("Invalid game moderation directory")
     pending = None
     try:
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
@@ -337,7 +340,7 @@ def _forge_rule_file(path, payload):
             pending.unlink(missing_ok=True)
 
 
-def _forge_has_revision(path, expected):
+def _game_has_revision(path, expected):
     if path != resolved(path):
         return False
     try:
@@ -347,7 +350,7 @@ def _forge_has_revision(path, expected):
         return False
 
 
-def _sync_forge(config, result):
+def _sync_games(config, result):
     if not config.game_consoles:
         return
     store, entries = _read(config.private)
@@ -369,11 +372,16 @@ def _sync_forge(config, result):
         ensure_ascii=False,
     ).encode("utf-8")
     waiting = {}
-    for server in config.game_consoles:
+    for server, endpoint in config.game_consoles.items():
         root = config.servers[server]
+        rules, applied = (
+            (PUMPKIN_RULES, PUMPKIN_RECEIPT)
+            if is_pumpkin(endpoint)
+            else (FORGE_RULES, FORGE_RECEIPT)
+        )
         try:
-            _forge_rule_file(root / FORGE_RULES, payload)
-            waiting[server] = root / FORGE_RECEIPT
+            _game_rule_file(root / rules, payload)
+            waiting[server] = root / applied
         except OSError, ValueError:
             if server not in result.unreachable:
                 result.unreachable.append(server)
@@ -382,7 +390,7 @@ def _sync_forge(config, result):
         waiting = {
             server: path
             for server, path in waiting.items()
-            if not _forge_has_revision(path, receipt)
+            if not _game_has_revision(path, receipt)
         }
         if waiting:
             time.sleep(0.1)
@@ -535,7 +543,7 @@ def run(path, action, player, *, duration="", reason="", confirmed=False, profil
             _, created = initialize(config.private)
             result.effect = "applied" if created else "none"
             with _lock(config.private):
-                _sync_forge(config, result)
+                _sync_games(config, result)
         elif action == "revoke-invite":
             if (
                 not confirmed
@@ -552,7 +560,7 @@ def run(path, action, player, *, duration="", reason="", confirmed=False, profil
             seconds = _requested_seconds(action, player, duration, reason, confirmed)
             with _lock(config.private):
                 _update(config, result, seconds, reason, profile)
-                _sync_forge(config, result)
+                _sync_games(config, result)
             result.effect = "applied"
         result.ok = True
     except Refused as error:
