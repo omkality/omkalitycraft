@@ -15,6 +15,7 @@ from queue import Empty, SimpleQueue
 from omk.owner.hourly_backup_schedule import MOSCOW
 from omk.owner.panels.owner_moderation import duration_seconds
 from omk.owner.telegram.transport import (
+    MAX_DOCUMENT_BYTES,
     BotIdentity,
     Telegram,
     TelegramError,
@@ -153,6 +154,7 @@ class Button:
     label: str
     run: Callable[[], None] | None = None
     copy: str | None = None
+    url: str | None = None
 
 
 def button(label, fn, *args):
@@ -182,6 +184,7 @@ class OwnerBot:
         worker: ThreadPoolExecutor,
         *,
         panel_state=None,
+        downloads=None,
     ):
         self.api = telegram
         self.identity = identity
@@ -190,6 +193,7 @@ class OwnerBot:
         self.worker = worker
         self.selected = None
         self.panel_state = panel_state
+        self.downloads = downloads
         self.message_id = panel_state.load() if panel_state is not None else None
         self.buttons = {}
         self.form = None
@@ -216,6 +220,9 @@ class OwnerBot:
                     keyboard_row.append(
                         {"text": label, "copy_text": {"text": entry.copy}}
                     )
+                    continue
+                if entry.url is not None:
+                    keyboard_row.append({"text": label, "url": entry.url})
                     continue
                 key = secrets.token_urlsafe(16)
                 buttons[key] = entry.run
@@ -441,7 +448,11 @@ class OwnerBot:
             "\n".join([f"OmkalityCraft · {server.upper()}", "", *readings]),
             [
                 [
-                    button("TPS по мирам", self.world_tps, server),
+                    button(
+                        "TPS сервера" if server == "pumpkin" else "TPS по мирам",
+                        self.world_tps,
+                        server,
+                    ),
                     button("История TPS", self.history, "5m"),
                 ],
                 [
@@ -451,7 +462,11 @@ class OwnerBot:
                         f"Сохранить мир {server.upper()}?",
                         partial(self.backend.console, server, "save", confirmed=True),
                     ),
-                    button("Вайп мира", self.worlds),
+                    *(
+                        [button("Вайп мира", self.worlds)]
+                        if server != "pumpkin"
+                        else []
+                    ),
                 ],
                 [
                     button("К серверам", self.servers),
@@ -502,8 +517,9 @@ class OwnerBot:
     def world_tps(self, server):
         """Show loaded dimensions and the whole server's tick time."""
         result = self.backend.console(server, "tps")
+        title = "TPS сервера" if server == "pumpkin" else "TPS по мирам"
         self.text_pages(
-            f"TPS по мирам · {server.upper()}",
+            f"{title} · {server.upper()}",
             tps_lines(result["output"]) if result["ok"] else answer_text(result),
             tail=[
                 [button("Обновить", self.world_tps, server)],
@@ -561,6 +577,9 @@ class OwnerBot:
             for row in value.get("backups") or []
         ]
         title = f"Резервные копии · {server.upper()}"
+        confirmation = f"Создать резервную копию {server.upper()}?"
+        if server == "pumpkin":
+            confirmation += "\n\nPumpkin остановится на время создания копии."
         if not rows:
             title += "\n\n" + answer_text(value)
         self.screen(
@@ -571,7 +590,7 @@ class OwnerBot:
                     button(
                         "Создать копию",
                         self.confirm,
-                        f"Создать резервную копию {server.upper()}?",
+                        confirmation,
                         partial(
                             self.backend.console,
                             server,
@@ -595,6 +614,7 @@ class OwnerBot:
         """Reveal a long path only on request, and keep it outside the list."""
         path = row["path"]
         rows = [[button("К копиям", self.backups, server)], *self.back()]
+        rows.insert(0, [button("Скачать ZIP", self.download_backup, server, row)])
         text = f"Копия · {server.upper()}\n\n{self.backup_label(row)}"
         if show_path:
             text += "\n\n" + path
@@ -856,6 +876,35 @@ class OwnerBot:
     def new_invite(self):
         """Ask the owner to confirm issuing one Drasl registration code."""
         self.confirm("Выдать одноразовое приглашение?", self.backend.invite)
+
+    def download_backup(self, server, row):
+        """Deliver the selected archive within the Telegram limit or issue a link."""
+        path = row["path"]
+        if row["bytes"] > MAX_DOCUMENT_BYTES:
+            rows = [[button("К копиям", self.backups, server)], *self.back()]
+            if self.downloads is None:
+                self.screen(
+                    "Архив больше 50 МБ. Для него нужна HTTPS-выгрузка с VPS.",
+                    rows,
+                )
+                return
+            url = self.downloads.issue(server, path)
+            rows.insert(0, [Button("Открыть скачивание", url=url)])
+            self.screen(
+                f"Копия · {server.upper()}\n\n{self.backup_label(row)}"
+                "\nОдно скачивание. Ссылка действует 10 минут.",
+                rows,
+            )
+            return
+        self.start_job(
+            f"Отправка копии · {server.upper()}",
+            partial(self._upload_backup, server, path),
+        )
+
+    def _upload_backup(self, server, path):
+        with self.backend.download("backup", server, path) as file:
+            self.api.document_stream(self.owner, file)
+        return {"ok": True, "output": "ZIP отправлен в этот чат."}
 
     def reports(self, page=0):
         """Browse existing incident reports before requesting an export."""

@@ -7,15 +7,24 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import psutil
 
 from launcher.pack.client_defaults import prepare_client_defaults
+from launcher.pack.client_policy import ClientDefaults
 from launcher.pack.log_policy import prepare_logging, prune_game_logs
 from launcher.pack.mod_policy import clean_extra_mods, verify_mods
 from launcher.paths import BRAND_ICON, DJ2_GAME_ICON
-from launcher.releases import FORGE_BOOTSTRAP_MAIN, Release, ReleaseError, inside
+from launcher.pumpkin_preview import PUMPKIN
+from launcher.releases import (
+    FORGE_BOOTSTRAP_MAIN,
+    FORGE_LEGACY_MAIN,
+    Release,
+    ReleaseError,
+    inside,
+)
 from launcher.session import Session
 from launcher.version import VERSION
 from omk.observability.diagnostics import (
@@ -98,17 +107,35 @@ class GameProcess:
         return self.process.poll()
 
 
+def _signed_pumpkin_server(release: Release) -> tuple[str, int] | None:
+    if release.pack_id != PUMPKIN.id:
+        return None
+    defaults = ClientDefaults.parse(release.launch.get("client_defaults", {}))
+    for entry in defaults.servers:
+        if entry.id == release.pack_id:
+            target = urlsplit("//" + entry.address)
+            if target.hostname is not None:
+                return target.hostname, target.port or 25565
+    return None
+
+
 class GameRunner:
     """Prepare a verified game instance and supervise its Java process."""
 
     def __init__(
-        self, root: Path, *, memory_mb: int = 6144, report_origin: str | None = None
+        self,
+        root: Path,
+        *,
+        memory_mb: int = 6144,
+        report_origin: str | None = None,
+        default_server: tuple[str, int] | None = None,
     ) -> None:
         if not 1024 <= memory_mb <= 16384:
             raise ValueError("Invalid memory setting")
         self.root = resolved(root)
         self.memory_mb = memory_mb
         self.report_origin = report_origin
+        self.default_server = default_server
 
     def ensure_stopped(self, release: Release) -> None:
         """Detect a surviving client from any portable copy under the current account."""
@@ -238,9 +265,10 @@ class GameRunner:
             raise ReleaseError(
                 "Не удалось подготовить параметры запуска сборки."
             ) from None
+        server = server or self.default_server or _signed_pumpkin_server(release)
         if server:
             host, port = server
-            if launch["main_class"] == FORGE_BOOTSTRAP_MAIN:
+            if launch["main_class"] != FORGE_LEGACY_MAIN:
                 address = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
                 command.extend(["--quickPlayMultiplayer", address])
             else:

@@ -11,6 +11,8 @@ User=omka
 WorkingDirectory=/srv/omkalitycraft/owner-source
 ExecStart=/srv/omkalitycraft/owner-python/bin/python -m omk.owner.telegram --access-dir /home/omka/.config/omkalitycraft/telegram --socket /run/omk-telegram-owner.sock serve
 Environment=PYTHONUTF8=1
+# Enable one-use ZIP links after installing telegram-downloads.nginx.inc in the HTTPS server.
+# Environment=OMK_TELEGRAM_DOWNLOAD_ORIGIN=https://owner.example.test
 UMask=0077
 Restart=on-failure
 RestartSec=15s

@@ -6,7 +6,11 @@ import json
 import os
 import socket
 import stat
+from collections.abc import Generator
+from contextlib import contextmanager
 from functools import partial
+
+from omk.owner.export_files import ExportFile
 
 OPERATIONS = {
     "overview",
@@ -21,6 +25,7 @@ OPERATIONS = {
     "invite",
     "reports",
     "export_report",
+    "download",
 }
 MAX_REQUEST = 4096
 MAX_REPLY = 512 * 1024
@@ -83,12 +88,23 @@ def serve_request(panel, source, sink):
             # Delivery failure must let the existing owner backend finish journaling.
             pass
 
+    streaming = False
     try:
-        result = _call(panel, _read(source, MAX_REQUEST), emit)
+        request = _read(source, MAX_REQUEST)
+        result = _call(panel, request, emit)
+        if request["operation"] == "download":
+            with result as file:
+                streaming = True
+                sink.write(_line({"file": file.filename, "size": file.size}))
+                sink.flush()
+                for chunk in file.chunks():
+                    sink.write(chunk)
+                sink.flush()
+        else:
+            emit({"result": result})
     except Exception:
-        emit({"error": "Ответ владельца не получен. Проверь состояние операции."})
-    else:
-        emit({"result": result})
+        if not streaming:
+            emit({"error": "Ответ владельца не получен. Проверь состояние операции."})
 
 
 class SocketPanel:
@@ -106,7 +122,8 @@ class SocketPanel:
         ):
             raise PermissionError("Invalid owner socket permissions")
 
-    def _request(self, operation, *args, _progress=None, **kw):
+    @contextmanager
+    def _stream(self, operation, args, kw):
         payload = _line({"operation": operation, "args": args, "kwargs": kw})
         if len(payload) > MAX_REQUEST:
             raise ValueError("Запрос превышает допустимый размер.")
@@ -124,7 +141,20 @@ class SocketPanel:
             conn.sendall(payload)
             conn.shutdown(socket.SHUT_WR)
             with conn.makefile("rb") as stream:
-                return self._result(stream, operation, _progress)
+                yield stream
+
+    def _request(self, operation, *args, _progress=None, **kw):
+        with self._stream(operation, args, kw) as stream:
+            return self._result(stream, operation, _progress)
+
+    @contextmanager
+    def download(self, *selection) -> Generator[ExportFile]:
+        """Read a typed file header from the private broker and stream the bytes."""
+        with self._stream("download", selection, {}) as stream:
+            header = _read(stream, MAX_REQUEST)
+            if set(header) != {"file", "size"}:
+                raise ValueError("Файл больше недоступен. Обнови список.")
+            yield ExportFile(header["file"], header["size"], stream)
 
     @staticmethod
     def _result(stream, operation, progress):

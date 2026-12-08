@@ -1,4 +1,4 @@
-"""Combine live Forge rosters and retained connection logs for owner views."""
+"""Combine live game rosters and retained connection logs for owner views."""
 
 import gzip
 import re
@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import islice
 
-from omk.labs.recovery.recovery_console import online_players
 from omk.observability.diagnostics import regular
+from omk.owner.game_adapter import is_pumpkin, player_roster
 from omk.owner.hourly_backup_schedule import MINECRAFT_STYLE, MOSCOW
 
 _TIME = re.compile(
@@ -24,6 +24,10 @@ _LOGIN = re.compile(
     r" \[Server thread/INFO\] \[(?:minecraft/PlayerList|"
     r"net\.minecraft\.server\.(?:management|players)\.PlayerList)/?\]: "
     r"([A-Za-z0-9_]{1,16})\[[^\]\n]+\] logged in with entity id \d+ at .+"
+)
+_PUMPKIN_EVENT = re.compile(
+    r"(?:(\d{4}-\d{2}-\d{2}) )?(\d{2}:\d{2}:\d{2})\s+INFO\s+"
+    r"([A-Za-z0-9_]{1,16}) (?:joined|left) the game$"
 )
 _ROTATED = re.compile(r"(\d{4}-\d{2}-\d{2})-([1-9]\d*)\.log\.gz")
 _ROLLING = re.compile(r"latest-([1-9]\d*)\.log\.gz")
@@ -78,7 +82,7 @@ def _sources(root):
         yield path, day
 
 
-def _events(root, names, now):
+def _events(root, names, now, *, pumpkin=False):
     latest = {}
     oldest = datetime.min.replace(tzinfo=UTC)
     for path, file_date in _sources(root):
@@ -96,8 +100,10 @@ def _events(root, names, now):
         for raw in reversed(data.decode("utf-8", errors="replace").splitlines()):
             line = MINECRAFT_STYLE.sub("", raw)
             clock = _TIME.match(line)
-            if clock is None:
+            pumpkin_event = _PUMPKIN_EVENT.fullmatch(line) if pumpkin else None
+            if clock is None and pumpkin_event is None:
                 continue
+            clock = clock or pumpkin_event
             logged_date = clock[1]
             try:
                 if logged_date and "-" not in logged_date:
@@ -116,7 +122,13 @@ def _events(root, names, now):
             event = _EVENT.fullmatch(line, clock.end()) or _LOGIN.fullmatch(
                 line, clock.end()
             )
-            player = event[1].casefold() if event else None
+            player = (
+                pumpkin_event[3].casefold()
+                if pumpkin_event
+                else event[1].casefold()
+                if event
+                else None
+            )
             if player in names and when <= now and when > latest.get(player, oldest):
                 latest[player] = when
     return latest
@@ -130,15 +142,18 @@ def snapshot(config, names, *, credential, command, selected):
     for server, root in config.servers.items():
         try:
             endpoint, password = credential(config, server)
-            result.online[server] = online_players(
-                command(endpoint, password, "list uuids")
-            )
+            result.online[server] = player_roster(endpoint, password, command)
         except KeyError, OSError, RuntimeError, ValueError:
             result.unavailable.add(server)
         if not normalized:
             continue
         try:
-            previous = _events(root, normalized, now)
+            previous = _events(
+                root,
+                normalized,
+                now,
+                pumpkin=is_pumpkin(config.game_consoles.get(server)),
+            )
         except OSError, EOFError, ValueError:
             continue
         for name, when in previous.items():

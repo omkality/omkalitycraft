@@ -22,7 +22,9 @@ const STATS_ERROR_DURATION: Duration = Duration::from_secs(5);
 pub const ROSTER_UNAVAILABLE: &str = "Игроки проекта\n\nСписок игроков временно недоступен.";
 const MAIN_MENU: &str = "1  Игроки проекта\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\ni  Выдать приглашение\nl  Активные приглашения\n\n←/→  Выбрать сервер   Enter  Открыть";
 
-const SERVER_MENU: &str = "2  Forge TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\nt  Период истории TPS\n\nEsc  К проекту";
+const SERVER_MENU: &str = "2  TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\nt  Период истории TPS\n\nEsc  К проекту";
+const PUMPKIN_MENU: &str =
+    "2  TPS сервера\n3  Сохранить мир\n5  Резервные копии\nt  Период истории TPS\n\nEsc  К проекту";
 
 pub enum Confirmation {
     Invitation { approved: bool },
@@ -67,6 +69,8 @@ pub struct App {
     pub world_reset: Option<crate::world_reset::Form>,
     pub client_reports: Option<crate::client_reports::Panel>,
     pub backups: Option<crate::backup_panel::Panel>,
+    #[cfg(not(windows))]
+    pub download: Option<crate::file_download::Download>,
     pub resetting: Option<&'static str>,
     pub reset_progress: Option<crate::world_reset::Progress>,
     animation_start: Instant,
@@ -100,6 +104,8 @@ impl App {
             world_reset: None,
             client_reports: None,
             backups: None,
+            #[cfg(not(windows))]
+            download: None,
             resetting: None,
             reset_progress: None,
             animation_start: Instant::now(),
@@ -163,7 +169,7 @@ impl App {
     }
 
     pub fn show_forge_tps(&mut self, server: &str, output: &str) {
-        self.show_section("tps".into(), format!("Forge TPS · {server}\n\n{output}"));
+        self.show_section("tps".into(), format!("TPS · {server}\n\n{output}"));
         self.command_page_mut().forge_tps = forge_tps_lines(server, output);
     }
 
@@ -310,8 +316,17 @@ impl App {
     pub fn open_server_view(&mut self) {
         if self.at_menu() && self.server().is_some() {
             self.server_view = true;
-            self.set_menu_message(SERVER_MENU.into());
+            self.refresh_server_menu();
         }
+    }
+
+    pub fn refresh_server_menu(&mut self) {
+        let menu = if self.server() == Some("pumpkin") {
+            PUMPKIN_MENU
+        } else {
+            SERVER_MENU
+        };
+        self.set_menu_message(menu.into());
     }
 
     fn at_menu(&self) -> bool {
@@ -422,12 +437,19 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
+    #[cfg(not(windows))]
+    let download = app
+        .download
+        .as_ref()
+        .and_then(|work| work.line(app.spinner()));
+    #[cfg(windows)]
+    let download: Option<(String, bool)> = None;
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(10),
             Constraint::Min(14),
-            Constraint::Length(3),
+            Constraint::Length(3 + u16::from(download.is_some())),
         ])
         .split(area);
     let top = if app.branding_header && area.height >= 34 {
@@ -541,18 +563,24 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         "Esc назад"
     };
-    frame.render_widget(
-        Paragraph::new(format!(
-            " r обновить   ← → сервер   Enter открыть   {back_hint}  |  {status}"
-        ))
-        .style(Style::default().fg(if app.loading {
+    let mut footer = vec![Line::styled(
+        format!(" r обновить   ← → сервер   Enter открыть   {back_hint}  |  {status}"),
+        Style::default().fg(if app.loading {
             ACCENT
         } else if app.failed || age.is_some_and(|a| a > 20) {
             WARN
         } else {
             MUTED
-        }))
-        .block(block(" просмотр обновляется каждые 5 с ")),
+        }),
+    )];
+    if let Some((label, failed)) = download {
+        footer.push(Line::styled(
+            format!(" {label}"),
+            Style::default().fg(if failed { WARN } else { ACCENT }),
+        ));
+    }
+    frame.render_widget(
+        Paragraph::new(footer).block(block(" просмотр обновляется каждые 5 с ")),
         rows[2],
     );
     if let Some(selected) = app.range_picker {
@@ -707,7 +735,7 @@ fn forge_tps_lines(server: &str, output: &str) -> Option<Vec<Line<'static>>> {
         return None;
     }
     let mut lines = vec![
-        Line::styled(format!("Forge TPS · {server}"), Style::default().fg(ACCENT)),
+        Line::styled(format!("TPS · {server}"), Style::default().fg(ACCENT)),
         Line::default(),
         Line::styled(
             format!("{:<28} {:>8} {:>8}", "Измерение", "Тик, мс", "TPS"),

@@ -38,7 +38,7 @@ model {
         description 'TUF проверяет метаданные и архив. Новая версия стартует в отдельной папке и подтверждает работоспособность перед переключением.'
       }
       runner = component 'Запуск Java' {
-        description 'Стартует нужную версию Java и профиль Forge. authlib-injector использует ту же игровую сессию.'
+        description 'Запускает Java с профилем Forge или vanilla. Для Pumpkin берёт адрес подключения из подписанного манифеста. authlib-injector использует игровую сессию Drasl.'
       }
       diagnostics = component 'Диагностика клиента' {
         description 'Сохраняет краткий отчёт в локальную очередь, очищает чувствительные строки, отправляет по игровой сессии в поддерживаемом выпуске.'
@@ -86,7 +86,7 @@ model {
 
     tui = container 'Терминал владельца' {
       technology 'Rust / Ratatui'
-      description 'Подключение по SSH показывает общий обзор и вызывает узкий CLI. Windows EXE открывает актуальную серверную версию.'
+      description 'Подключение по SSH показывает общий обзор и вызывает узкий CLI. Windows EXE открывает актуальную серверную версию и передаёт ей ход скачивания.'
     }
     bot = container 'Панель в Telegram' {
       technology 'Python / Telegram Bot API'
@@ -104,14 +104,14 @@ model {
       access = component 'Приглашения и модерация' {
         description 'Drasl выпускает приглашения и управляет блокировками учётных записей. Временные ограничения применяют адаптеры серверов.'
       }
-      forge = component 'Адаптеры Forge' {
-        description 'Обращаются к консолям по loopback. DJ2 использует OmkalityCore. CTE2 использует штатные команды Forge и KubeJS.'
+      forge = component 'Игровые адаптеры' {
+        description 'Обращаются к консолям по loopback. DJ2 использует OmkalityCore, CTE2 использует Forge и KubeJS, стенд Pumpkin использует MSMP и WASM.'
       }
       backup = component 'Копирование миров' {
-        description 'Запускает выбранный способ создания архива. Подтверждает результат после проверки архива.'
+        description 'Проверяет и публикует завершённый архив. На стенде Pumpkin снимок включает файлы мира и состояние плагина домов и приватов.'
       }
-      exports = component 'Просмотр крашей' {
-        description 'Читает приватный журнал. Подготавливает ограниченную выгрузку выбранного отчёта.'
+      exports = component 'Выгрузка файлов владельца' {
+        description 'Читает приватные краш-отчёты и открывает завершённые ZIP из списка копий выбранного сервера.'
       }
     }
     metrics = container 'Метрики хоста и игр' {
@@ -146,15 +146,17 @@ model {
 
   owner -> telegram 'Нажимает кнопки в личном чате'
   owner -> project.tui 'Открывает SSH-терминал'
+  owner -> project.edge 'Скачивает большой ZIP через одноразовую HTTPS-ссылку'
+  project.edge -> project.bot 'Передаёт запрос на скачивание по loopback'
   telegram -> project.bot 'Передаёт события'
-  project.bot -> telegram 'Редактирует сообщение панели'
+  project.bot -> telegram 'Редактирует панель и отправляет выбранные документы'
   project.bot -> project.control.broker 'Вызов через закрытый Unix-сокет'
-  project.tui -> project.control.broker 'Передаёт аргументы CLI, читает JSON'
+  project.tui -> project.control.broker 'Вызывает CLI и скачивает файлы по SSH'
   project.control.broker -> project.control.profiles 'Запрашивает список игроков'
   project.control.broker -> project.control.access 'Управляет приглашениями и ограничениями'
   project.control.broker -> project.control.forge 'Открывает серверный раздел'
   project.control.broker -> project.control.backup 'Запрашивает архив'
-  project.control.broker -> project.control.exports 'Открывает журнал крашей'
+  project.control.broker -> project.control.exports 'Открывает выбранный отчёт или ZIP'
   project.control.broker -> project.metrics 'Читает текущие замеры и историю'
   project.control.profiles -> project.auth 'Получает игровые профили'
   project.control.profiles -> project.worlds 'Читает сохранённые события входа'
@@ -167,6 +169,7 @@ model {
   project.control.backup -> project.worlds 'Снимает проверяемую копию DJ2'
   project.control.backup -> project.archives 'Проверяет и публикует завершённый архив'
   project.control.exports -> project.incidents 'Читает и выгружает выбранный отчёт'
+  project.control.exports -> project.archives 'Открывает только завершённый архив из списка'
   project.metrics -> project.dj2 'Собирает измерения DJ2'
   project.metrics -> project.cte2 'Собирает измерения CTE2'
   offsite -> project.archives 'Получает готовые архивы DJ2 и сверяет SHA-256'

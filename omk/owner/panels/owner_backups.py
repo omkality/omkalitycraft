@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 from omk.deployment.ingress import operations_clear
 from omk.labs.recovery.recovery_console import command
 from omk.owner import admin_backups, hourly_backups
+from omk.owner.game_adapter import is_pumpkin
 from omk.owner.hourly_backup_schedule import MOSCOW
 
 NATIVE_BACKUP_TIMEOUT = 15 * 60
@@ -75,7 +76,7 @@ def _complete_native_archive(path, entry, *, verify=False):
 
 def inventory(config, server):
     """List completed archives in descending time order."""
-    if server in config.game_consoles:
+    if server in config.game_consoles and not is_pumpkin(config.game_consoles[server]):
         rows = [
             BackupEntry(time=int(entry.st_mtime), bytes=entry.st_size, path=str(path))
             for path, entry in _native_files(config.servers[server]).items()
@@ -122,9 +123,14 @@ def _create_native(config, server):
 
 def create(config, server):
     """Request one snapshot and return only after an archive has been verified."""
-    if server in config.game_consoles:
+    if is_pumpkin(config.game_consoles.get(server)):
+        from omk.owner.pumpkin_backup import create as create_pumpkin  # noqa: PLC0415
+
+        row = create_pumpkin(config, server)
+    elif server in config.game_consoles:
         return _create_native(config, server)
-    row = hourly_backups.run(config, server, manual=True)
+    else:
+        row = hourly_backups.run(config, server, manual=True)
     if not isinstance(row, dict):
         raise ValueError("Managed backup completion was not confirmed")
     folder = hourly_backups._path(config, server)

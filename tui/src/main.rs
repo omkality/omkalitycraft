@@ -2,6 +2,8 @@ mod backend;
 mod backup_panel;
 mod branding;
 mod client_reports;
+#[cfg(not(windows))]
+mod file_download;
 mod invitations;
 mod moderation;
 mod protocol;
@@ -461,7 +463,12 @@ fn interactive(
                         }
                         Ok(Reply::Console(v)) if v.command == "backups" => {
                             app.failed = !v.ok;
-                            let mut panel = backup_panel::Panel::new(v.server_id);
+                            #[cfg(not(windows))]
+                            let windows_downloads = clipboard_socket.is_some();
+                            #[cfg(windows)]
+                            let windows_downloads = false;
+                            let mut panel =
+                                backup_panel::Panel::new(v.server_id, windows_downloads);
                             if let Some(rows) = v.backups {
                                 panel.list(rows);
                             } else {
@@ -585,6 +592,10 @@ fn interactive(
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
+        }
+        #[cfg(not(windows))]
+        if let Some(download) = &mut app.download {
+            download.poll();
         }
         terminal.draw(|f| ui::draw(f, app))?;
         let mut request = None;
@@ -793,6 +804,17 @@ fn interactive(
                                 command: "backup-create".into(),
                             })
                         }
+                        backup_panel::Input::Download(_path) => {
+                            #[cfg(not(windows))]
+                            if let Some(socket) = clipboard_socket {
+                                file_download::Download::start(
+                                    &mut app.download,
+                                    socket,
+                                    "Резервная копия",
+                                    &["backup", &panel.server, &_path],
+                                );
+                            }
+                        }
                         backup_panel::Input::Copy(path) => {
                             #[cfg(windows)]
                             {
@@ -817,10 +839,26 @@ fn interactive(
                     && let Some(action) = panel.key(shortcut)
                 {
                     drop(pending.take());
-                    request = Some(match action {
-                        client_reports::Input::Refresh => Request::ClientReports,
-                        client_reports::Input::Export(id) => Request::ExportClientReport(id),
-                    });
+                    match action {
+                        client_reports::Input::Refresh => request = Some(Request::ClientReports),
+                        client_reports::Input::Export(id) => {
+                            #[cfg(not(windows))]
+                            if let Some(socket) = clipboard_socket {
+                                file_download::Download::start(
+                                    &mut app.download,
+                                    socket,
+                                    "Краш-отчёт",
+                                    &["report", &id],
+                                );
+                            } else {
+                                request = Some(Request::ExportClientReport(id));
+                            }
+                            #[cfg(windows)]
+                            {
+                                request = Some(Request::ExportClientReport(id));
+                            }
+                        }
+                    }
                 }
             } else if let Some(panel) = app.restrictions_panel() {
                 let idle = pending.as_ref().is_none_or(|work| work.overview);
@@ -938,6 +976,9 @@ fn interactive(
                             if previous != app.selected_server {
                                 drop(background.take());
                                 next_section_refresh = Instant::now();
+                                if app.server_view {
+                                    app.refresh_server_menu();
+                                }
                             }
                             request = Some(Request::Overview(
                                 app.server().map(str::to_owned),
