@@ -2,6 +2,8 @@ mod backend;
 mod backup_panel;
 mod branding;
 mod client_reports;
+#[cfg(not(windows))]
+mod file_download;
 mod invitations;
 mod moderation;
 mod protocol;
@@ -591,6 +593,10 @@ fn interactive(
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
+        #[cfg(not(windows))]
+        if let Some(download) = &mut app.download {
+            download.poll();
+        }
         terminal.draw(|f| ui::draw(f, app))?;
         let mut request = None;
         let event = if event::poll(Duration::from_millis(100))? {
@@ -800,19 +806,14 @@ fn interactive(
                         }
                         backup_panel::Input::Download(_path) => {
                             #[cfg(not(windows))]
-                            panel.notice(
-                                if clipboard_socket.is_some_and(|socket| {
-                                    backend::queue_file_download(
-                                        socket,
-                                        &["backup", &panel.server, &_path],
-                                    )
-                                    .unwrap_or(false)
-                                }) {
-                                    "Выбери папку в окне Windows."
-                                } else {
-                                    "Не удалось открыть скачивание."
-                                },
-                            );
+                            if let Some(socket) = clipboard_socket {
+                                file_download::Download::start(
+                                    &mut app.download,
+                                    socket,
+                                    "Резервная копия",
+                                    &["backup", &panel.server, &_path],
+                                );
+                            }
                         }
                         backup_panel::Input::Copy(path) => {
                             #[cfg(windows)]
@@ -843,14 +844,11 @@ fn interactive(
                         client_reports::Input::Export(id) => {
                             #[cfg(not(windows))]
                             if let Some(socket) = clipboard_socket {
-                                panel.error(
-                                    if backend::queue_file_download(socket, &["report", &id])
-                                        .unwrap_or(false)
-                                    {
-                                        "Выбери папку в окне Windows.".into()
-                                    } else {
-                                        "Не удалось открыть скачивание.".into()
-                                    },
+                                file_download::Download::start(
+                                    &mut app.download,
+                                    socket,
+                                    "Краш-отчёт",
+                                    &["report", &id],
                                 );
                             } else {
                                 request = Some(Request::ExportClientReport(id));

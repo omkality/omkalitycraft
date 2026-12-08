@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -46,7 +47,7 @@ internal static class OwnerTerminal
             var reports = Child(ssh, "-F " + Quote(config) +
                 " -o ClearAllForwardings=yes -o ForwardAgent=no -o BatchMode=yes" +
                 " -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=2" +
-                " -nT omkalitycraft-vps .local/bin/omk-tui-owner-stream", socket);
+                " -T omkalitycraft-vps .local/bin/omk-tui-owner-stream", socket);
             var executable = typeof(OwnerTerminal).Assembly.Location;
             int exitCode;
             using (var download = new OwnerReports(reports, Path.GetDirectoryName(executable)))
@@ -71,12 +72,15 @@ internal static class OwnerTerminal
         private Process transfer;
         private Thread downloadWorker;
         private string downloadFolder;
+        private volatile DownloadUpdate downloadStatus;
+        private long downloadSequence;
         private string saveError;
 
         internal OwnerReports(ProcessStartInfo start, string folder)
         {
             this.start = start;
             start.CreateNoWindow = true;
+            start.RedirectStandardInput = true;
             start.RedirectStandardOutput = true;
             start.RedirectStandardError = true;
             this.folder = folder;
@@ -104,6 +108,9 @@ internal static class OwnerTerminal
                         {
                             process.ErrorDataReceived += delegate {};
                             process.BeginErrorReadLine();
+                            DownloadUpdate sent = null;
+                            var heartbeat = Stopwatch.StartNew();
+                            PublishStatus(process, ref sent, heartbeat);
                             string line;
                             while (!stop.WaitOne(0) && (line = process.StandardOutput.ReadLine()) != null)
                             {
@@ -121,6 +128,7 @@ internal static class OwnerTerminal
                                     StartDownload(line.Substring(9));
                                 else if (line.Length != 0)
                                     Save(line);
+                                PublishStatus(process, ref sent, heartbeat);
                             }
                         }
                         finally
@@ -140,21 +148,65 @@ internal static class OwnerTerminal
             }
         }
 
-        private void StartDownload(string encoded)
+        private sealed class DownloadUpdate
         {
-            if (encoded.Length > 5200 || !Regex.IsMatch(encoded, @"\A[A-Za-z0-9+/]+={0,2}\z"))
+            internal readonly string Ticket;
+            internal readonly string Status;
+            internal readonly bool Finished;
+
+            internal DownloadUpdate(string ticket, string status, bool finished)
+            {
+                Ticket = ticket;
+                Status = status;
+                Finished = finished;
+            }
+        }
+
+        private void PublishStatus(Process process, ref DownloadUpdate sent, Stopwatch heartbeat)
+        {
+            var latest = downloadStatus;
+            if (latest != null && (latest != sent ||
+                (!latest.Finished && heartbeat.ElapsedMilliseconds >= 2000)))
+            {
+                process.StandardInput.Write(String.Format(CultureInfo.InvariantCulture,
+                    "{0} {1} {2}\n", latest.Ticket, ++downloadSequence, latest.Status));
+                process.StandardInput.Flush();
+                sent = latest;
+                heartbeat.Restart();
+            }
+        }
+
+        private void StartDownload(string message)
+        {
+            var fields = message.Split(new[] { ' ' }, 2);
+            var id = fields.Length == 2 ? fields[0] : null;
+            var encoded = fields[fields.Length - 1];
+            if ((id != null && !Regex.IsMatch(id, @"\A[0-9a-f]{32}\z")) ||
+                encoded.Length > 5200 || !Regex.IsMatch(encoded, @"\A[A-Za-z0-9+/]+={0,2}\z"))
                 return;
             lock (gate)
             {
-                if (stop.WaitOne(0) || downloadWorker != null && downloadWorker.IsAlive)
+                if (stop.WaitOne(0))
                     return;
-                downloadWorker = new Thread(() => Download(encoded)) { IsBackground = true };
+                if (downloadWorker != null && downloadWorker.IsAlive)
+                {
+                    ReportDownload(id, "busy", true);
+                    return;
+                }
+                ReportDownload(id, "choosing");
+                downloadWorker = new Thread(() => Download(id, encoded)) { IsBackground = true };
                 downloadWorker.SetApartmentState(ApartmentState.STA);
                 downloadWorker.Start();
             }
         }
 
-        private void Download(string encoded)
+        private void ReportDownload(string id, string status, bool finished = false)
+        {
+            if (id != null)
+                downloadStatus = new DownloadUpdate(id, status, finished);
+        }
+
+        private void Download(string id, string encoded)
         {
             try
             {
@@ -164,16 +216,19 @@ internal static class OwnerTerminal
                     if (downloadFolder != null)
                         dialog.SelectedPath = downloadFolder;
                     if (dialog.ShowDialog() != DialogResult.OK || stop.WaitOne(0))
+                    {
+                        ReportDownload(id, "cancelled", true);
                         return;
+                    }
                     downloadFolder = dialog.SelectedPath;
                 }
 
-                var request = Child(start.FileName, start.Arguments + " " + encoded,
+                ReportDownload(id, "opening");
+                var request = Child(start.FileName, "-n " + start.Arguments + " " + encoded,
                     start.EnvironmentVariables["SSH_AUTH_SOCK"]);
                 request.CreateNoWindow = true;
                 request.RedirectStandardOutput = true;
                 request.RedirectStandardError = true;
-                string path;
                 using (var process = new Process { StartInfo = request })
                 {
                     lock (gate)
@@ -187,7 +242,9 @@ internal static class OwnerTerminal
                     {
                         process.ErrorDataReceived += delegate {};
                         process.BeginErrorReadLine();
-                        path = SaveTransfer(process, downloadFolder);
+                        SaveTransfer(process, downloadFolder, (received, total) =>
+                            ReportDownload(id, String.Format(CultureInfo.InvariantCulture,
+                                "copying {0} {1}", received, total)));
                     }
                     finally
                     {
@@ -198,22 +255,14 @@ internal static class OwnerTerminal
                         }
                     }
                 }
-                if (!stop.WaitOne(0))
-                    MessageBox.Show("Файл сохранён.\n" + path, "OmkalityCraft", MessageBoxButtons.OK);
+                ReportDownload(id, "done", true);
             }
-            catch (IOException error) { DownloadFailed(error); }
-            catch (Win32Exception error) { DownloadFailed(error); }
-            catch (UnauthorizedAccessException error) { DownloadFailed(error); }
+            catch (IOException) { ReportDownload(id, "error", true); }
+            catch (Win32Exception) { ReportDownload(id, "error", true); }
+            catch (UnauthorizedAccessException) { ReportDownload(id, "error", true); }
         }
 
-        private void DownloadFailed(Exception error)
-        {
-            if (!stop.WaitOne(0))
-                MessageBox.Show("Не удалось скачать файл.\n" + error.Message,
-                    "OmkalityCraft", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-
-        private static string SaveTransfer(Process process, string selectedFolder)
+        private static void SaveTransfer(Process process, string selectedFolder, Action<long, long> progress)
         {
             var stream = process.StandardOutput.BaseStream;
             var header = new StringBuilder();
@@ -228,6 +277,7 @@ internal static class OwnerTerminal
             long remaining;
             if (!fields.Success || !Int64.TryParse(fields.Groups[2].Value, out remaining) || remaining <= 0)
                 throw new IOException("Сервер передал неверный размер файла.");
+            long total = remaining;
             var name = fields.Groups[1].Value;
             var destination = Path.Combine(selectedFolder, name);
             if (File.Exists(destination))
@@ -243,6 +293,8 @@ internal static class OwnerTerminal
                 using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
                 {
                     created = true;
+                    var clock = Stopwatch.StartNew();
+                    progress(0, total);
                     while (remaining > 0)
                     {
                         int count = stream.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
@@ -250,6 +302,11 @@ internal static class OwnerTerminal
                             throw new EndOfStreamException("Передача файла прервалась.");
                         output.Write(buffer, 0, count);
                         remaining -= count;
+                        if (remaining == 0 || total - remaining == count || clock.ElapsedMilliseconds >= 250)
+                        {
+                            progress(total - remaining, total);
+                            clock.Restart();
+                        }
                     }
                     if (stream.ReadByte() != -1 || !process.WaitForExit(30000) || process.ExitCode != 0)
                         throw new IOException("Передача файла не подтверждена.");
@@ -257,7 +314,6 @@ internal static class OwnerTerminal
                 }
                 File.Move(temporary, destination);
                 created = false;
-                return destination;
             }
             finally
             {
