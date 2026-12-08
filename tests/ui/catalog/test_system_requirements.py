@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QPushButton
 
 from launcher.memory import MemorySnapshot
+from launcher.pumpkin_preview import PUMPKIN
 from launcher.ui.requirements_dialog import RequirementsDialog
 from launcher.widgets import PackCard
 from tests.fixtures.ui.catalog.system_requirements import card
@@ -50,6 +51,22 @@ def test_requirements_fit_without_scroll_and_keep_platforms_plain(qtbot, card):
     assert dialog.height() <= dialog.screen().availableGeometry().height()
     assert dialog.windowType() == Qt.WindowType.Popup
     assert dialog.findChild(QLabel, "minimum_storage").text() == "10 ГБ"
+
+
+def test_pumpkin_card_shows_hardware_and_java_memory_separately(qtbot):
+    card = PackCard(PUMPKIN, MemorySnapshot(8192, 6000))
+    qtbot.addWidget(card)
+    card.show()
+    qtbot.mouseClick(card.requirements_button, Qt.MouseButton.LeftButton)
+
+    dialog = card._requirements_dialog
+    assert dialog.isVisible()
+    assert dialog.findChild(QLabel, "minimum_ram").text() == "8 ГБ"
+    assert dialog.findChild(QLabel, "recommended_ram").text() == "16 ГБ"
+    assert "12 ГБ ОЗУ" in dialog.findChild(QLabel, "requirementsScope").text()
+    assert "4 ГБ" in dialog.findChild(QLabel, "requirementsJavaMemory").text()
+    assert "Vulkan 1.3" in dialog.findChild(QLabel, "minimum_graphics").text()
+    assert "Windows 10 и 11" in dialog.findChild(QLabel, "requirementsOS").text()
 
 
 def test_pending_pack_and_missing_requirements_do_not_advertise_readiness(
