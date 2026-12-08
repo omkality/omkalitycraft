@@ -12,6 +12,12 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 from omk.deployment.ingress import operations_clear
 from omk.labs.recovery.recovery_console import command
 from omk.owner import admin_backups, hourly_backups
+from omk.owner.backup_integrity import (
+    BackupIntegrityError,
+    native_archive_sha256,
+    native_receipt,
+    open_archive,
+)
 from omk.owner.game_adapter import is_pumpkin
 from omk.owner.hourly_backup_schedule import MOSCOW
 
@@ -25,6 +31,7 @@ class BackupEntry(BaseModel):
     time: int = Field(ge=0)
     bytes: int = Field(gt=0)
     path: str = Field(min_length=1, max_length=512)
+    sha256: str | None = Field(default=None, exclude=True, pattern=r"^[a-f0-9]{64}$")
 
     @computed_field
     @property
@@ -55,13 +62,11 @@ def _native_files(root: Path):
     return records
 
 
-def _complete_native_archive(path, entry, *, verify=False):
+def _complete_native_archive(path, entry):
     try:
         with zipfile.ZipFile(path) as archive:
             members = archive.namelist()
             if not any(Path(name).name == "level.dat" for name in members):
-                return False
-            if verify and archive.testzip() is not None:
                 return False
         current = path.lstat()
         return (
@@ -92,11 +97,33 @@ def inventory(config, server):
                     time=int(datetime.fromisoformat(row["time"]).timestamp()),
                     bytes=row["bytes"],
                     path=str(folder / "store" / row["snapshot"] / "archive.zip"),
+                    sha256=row["sha256"],
                 )
                 for row in hourly_backups._exports(folder)
             ]
         )
     return sorted(rows, key=lambda row: (row.time, row.path), reverse=True)[:6]
+
+
+def attest_native(config, server):
+    """Check newly completed automatic archives outside inventory requests."""
+    if server not in config.game_consoles:
+        raise ValueError("No native backup inventory")
+    failures = 0
+    for row in inventory(config, server):
+        if row.sha256 is not None:
+            continue
+        path = Path(row.path)
+        if native_receipt(config.private, path).exists():
+            continue
+        try:
+            with open_archive(path, row.bytes) as source:
+                native_archive_sha256(config.private, path, source, row.bytes)
+        except FileNotFoundError:
+            continue  # Retention removed the archive after enumeration.
+        except BackupIntegrityError:
+            failures += 1
+    return failures
 
 
 def _create_native(config, server):
@@ -115,9 +142,11 @@ def _create_native(config, server):
         deadline = time.monotonic() + NATIVE_BACKUP_TIMEOUT
         while time.monotonic() < deadline:
             for path, entry in _native_files(root).items():
-                if path not in previous and _complete_native_archive(
-                    path, entry, verify=True
-                ):
+                if path not in previous and _complete_native_archive(path, entry):
+                    with open_archive(path, entry.st_size) as source:
+                        native_archive_sha256(
+                            config.private, path, source, entry.st_size
+                        )
                     return BackupEntry(
                         time=int(entry.st_mtime), bytes=entry.st_size, path=str(path)
                     )

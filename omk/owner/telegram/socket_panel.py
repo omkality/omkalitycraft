@@ -10,6 +10,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from functools import partial
 
+from omk.owner.backup_integrity import BackupIntegrityError
 from omk.owner.export_files import ExportFile
 
 OPERATIONS = {
@@ -51,6 +52,7 @@ def _call(panel, request, emit):
     if set(request) != {"operation", "args", "kwargs"}:
         raise ValueError("Invalid owner socket request")
     operation, args, kw = request["operation"], request["args"], request["kwargs"]
+    allowed_kwargs = {"console": "confirmed", "download": "checksum"}
     if (
         not isinstance(operation, str)
         or operation not in OPERATIONS
@@ -61,15 +63,17 @@ def _call(panel, request, emit):
         or (
             kw
             and (
-                operation != "console"
-                or set(kw) != {"confirmed"}
-                or type(kw["confirmed"]) is not bool
+                operation not in allowed_kwargs
+                or set(kw) != {allowed_kwargs[operation]}
+                or type(kw[allowed_kwargs[operation]]) is not bool
             )
         )
     ):
         raise ValueError("Invalid owner socket request")
     if operation == "reset":
         kw["progress"] = lambda phase, world: emit({"progress": [phase, world]})
+    if operation == "download":
+        return panel.download(*args)
     result = getattr(panel, operation)(*args, **kw)
     if operation == "export_report":
         name, data = result
@@ -94,14 +98,20 @@ def serve_request(panel, source, sink):
         result = _call(panel, request, emit)
         if request["operation"] == "download":
             with result as file:
+                header = {"file": file.filename, "size": file.size}
+                if request["kwargs"].get("checksum"):
+                    header["sha256"] = file.sha256
                 streaming = True
-                sink.write(_line({"file": file.filename, "size": file.size}))
+                sink.write(_line(header))
                 sink.flush()
                 for chunk in file.chunks():
                     sink.write(chunk)
                 sink.flush()
         else:
             emit({"result": result})
+    except BackupIntegrityError:
+        if not streaming:
+            emit({"error": "backup_integrity"})
     except Exception:
         if not streaming:
             emit({"error": "Ответ владельца не получен. Проверь состояние операции."})
@@ -133,6 +143,8 @@ class SocketPanel:
                 3600
                 if operation == "reset"
                 or (operation == "console" and args[1:2] == ("backup-create",))
+                else 900
+                if operation == "download"
                 else 330
                 if operation == "stats"
                 else 150
@@ -150,11 +162,23 @@ class SocketPanel:
     @contextmanager
     def download(self, *selection) -> Generator[ExportFile]:
         """Read a typed file header from the private broker and stream the bytes."""
-        with self._stream("download", selection, {}) as stream:
+        backup = selection[:1] == ("backup",)
+        with self._stream(
+            "download", selection, {"checksum": True} if backup else {}
+        ) as stream:
             header = _read(stream, MAX_REQUEST)
-            if set(header) != {"file", "size"}:
+            if backup and (
+                header.get("error") == "backup_integrity" or not header.get("sha256")
+            ):
+                raise BackupIntegrityError(
+                    "Archive or verified-download protocol unavailable"
+                )
+            fields = {"file", "size", "sha256"} if backup else {"file", "size"}
+            if set(header) != fields:
                 raise ValueError("Файл больше недоступен. Обнови список.")
-            yield ExportFile(header["file"], header["size"], stream)
+            yield ExportFile(
+                header["file"], header["size"], stream, header.get("sha256")
+            )
 
     @staticmethod
     def _result(stream, operation, progress):
