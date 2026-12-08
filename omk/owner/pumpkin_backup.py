@@ -3,6 +3,7 @@
 import hashlib
 import re
 import subprocess
+from contextlib import contextmanager
 
 from omk.backups.backup_archive import regular_file, validate_inventory
 from omk.backups.stopped_world_backup import inventory
@@ -12,6 +13,7 @@ from omk.owner.admin import AdminError
 from omk.shared.fs import resolved
 
 DATA = "plugins/data/omkality-utilities"
+RESET_STAGING = ".omk-dimension-reset"
 PROPERTIES = (
     "LoadState",
     "WorkingDirectory",
@@ -95,46 +97,69 @@ def _input(world, **options):
     return files
 
 
+def create_stopped(config, server, verify_stopped):
+    """Verify and publish a backup of an already stopped Pumpkin instance."""
+    folder = hourly_backups._path(config, server)
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    return hourly_backups._package(
+        config.servers[server] / "world",
+        folder,
+        lambda _phase: None,
+        verify_stopped,
+        read_input=_input,
+    )
+
+
+def active_invocation(service, root):
+    """Identify the exact running instance of the managed server."""
+    state = _state(service, root)
+    invocation = state["InvocationID"]
+    if state["ActiveState"] != "active" or not re.fullmatch(
+        r"[a-f0-9]{32}", invocation
+    ):
+        raise AdminError("The managed Pumpkin service must be running")
+    return invocation
+
+
+@contextmanager
+def stopped(service, root, invocation, *, resume=lambda: True):
+    """Hold a verified, cleanly stopped instance while the owner lock is held."""
+    if active_invocation(service, root) != invocation:
+        raise AdminError("Pumpkin restarted before it could be stopped")
+    stopped_ids = {"", invocation, "0" * 32}
+
+    def verify_stopped():
+        state = _state(service, root)
+        if (
+            state["ActiveState"] != "inactive"
+            or state["Result"] != "success"
+            or state["InvocationID"] not in stopped_ids
+        ):
+            raise AdminError("A clean, unchanged Pumpkin shutdown was not observed")
+
+    try:
+        _systemctl("stop", service, timeout=170)
+        verify_stopped()
+        _saved(invocation)
+        yield verify_stopped
+    finally:
+        state = _state(service, root)
+        if (
+            state["ActiveState"] == "inactive"
+            and state["InvocationID"] in stopped_ids
+            and resume()
+        ):
+            _systemctl("start", service, timeout=60)
+
+
 def create(config, server):
     """Request a clean stop, verify an archive on the VPS and restart the service."""
     root = config.servers[server]
     service = f"omk-pumpkin@{server}.service"
-    folder = hourly_backups._path(config, server)
     with admin_backups.locked(config):
+        pending = root / RESET_STAGING
+        if pending.exists() or pending.is_symlink():
+            raise AdminError("An unfinished Pumpkin dimension reset needs review")
         operations_clear(config, server)
-        initial = _state(service, root)
-        invocation = initial["InvocationID"]
-        if initial["ActiveState"] != "active" or not re.fullmatch(
-            r"[a-f0-9]{32}", invocation
-        ):
-            raise AdminError("Pumpkin backup requires the running game service")
-        folder.mkdir(parents=True, mode=0o700, exist_ok=True)
-
-        def verify_stopped():
-            state = _state(service, root)
-            if (
-                state["ActiveState"] != "inactive"
-                or state["Result"] != "success"
-                or state["InvocationID"] not in {"", invocation, "0" * 32}
-            ):
-                raise AdminError("A clean, unchanged Pumpkin shutdown was not observed")
-
-        try:
-            _systemctl("stop", service, timeout=170)
-            verify_stopped()
-            _saved(invocation)
-            return hourly_backups._package(
-                root / "world",
-                folder,
-                lambda _phase: None,
-                verify_stopped,
-                read_input=_input,
-            )
-        finally:
-            state = _state(service, root)
-            if state["ActiveState"] == "inactive" and state["InvocationID"] in {
-                "",
-                invocation,
-                "0" * 32,
-            }:
-                _systemctl("start", service, timeout=60)
+        with stopped(service, root, active_invocation(service, root)) as verify_stopped:
+            return create_stopped(config, server, verify_stopped)

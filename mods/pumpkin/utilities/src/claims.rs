@@ -56,18 +56,26 @@ struct Claim {
 pub(crate) struct Claims {
     claims: Arc<Mutex<BTreeMap<Chunk, Claim>>>,
     file: PathBuf,
-    spawn_world: String,
     spawn_x: i32,
     spawn_z: i32,
 }
 
 impl Claims {
     pub(crate) fn load(context: &Context, file: PathBuf) -> Result<Self, String> {
-        let saved: Vec<(Chunk, Claim)> = match fs::read(&file) {
+        let mut saved: Vec<(Chunk, Claim)> = match fs::read(&file) {
             Ok(raw) => serde_json::from_slice(&raw).map_err(|_| "Failed to decode saved claims")?,
             Err(err) if err.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(err) => return Err(format!("Failed to read saved claims: {}", err.kind())),
         };
+        let world =
+            get_world(&context.get_server(), OVERWORLD).ok_or("Overworld is unavailable")?;
+        let legacy = world.get_id();
+        for (Chunk(dimension, ..), _) in &mut saved {
+            if *dimension == legacy {
+                // Older saves used the shared level name for every dimension.
+                *dimension = OVERWORLD.to_owned();
+            }
+        }
         let count = saved.len();
         let claims: BTreeMap<_, _> = saved.into_iter().collect();
         if claims.len() != count
@@ -77,13 +85,10 @@ impl Claims {
         {
             return Err("Invalid saved claims".into());
         }
-        let world =
-            get_world(&context.get_server(), OVERWORLD).ok_or("Overworld is unavailable")?;
         let spawn = world.get_spawn_location().pos;
         let result = Self {
             claims: Arc::new(Mutex::new(claims)),
             file,
-            spawn_world: world.get_id(),
             spawn_x: spawn.x,
             spawn_z: spawn.z,
         };
@@ -150,15 +155,24 @@ impl Claims {
         Ok(())
     }
 
+    fn player_in_spawn(&self, player: &Player) -> bool {
+        let (x, _, z) = player.get_position();
+        self.in_spawn(
+            &player.get_world().get_dimension(),
+            x.floor() as i32,
+            z.floor() as i32,
+        )
+    }
+
     fn in_spawn(&self, world: &str, x: i32, z: i32) -> bool {
-        world == self.spawn_world
+        world == OVERWORLD
             && x.abs_diff(self.spawn_x) <= SPAWN_RADIUS
             && z.abs_diff(self.spawn_z) <= SPAWN_RADIUS
     }
 
     fn chunk_touches_spawn(&self, key: &Chunk) -> bool {
         let Chunk(world, x, z) = key;
-        world == &self.spawn_world
+        world == OVERWORLD
             && interval_distance(x * 16, x * 16 + 15, self.spawn_x) <= SPAWN_RADIUS
             && interval_distance(z * 16, z * 16 + 15, self.spawn_z) <= SPAWN_RADIUS
     }
@@ -212,7 +226,7 @@ impl Claims {
         let worlds = claims
             .keys()
             .map(|key| key.0.as_str())
-            .chain([self.spawn_world.as_str()])
+            .chain([OVERWORLD])
             .collect::<BTreeSet<_>>();
         worlds.into_iter().any(|world| {
             let from_spawn = self.in_spawn(world, pos.x, pos.z);
@@ -292,7 +306,7 @@ impl EventHandler<BlockPlaceEvent> for Claims {
     ) -> EventData<BlockPlaceEvent> {
         if !self.permits(
             &event.player,
-            &event.player.get_world().get_id(),
+            &event.player.get_world().get_dimension(),
             &event.block_pos,
         ) {
             event.cancelled = true;
@@ -308,7 +322,7 @@ impl EventHandler<BlockMultiPlaceEvent> for Claims {
         _: Server,
         mut event: EventData<BlockMultiPlaceEvent>,
     ) -> EventData<BlockMultiPlaceEvent> {
-        let world = event.target_world.get_id();
+        let world = event.target_world.get_dimension();
         if event
             .placed_blocks
             .iter()
@@ -328,7 +342,11 @@ impl EventHandler<BlockBreakEvent> for Claims {
         mut event: EventData<BlockBreakEvent>,
     ) -> EventData<BlockBreakEvent> {
         if let Some(player) = &event.player {
-            if !self.permits(player, &player.get_world().get_id(), &event.block_pos) {
+            if !self.permits(
+                player,
+                &player.get_world().get_dimension(),
+                &event.block_pos,
+            ) {
                 event.cancelled = true;
                 denied(player);
             }
@@ -374,7 +392,7 @@ impl EventHandler<PlayerInteractEvent> for Claims {
     ) -> EventData<PlayerInteractEvent> {
         if let Some(pos) = event.clicked_pos {
             let world = event.player.get_world();
-            let id = world.get_id();
+            let id = world.get_dimension();
             let chest = matches!(
                 event
                     .block
@@ -398,7 +416,7 @@ impl EventHandler<PlayerInteractEvent> for Claims {
 impl EventHandler<BlockBurnEvent> for Claims {
     fn handle(&self, _: Server, mut event: EventData<BlockBurnEvent>) -> EventData<BlockBurnEvent> {
         let pos = event.block_pos;
-        event.cancelled |= !self.public_landing(&event.target_world.get_id(), pos.x, pos.z);
+        event.cancelled |= !self.public_landing(&event.target_world.get_dimension(), pos.x, pos.z);
         event
     }
 }
@@ -484,14 +502,7 @@ impl EventHandler<EntityDamageByEntityEvent> for Claims {
             .iter()
             .find(|player| player.as_entity().get_id() == event.entity_id as u32);
         if let (Some(attacker), Some(defender)) = (attacker, defender) {
-            event.cancelled |= [attacker, defender].into_iter().any(|player| {
-                let (x, _, z) = player.get_position();
-                self.in_spawn(
-                    &player.get_world().get_id(),
-                    x.floor() as i32,
-                    z.floor() as i32,
-                )
-            });
+            event.cancelled |= self.player_in_spawn(attacker) || self.player_in_spawn(defender);
         }
         event
     }
@@ -524,7 +535,7 @@ impl CommandHandler for ClaimCommand {
             .ok_or_else(|| error("Команда доступна игроку в мире."))?;
         let (x, _, z) = player.get_position();
         let key = Chunk::at(
-            player.get_world().get_id(),
+            player.get_world().get_dimension(),
             x.floor() as i32,
             z.floor() as i32,
         );
