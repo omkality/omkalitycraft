@@ -158,7 +158,12 @@ class PackCard(QFrame):
         description.setProperty("muted", True)
         layout.addWidget(description)
         credits = QHBoxLayout()
-        credits.addWidget(external_label("Авторы сборки", profile.project_url))
+        credits.addWidget(
+            external_label(
+                "Авторы сборки" if profile.loader == "forge" else "Авторы сервера",
+                profile.project_url,
+            )
+        )
         translation = (
             external_label(profile.translation_label, profile.translation_url)
             if profile.translation_url
@@ -169,7 +174,8 @@ class PackCard(QFrame):
         )
         credits.addWidget(translation, 1)
         layout.addLayout(credits)
-        layout.addLayout(self._requirements_row(profile))
+        if profile.requirements is not None or profile.loader == "forge":
+            layout.addLayout(self._requirements_row(profile))
         self._requirements_dialog: RequirementsDialog | None = None
         self.memory = MemoryControl(
             profile, machine or MemorySnapshot.read(), requested_mb
@@ -291,10 +297,12 @@ class PackCard(QFrame):
         )
         self.version_link = external_label(version, profile.version_url)
         heading.addWidget(self.version_link)
-        detail = QLabel(
-            f"Minecraft {profile.minecraft}  ·  Forge"
-            + (" " + profile.forge_version if profile.forge_version else "")
-        )
+        version_detail = f"Minecraft Java {profile.minecraft}"
+        if profile.loader == "forge":
+            version_detail = f"Minecraft {profile.minecraft}  ·  Forge"
+            if profile.forge_version:
+                version_detail += " " + profile.forge_version
+        detail = QLabel(version_detail)
         detail.setProperty("muted", True)
         heading.addWidget(detail)
         header.addLayout(heading, 1)

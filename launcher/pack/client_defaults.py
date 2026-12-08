@@ -137,6 +137,9 @@ def initial_platform_options(release: Release) -> dict[str, str]:
         and release.platform.startswith("macos-")
     ):
         return dict(DJ2_MACOS_OPTIONS)
+    if release.pack_id == "pumpkin" and release.minecraft == "26.3":
+        # The vanilla first-run dialog otherwise takes precedence over quick play.
+        return {"version": "5023", "onboardAccessibility": "false"}
     return {}
 
 

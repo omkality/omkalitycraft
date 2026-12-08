@@ -29,10 +29,10 @@ class OwnerPanel:
         self.path = path
         self.private = load_operator_config(path).private
 
-    def _core(self, server):
+    def _require_world_reset(self, server):
         config = load_operator_config(self.path)
-        if server not in config.servers or server in config.game_consoles:
-            raise ValueError("Эта команда Core недоступна на выбранном сервере")
+        if not owner_world_reset.supports(config, server):
+            raise ValueError("Операция недоступна на выбранном сервере")
 
     def overview(self, server=None):
         """Read the configured servers, host metrics and recent operation states."""
@@ -80,8 +80,7 @@ class OwnerPanel:
 
     def worlds(self, server, dimension=None):
         """Read the world catalog or inspect one selected dimension."""
-        if server not in load_operator_config(self.path).recovery_consoles:
-            raise ValueError("Для этого сервера пока нет настроенного плана вайпа.")
+        self._require_world_reset(server)
         return owner_world_reset.run(
             self.path, server, "inspect", "", catalog=True, dimension=dimension
         )
@@ -90,7 +89,7 @@ class OwnerPanel:
         self, server, dimension, confirmation, progress: Callable[[str, str], None]
     ):
         """Run or resume a reset bound to the exact inspected state."""
-        self._core(server)
+        self._require_world_reset(server)
         if not re.fullmatch(r"[a-f0-9]{64}", confirmation):
             raise ValueError("Неверное подтверждение вайпа")
         return owner_world_reset.run(

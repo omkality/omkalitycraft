@@ -54,4 +54,32 @@ views {
     project.control.backup -> project.archives 'Проверяет ZIP перед подтверждением'
     project.control.backup -> project.control.broker 'Возвращает время, размер и путь к архиву'
   }
+  dynamic view worldReset {
+    title 'Подтверждённый вайп мира'
+    alt {
+      when 'Через Telegram' {
+        owner -> telegram 'Выбирает сервер, измерение и подтверждает вайп'
+        telegram -> project.bot 'Передаёт подтверждение'
+        project.bot -> project.control.broker 'Передаёт выбранное измерение'
+      }
+      else 'Через терминал' {
+        owner -> project.tui 'Выбирает сервер, измерение и подтверждает вайп'
+        project.tui -> project.control.broker 'Передаёт выбранное измерение'
+      }
+    }
+    project.control.broker -> project.control.backup 'Проверяет привязку подтверждения и получает полную копию'
+    project.control.backup -> project.archives 'Проверяет ZIP до замены сохранения'
+    project.control.broker -> project.control.forge 'Передаёт подтверждённую операцию адаптеру'
+    alt {
+      when 'DJ2' {
+        project.control.forge -> project.dj2 'Готовит новый том Forge 1.12.2 и проверяет запуск'
+      }
+      else 'CTE2' {
+        project.control.forge -> project.cte2 'Устанавливает сохранение Forge 1.20.1 и открывает вход после проверки'
+      }
+      else 'Pumpkin' {
+        project.control.forge -> project.pumpkin 'Запускает сервер после сохранения и проверки безопасного переноса'
+      }
+    }
+  }
 }

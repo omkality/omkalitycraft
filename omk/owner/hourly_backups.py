@@ -142,14 +142,14 @@ def _copy_snapshot_file(source: Path, destination: Path, record: dict) -> None:
             raise WorldChanged("World file changed during snapshot capture")
 
 
-def _capture_snapshot(world, snapshot):
+def _capture_snapshot(world, snapshot, read_input=inventory):
     options = {
         "world_name": world.name,
         "max_expanded_bytes": WORLD_MAX,
         "path_policy": "linux-server",
     }
     try:
-        files = inventory(world, **options)
+        files = read_input(world, **options)
         size = sum(row["bytes"] for row in files.values())
         required = size + 2 * MAX_MANIFEST_BYTES + len(files) * 2048
         # At most a snapshot and a ZIP coexist here. The store gets its
@@ -160,14 +160,14 @@ def _capture_snapshot(world, snapshot):
             raise OSError("Недостаточно свободного места для копии")
         for name, record in files.items():
             _copy_snapshot_file(world.parent / name, snapshot / name, record)
-        if inventory(world, **options) != files:
+        if read_input(world, **options) != files:
             raise WorldChanged("World changed during snapshot capture")
         return files
     except FileNotFoundError as error:
         raise WorldChanged("World file disappeared during snapshot capture") from error
 
 
-def _package(world, folder, stage, verify_source):
+def _package(world, folder, stage, verify_source, *, read_input=inventory):
     pending = folder / "incoming.zip"
     # An interrupted run may leave this one private staging file. The owner
     # lock is held throughout, and this file has never been published.
@@ -177,7 +177,7 @@ def _package(world, folder, stage, verify_source):
     stage("copying")
     try:
         with _snapshot_directory(folder) as snapshot:
-            files = _capture_snapshot(world, snapshot)
+            files = _capture_snapshot(world, snapshot, read_input)
             verify_source()
             with pending.open("xb") as output:
                 pending.chmod(0o600)

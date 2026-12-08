@@ -1,5 +1,5 @@
 [Unit]
-Description=Collect OmkalityCraft Forge TPS (%i) every 15 seconds
+Description=Collect OmkalityCraft game TPS (%i) every 15 seconds
 
 [Timer]
 OnBootSec=15s

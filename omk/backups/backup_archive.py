@@ -19,6 +19,8 @@ LINUX_SAVED_DATA = {
     ("DIM17", "data", "atum:ruin.dat"),
     ("DIM17", "data", "atum:tomb.dat"),
     ("Dim-Aether", "data", "aether_legacy:cold_aercloud.dat"),
+    ("data", "goblintraders:goblin_trader_spawner.dat"),
+    ("DIM-1", "data", "goblintraders:vein_goblin_trader_spawner.dat"),
 }
 
 
@@ -41,7 +43,7 @@ def validate_path_policy(value):
 def backup_path_parts(name, *, path_policy) -> list[str]:
     """Split a safe entry path using the caller's validated backup path policy."""
     parts = name.split("/") if isinstance(name, str) else []
-    # DJ2's Forge serializers use namespaced filenames in these Linux saves.
+    # The deployed Forge packs use these namespaced filenames in Linux saves.
     namespaced = path_policy == "linux-server" and tuple(parts[1:]) in LINUX_SAVED_DATA
     if (
         not parts
@@ -50,7 +52,7 @@ def backup_path_parts(name, *, path_policy) -> list[str]:
             part in ("", ".", "..")
             or len(part.encode("utf-8")) > 255
             or any(ord(c) < 32 or c in '\\*?"<>|' for c in part)
-            or (":" in part and (not namespaced or index != 3))
+            or (":" in part and (not namespaced or index != len(parts) - 1))
             or part.endswith((".", " "))
             or (path_policy == "portable" and RESERVED.match(part))
             for index, part in enumerate(parts)

@@ -38,7 +38,7 @@ model {
         description 'TUF проверяет метаданные и архив. Лаунчер проверяет комплектность версии, восстанавливает файлы из проверенного ZIP и сохраняет пригодную предыдущую версию.'
       }
       runner = component 'Запуск Java' {
-        description 'Стартует нужную версию Java и профиль Forge. authlib-injector использует ту же игровую сессию.'
+        description 'Запускает Java с профилем Forge или vanilla. Для Pumpkin берёт адрес подключения из подписанного манифеста. authlib-injector использует игровую сессию Drasl.'
       }
       diagnostics = component 'Диагностика клиента' {
         description 'Сохраняет краткий отчёт в локальную очередь и отправляет с игровым токеном в HTTPS origin игровой сессии.'
@@ -77,8 +77,15 @@ model {
       technology 'Minecraft 1.20.1 / Forge'
       description 'Игровой сервер CTE2. Настройки сборки, правила KubeJS и резервные копии Simple Backups.'
     }
+    pumpkin = container 'Pumpkin' {
+      technology 'Minecraft 26.3 / Rust'
+      description 'Отдельный сервер Pumpkin. WASM-плагин обслуживает дома, телепорты, приваты и защиту спавна.'
+    }
     worlds = storage 'Миры и журналы Forge' {
       description 'Раздельные тома DJ2 и CTE2. Время последней игры определяется по записям входа и выхода.'
+    }
+    pumpkinWorlds = storage 'Миры Pumpkin' {
+      description 'Сохранение Minecraft, данные игроков, дома и приваты.'
     }
     archives = storage 'Архивы миров на VPS' {
       description 'DJ2 хранит проверенные снимки, CTE2 хранит отдельные архивы Simple Backups.'
@@ -104,11 +111,11 @@ model {
       access = component 'Приглашения и модерация' {
         description 'Drasl выпускает приглашения и управляет блокировками учётных записей. Временные ограничения применяют адаптеры серверов.'
       }
-      forge = component 'Адаптеры Forge' {
-        description 'Обращаются к консолям по loopback. DJ2 использует OmkalityCore. CTE2 использует штатные команды Forge и KubeJS.'
+      forge = component 'Игровые адаптеры' {
+        description 'Обращаются к консолям по loopback. DJ2 использует OmkalityCore, CTE2 использует Forge и KubeJS, стенд Pumpkin использует MSMP и WASM.'
       }
       backup = component 'Копирование миров' {
-        description 'Запускает выбранный способ создания архива. Подтверждает результат после проверки архива.'
+        description 'Проверяет и публикует архив. Перед вайпом общего или отдельного измерения проверяет полную копию. Игровые адаптеры подготавливают безопасный перенос, устанавливают сохранение и проверяют запуск.'
       }
       exports = component 'Выгрузка файлов владельца' {
         description 'Читает приватные краш-отчёты и открывает завершённые ZIP из списка копий выбранного сервера.'
@@ -140,6 +147,8 @@ model {
   project.reports -> project.incidents 'Сохраняет очищенный отчёт'
   project.dj2 -> project.auth 'Проверяет вход Yggdrasil'
   project.cte2 -> project.auth 'Проверяет вход Yggdrasil'
+  project.pumpkin -> project.auth 'Проверяет вход Yggdrasil'
+  project.pumpkin -> project.pumpkinWorlds 'Сохраняет миры и данные игроков'
   project.dj2 -> project.worlds 'Сохраняет мир DJ2'
   project.cte2 -> project.worlds 'Сохраняет мир CTE2'
   project.cte2 -> project.archives 'Создаёт архив Simple Backups'
@@ -165,8 +174,10 @@ model {
   project.control.access -> project.control.forge 'Передаёт серверные ограничения и кик'
   project.control.forge -> project.dj2 'Обращается к адаптеру OmkalityCore'
   project.control.forge -> project.cte2 'Обращается к консоли Forge и адаптеру KubeJS'
+  project.control.forge -> project.pumpkin 'Вызывает MSMP и запускает штатную остановку через systemd'
   project.control.backup -> project.control.forge 'Запрашивает сохранение или штатную копию'
-  project.control.backup -> project.worlds 'Снимает проверяемую копию DJ2'
+  project.control.backup -> project.worlds 'Снимает проверяемые копии Forge'
+  project.control.backup -> project.pumpkinWorlds 'Снимает проверяемую копию и обновляет сохранение после вайпа'
   project.control.backup -> project.archives 'Проверяет и публикует завершённый архив'
   project.control.exports -> project.incidents 'Читает и выгружает выбранный отчёт'
   project.control.exports -> project.archives 'Открывает только завершённый архив из списка'
