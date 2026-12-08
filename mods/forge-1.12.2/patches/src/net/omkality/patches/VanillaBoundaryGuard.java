@@ -3,6 +3,7 @@ package net.omkality.patches;
 import java.lang.reflect.*;
 import java.util.List;
 import org.apache.logging.log4j.Logger;
+import net.omkality.SpawnProtection;
 import net.omkality.api.CoreServices;
 
 /** Exact 1.12.2 native mutations only. FTB owns live, dimension-aware authority. */
@@ -16,6 +17,11 @@ public final class VanillaBoundaryGuard {
     private static Field remote,sticky;
     private static Object facingProperty,air;
     private static Class<?> movingTile;
+
+    /** Consult the server claim integration when native mob AI chooses a block. */
+    public static boolean isProtectedSpawn(Object world, Object target) {
+        return SpawnProtection.protectsBlock(world, target);
+    }
 
     private static Method m(Class<?> type,String name,Class<?>... args) throws Exception {
         Method result=type.getDeclaredMethod(name,args);result.setAccessible(true);return result;
