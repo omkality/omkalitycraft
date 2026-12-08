@@ -68,6 +68,9 @@ internal static class OwnerTerminal
         private readonly ManualResetEvent stop = new ManualResetEvent(false);
         private readonly object gate = new object();
         private Process active;
+        private Process transfer;
+        private Thread downloadWorker;
+        private string downloadFolder;
         private string saveError;
 
         internal OwnerReports(ProcessStartInfo start, string folder)
@@ -114,6 +117,8 @@ internal static class OwnerTerminal
                                     try { CopyBackupPath(line.Substring(10)); }
                                     catch (ExternalException) { }
                                 }
+                                else if (line.StartsWith("DOWNLOAD ", StringComparison.Ordinal))
+                                    StartDownload(line.Substring(9));
                                 else if (line.Length != 0)
                                     Save(line);
                             }
@@ -132,6 +137,136 @@ internal static class OwnerTerminal
                 catch (Win32Exception) { }
                 if (stop.WaitOne(3000))
                     return;
+            }
+        }
+
+        private void StartDownload(string encoded)
+        {
+            if (encoded.Length > 5200 || !Regex.IsMatch(encoded, @"\A[A-Za-z0-9+/]+={0,2}\z"))
+                return;
+            lock (gate)
+            {
+                if (stop.WaitOne(0) || downloadWorker != null && downloadWorker.IsAlive)
+                    return;
+                downloadWorker = new Thread(() => Download(encoded)) { IsBackground = true };
+                downloadWorker.SetApartmentState(ApartmentState.STA);
+                downloadWorker.Start();
+            }
+        }
+
+        private void Download(string encoded)
+        {
+            try
+            {
+                using (var dialog = new FolderBrowserDialog())
+                {
+                    dialog.Description = "Выбери папку для файла OmkalityCraft";
+                    if (downloadFolder != null)
+                        dialog.SelectedPath = downloadFolder;
+                    if (dialog.ShowDialog() != DialogResult.OK || stop.WaitOne(0))
+                        return;
+                    downloadFolder = dialog.SelectedPath;
+                }
+
+                var request = Child(start.FileName, start.Arguments + " " + encoded,
+                    start.EnvironmentVariables["SSH_AUTH_SOCK"]);
+                request.CreateNoWindow = true;
+                request.RedirectStandardOutput = true;
+                request.RedirectStandardError = true;
+                string path;
+                using (var process = new Process { StartInfo = request })
+                {
+                    lock (gate)
+                    {
+                        if (stop.WaitOne(0))
+                            return;
+                        process.Start();
+                        transfer = process;
+                    }
+                    try
+                    {
+                        process.ErrorDataReceived += delegate {};
+                        process.BeginErrorReadLine();
+                        path = SaveTransfer(process, downloadFolder);
+                    }
+                    finally
+                    {
+                        lock (gate)
+                        {
+                            Kill(process);
+                            transfer = null;
+                        }
+                    }
+                }
+                if (!stop.WaitOne(0))
+                    MessageBox.Show("Файл сохранён.\n" + path, "OmkalityCraft", MessageBoxButtons.OK);
+            }
+            catch (IOException error) { DownloadFailed(error); }
+            catch (Win32Exception error) { DownloadFailed(error); }
+            catch (UnauthorizedAccessException error) { DownloadFailed(error); }
+        }
+
+        private void DownloadFailed(Exception error)
+        {
+            if (!stop.WaitOne(0))
+                MessageBox.Show("Не удалось скачать файл.\n" + error.Message,
+                    "OmkalityCraft", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        private static string SaveTransfer(Process process, string selectedFolder)
+        {
+            var stream = process.StandardOutput.BaseStream;
+            var header = new StringBuilder();
+            int symbol;
+            while ((symbol = stream.ReadByte()) != '\n')
+            {
+                if (symbol < 32 || symbol > 126 || header.Length >= 180)
+                    throw new IOException("Сервер не подтвердил файл.");
+                header.Append((char)symbol);
+            }
+            var fields = Regex.Match(header.ToString(), @"\AOMK-FILE ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) ([0-9]{1,19})\z");
+            long remaining;
+            if (!fields.Success || !Int64.TryParse(fields.Groups[2].Value, out remaining) || remaining <= 0)
+                throw new IOException("Сервер передал неверный размер файла.");
+            var name = fields.Groups[1].Value;
+            var destination = Path.Combine(selectedFolder, name);
+            if (File.Exists(destination))
+            {
+                destination = Path.Combine(selectedFolder, Path.GetFileNameWithoutExtension(name) +
+                    "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + Path.GetExtension(name));
+            }
+            var temporary = Path.Combine(selectedFolder, ".omk-" + Guid.NewGuid().ToString("N") + ".part");
+            bool created = false;
+            try
+            {
+                var buffer = new byte[256 * 1024];
+                using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+                {
+                    created = true;
+                    while (remaining > 0)
+                    {
+                        int count = stream.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
+                        if (count == 0)
+                            throw new EndOfStreamException("Передача файла прервалась.");
+                        output.Write(buffer, 0, count);
+                        remaining -= count;
+                    }
+                    if (stream.ReadByte() != -1 || !process.WaitForExit(30000) || process.ExitCode != 0)
+                        throw new IOException("Передача файла не подтверждена.");
+                    output.Flush(true);
+                }
+                File.Move(temporary, destination);
+                created = false;
+                return destination;
+            }
+            finally
+            {
+                if (created)
+                {
+                    try { File.Delete(temporary); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
             }
         }
 
@@ -201,9 +336,13 @@ internal static class OwnerTerminal
         {
             stop.Set();
             lock (gate)
+            {
                 if (active != null)
                     Kill(active);
-            if (worker.Join(3000))
+                if (transfer != null)
+                    Kill(transfer);
+            }
+            if (worker.Join(3000) && (downloadWorker == null || downloadWorker.Join(500)))
                 stop.Dispose();
             if (saveError != null)
                 Console.Error.WriteLine("Не удалось сохранить файл " + saveError);

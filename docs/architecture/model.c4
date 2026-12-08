@@ -110,8 +110,8 @@ model {
       backup = component 'Копирование миров' {
         description 'Запускает выбранный способ создания архива. Подтверждает результат после проверки архива.'
       }
-      exports = component 'Просмотр крашей' {
-        description 'Читает приватный журнал. Подготавливает ограниченную выгрузку выбранного отчёта.'
+      exports = component 'Выгрузка файлов владельца' {
+        description 'Читает приватные краш-отчёты и открывает завершённые ZIP из списка копий выбранного сервера.'
       }
     }
     metrics = container 'Метрики хоста и игр' {
@@ -146,15 +146,17 @@ model {
 
   owner -> telegram 'Нажимает кнопки в личном чате'
   owner -> project.tui 'Открывает SSH-терминал'
+  owner -> project.edge 'Скачивает большой ZIP через одноразовую HTTPS-ссылку'
+  project.edge -> project.bot 'Передаёт запрос на скачивание по loopback'
   telegram -> project.bot 'Передаёт события'
-  project.bot -> telegram 'Редактирует сообщение панели'
+  project.bot -> telegram 'Редактирует панель и отправляет выбранные документы'
   project.bot -> project.control.broker 'Вызов через закрытый Unix-сокет'
-  project.tui -> project.control.broker 'Передаёт аргументы CLI, читает JSON'
+  project.tui -> project.control.broker 'Вызывает CLI и скачивает файлы по SSH'
   project.control.broker -> project.control.profiles 'Запрашивает список игроков'
   project.control.broker -> project.control.access 'Управляет приглашениями и ограничениями'
   project.control.broker -> project.control.forge 'Открывает серверный раздел'
   project.control.broker -> project.control.backup 'Запрашивает архив'
-  project.control.broker -> project.control.exports 'Открывает журнал крашей'
+  project.control.broker -> project.control.exports 'Открывает выбранный отчёт или ZIP'
   project.control.broker -> project.metrics 'Читает текущие замеры и историю'
   project.control.profiles -> project.auth 'Получает игровые профили'
   project.control.profiles -> project.worlds 'Читает сохранённые события входа'
@@ -167,6 +169,7 @@ model {
   project.control.backup -> project.worlds 'Снимает проверяемую копию DJ2'
   project.control.backup -> project.archives 'Проверяет и публикует завершённый архив'
   project.control.exports -> project.incidents 'Читает и выгружает выбранный отчёт'
+  project.control.exports -> project.archives 'Открывает только завершённый архив из списка'
   project.metrics -> project.dj2 'Собирает измерения DJ2'
   project.metrics -> project.cte2 'Собирает измерения CTE2'
   offsite -> project.archives 'Получает готовые архивы DJ2 и сверяет SHA-256'
