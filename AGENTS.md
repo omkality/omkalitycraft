@@ -47,6 +47,23 @@ Read `docs/DEVELOPMENT.md` and `CHANGELOG.md` before changing the architecture.
   Do not delete/wipe worlds, reset schemas or flush live services.
 - Do not claim a profile, security control or mod works before the relevant real test passes.
   Distinguish transport/API checks from Minecraft client/server checks.
+- When adding a server or pack to the launcher, run the common acceptance checks against its
+  real runtime and the advertised client, with disposable worlds and ordinary player accounts:
+  - Install and join through the launcher. Check the expected player identity and skin, language,
+    commands and permissions. Verify homes across restart, both outcomes of teleport requests,
+    and a safe random teleport. Confirm ordinary play outside spawn and denied player damage,
+    mob block damage and unauthorized edits in the protected areas.
+  - Run the shared owner actions through TUI and Telegram, including player presence, TPS,
+    invitations, moderation, saving, crash-report delivery and archive downloads. Check loaders
+    and the final outcome for actions that take time.
+  - Verify and read back a full archive made while the server is running. Check success on the
+    VPS when the offsite receiver is available or unavailable. If a stop depends on a backup,
+    force a backup failure on the test stand and confirm the server keeps running.
+  - Test each supported partial wipe on a copy, including safe transfer of online and offline
+    players from the target dimension and preservation of inventories and other dimensions.
+    On a separate disposable world, run a full Overworld wipe and confirm all dimensions,
+    inventories, achievements and progress are reset after a verified pre-wipe backup.
+    Keep live worlds outside these tests. Record results and unverified paths in the issue or PR.
 - Add gameplay protection for reproduced failures in the supported profile. Preserve native
   allowed behavior and item counts/NBT; require ordinary-use controls alongside denial/fault
   cases. Block-only assertions do not prove item conservation. Avoid speculative guards and
