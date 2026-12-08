@@ -1,0 +1,21 @@
+:root {
+  --sl-color-accent-high: #b6eafb;
+  --sl-color-accent: #1c8cae;
+  --sl-color-accent-low: #142f3e;
+  --sl-content-width: 62rem;
+}
+
+:root[data-theme="light"] {
+  --sl-color-accent-high: #07394d;
+  --sl-color-accent: #056b8b;
+  --sl-color-accent-low: #d3eff9;
+}
+
+.architecture-diagram {
+  margin: 1.5rem 0 2rem;
+  padding: clamp(0.35rem, 1.5vw, 0.9rem);
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 0.65rem;
+  background: var(--sl-color-bg-sidebar);
+  overflow: hidden;
+}

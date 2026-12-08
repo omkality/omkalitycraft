@@ -10,6 +10,38 @@ fn parse(v: &serde_json::Value) -> bool {
 }
 
 #[test]
+fn overview_accepts_dj2_first_and_rejects_duplicate_servers() {
+    let mut value = demo();
+    value["server_ids"] = serde_json::json!(["dj2", "cte2"]);
+    value["console_servers"] = serde_json::json!(["cte2"]);
+    let overview = Overview::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
+    assert_eq!(overview.server_ids, ["dj2", "cte2"]);
+
+    value["server_ids"] = serde_json::json!(["dj2", "cte2", "dj2"]);
+    assert!(!parse(&value));
+}
+
+#[test]
+fn project_overview_puts_a_space_between_pumpkin_and_tps() {
+    let mut value = demo();
+    value["server_ids"] = serde_json::json!(["dj2", "pumpkin"]);
+    value["selected_server"] = serde_json::json!("pumpkin");
+    value["metrics"][3]["value"] = serde_json::json!(20.0);
+    let mut app = App::new(false);
+    app.overview = Some(Overview::parse(&serde_json::to_vec(&value).unwrap()).unwrap());
+    let mut terminal = Terminal::new(TestBackend::new(120, 35)).unwrap();
+    terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+    let screen = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect::<String>();
+    assert!(screen.contains("PUMPKIN 20.0 TPS"));
+}
+
+#[test]
 fn rejects_drift_and_inconsistent_operation_state() {
     assert!(parse(&demo()));
     for (key, value) in [

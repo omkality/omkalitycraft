@@ -1,0 +1,17 @@
+---
+import type { LikeC4ViewId } from "likec4:react";
+import InteractiveDiagram from "./InteractiveDiagram.tsx";
+
+interface Props {
+  viewId: LikeC4ViewId;
+  walkthrough?: boolean;
+}
+
+const { viewId, walkthrough = false } = Astro.props;
+---
+
+<figure class="architecture-diagram not-content">
+  <InteractiveDiagram client:only="react" viewId={viewId} walkthrough={walkthrough}>
+    <p slot="fallback">Загружается диаграмма…</p>
+  </InteractiveDiagram>
+</figure>

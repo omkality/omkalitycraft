@@ -15,11 +15,20 @@
 | `mods/` | Исходники Forge Core, DJ2Fix и клиентских компонентов |
 | `profiles/` | Профили серверов и настройки сборки |
 | `deploy/` | Compose и примеры настроек окружения |
+| `docs/architecture/` и `docs/src/content/docs/` | Модель LikeC4 и статьи статической документации |
 | `tests/` | `unit`, `ui`, `integration` и общие фикстуры в `fixtures` |
 
 Точки входа — `uv run omk` и `uv run python -m api`. Публичные репозитории
 содержат исходники, профили и шаблоны. Рабочие конфиги, ключи, игровые миры и
 артефакты сборок хранятся вне Git.
+
+## Архитектурная документация
+
+`npm --prefix docs ci --ignore-scripts` устанавливает зависимости из lock-файла.
+`npm --prefix docs run dev` открывает сайт на loopback. Перед отправкой изменений
+выполните `npm --prefix docs run build`. Эта команда проверяет модель LikeC4,
+локальные ссылки и якоря. GitHub Actions публикует проверенную сборку после
+push в `dev`. [GitHub Pages](https://omkality.github.io/omkalitycraft/)
 
 ## Локальная проверка
 
@@ -45,4 +54,5 @@ Qt и игровые сценарии выполняйте последоват�
 | Сборка лаунчера и публикация пакета | [Релизы](RELEASES.md) |
 | Операции владельца | [TUI](OWNER_TUI.md), [CLI](ADMIN.md) |
 | Forge и игровая приёмка | [Моды](../mods/README.md), [матрица проверок](GAME_TEST_MATRIX.md) |
+| Локальная сборка Minecraft на Rust | [Тест Pumpkin](PUMPKIN_PREVIEW.md) |
 | История изменений | [CHANGELOG](../CHANGELOG.md), [журнал разработки до 0.3.3](https://github.com/omkality/omkalitycraft/blob/820fc8dac3e452755cd2c97d2b23ad73fb4e7f88/docs/DEVELOPMENT.md) |

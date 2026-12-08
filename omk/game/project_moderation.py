@@ -1,7 +1,9 @@
 """Owner-written restrictions read by every game server in a project."""
 
+import json
 import os
 import re
+import tempfile
 import time
 import unicodedata
 from collections.abc import Generator
@@ -16,7 +18,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from omk.accounts.account_recovery import _locked as account_lock
-from omk.labs.recovery.recovery_console import ConsoleError, command, online_players
+from omk.labs.recovery.recovery_console import ConsoleError, command
 from omk.owner.admin import (
     _client,
     _private_path,
@@ -25,8 +27,10 @@ from omk.owner.admin import (
     load_operator_config,
     revoke_invite_reference,
 )
-from omk.owner.admin_maintenance import credential
+from omk.owner.admin_maintenance import credential, game_credential
+from omk.owner.game_adapter import is_pumpkin, player_roster
 from omk.owner.panels.owner_moderation import duration_seconds
+from omk.shared.fs import resolved
 
 DIRECTORY = "project-moderation"
 STATE = "restrictions.tsv"
@@ -39,6 +43,10 @@ MAX_SECONDS = 31536000
 NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
 TIMESTAMP = re.compile(r"[1-9][0-9]{0,11}")
 REVERSALS = {"unban": "ban", "unmute": "mute"}
+FORGE_RULES = "kubejs/config/omk-project-moderation.json"
+FORGE_RECEIPT = "kubejs/config/omk-project-moderation.applied.json"
+PUMPKIN_RULES = "plugins/data/omkality-utilities/project-moderation.json"
+PUMPKIN_RECEIPT = "plugins/data/omkality-utilities/project-moderation.applied.json"
 
 
 @dataclass(frozen=True)
@@ -274,7 +282,12 @@ def _find_player(config, store, player, result):
         if registered is None:
             raise Refused("profile_not_found")
     endpoints = {
-        server: credential(config, server) for server in sorted(config.servers)
+        server: (
+            game_credential(config, server)
+            if server in config.game_consoles
+            else credential(config, server)
+        )
+        for server in sorted(config.servers)
     }
     if not endpoints:
         raise Refused("invalid_request")
@@ -282,10 +295,11 @@ def _find_player(config, store, player, result):
     def inspect(item):
         server, (endpoint, password) = item
         try:
-            proof = command(endpoint, password, "list omk-moderation project")
-            if proof.strip() != f"OMK_PROJECT_MODERATION_V1 {store}":
-                raise Refused("inconsistent_servers")
-            return server, online_players(command(endpoint, password, "list uuids"))
+            if server not in config.game_consoles:
+                proof = command(endpoint, password, "list omk-moderation project")
+                if proof.strip() != f"OMK_PROJECT_MODERATION_V1 {store}":
+                    raise Refused("inconsistent_servers")
+            return server, player_roster(endpoint, password, command)
         except OSError, ConsoleError:
             return server, None
 
@@ -307,6 +321,82 @@ def _find_player(config, store, player, result):
     if len(matches) != 1:
         raise Refused("ambiguous" if matches else "player_offline")
     return next(iter(matches.items()))
+
+
+def _game_rule_file(path, payload):
+    if path != resolved(path) or not path.parent.is_dir():
+        raise ValueError("Invalid game moderation directory")
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            pending = Path(file.name)
+            file.write(payload)
+            file.flush()
+            os.fsync(file.fileno())
+        pending.chmod(0o644)
+        pending.replace(path)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+
+
+def _game_has_revision(path, expected):
+    if path != resolved(path):
+        return False
+    try:
+        with path.open("rb") as file:
+            return json.loads(file.read(512)) == expected
+    except OSError, ValueError:
+        return False
+
+
+def _sync_games(config, result):
+    if not config.game_consoles:
+        return
+    store, entries = _read(config.private)
+    receipt = {"store": store, "revision": uuid4().hex}
+    payload = json.dumps(
+        {
+            **receipt,
+            "bans": {
+                entry.uuid: {"expires": entry.expires, "reason": entry.reason}
+                for entry in entries.values()
+                if entry.kind == "ban"
+            },
+            "mutes": {
+                entry.uuid: entry.expires
+                for entry in entries.values()
+                if entry.kind == "mute"
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    waiting = {}
+    for server, endpoint in config.game_consoles.items():
+        root = config.servers[server]
+        rules, applied = (
+            (PUMPKIN_RULES, PUMPKIN_RECEIPT)
+            if is_pumpkin(endpoint)
+            else (FORGE_RULES, FORGE_RECEIPT)
+        )
+        try:
+            _game_rule_file(root / rules, payload)
+            waiting[server] = root / applied
+        except OSError, ValueError:
+            if server not in result.unreachable:
+                result.unreachable.append(server)
+    deadline = time.monotonic() + 4
+    while waiting and time.monotonic() < deadline:
+        waiting = {
+            server: path
+            for server, path in waiting.items()
+            if not _game_has_revision(path, receipt)
+        }
+        if waiting:
+            time.sleep(0.1)
+    result.unreachable.extend(
+        server for server in waiting if server not in result.unreachable
+    )
 
 
 def _discard_temporary_ban(root, store, entries, profile, result):
@@ -452,6 +542,8 @@ def run(path, action, player, *, duration="", reason="", confirmed=False, profil
                 raise Refused("invalid_request")
             _, created = initialize(config.private)
             result.effect = "applied" if created else "none"
+            with _lock(config.private):
+                _sync_games(config, result)
         elif action == "revoke-invite":
             if (
                 not confirmed
@@ -468,6 +560,7 @@ def run(path, action, player, *, duration="", reason="", confirmed=False, profil
             seconds = _requested_seconds(action, player, duration, reason, confirmed)
             with _lock(config.private):
                 _update(config, result, seconds, reason, profile)
+                _sync_games(config, result)
             result.effect = "applied"
         result.ok = True
     except Refused as error:

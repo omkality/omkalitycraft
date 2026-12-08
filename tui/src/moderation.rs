@@ -28,11 +28,7 @@ impl Action {
     }
 
     pub fn scope(&self) -> &str {
-        if self.project() {
-            "Весь проект"
-        } else {
-            &self.server
-        }
+        "Весь проект"
     }
 }
 
@@ -42,6 +38,7 @@ pub struct Receipt {
     schema_version: u32,
     action: String,
     server_id: Option<String>,
+    target_server: Option<String>,
     unreachable: Option<Vec<String>>,
     pub command: String,
     pub player: String,
@@ -67,6 +64,9 @@ impl Receipt {
         };
         if v.schema_version != 1
             || !bound
+            || v.target_server
+                .as_deref()
+                .is_some_and(|id| v.command != "kick" || !crate::protocol::valid_server(id))
             || v.command != request.command
             || v.player != request.player
             || !matches!(v.effect.as_str(), "none" | "applied" | "unknown")
@@ -117,7 +117,10 @@ impl Receipt {
         let permanent_ban = self.command == "ban" && self.ok && self.expires_at.is_none();
         format!(
             "Область: {}\nИгрок: {}\nДействие: {}\n\n{}{}{}",
-            self.server_id.as_deref().unwrap_or("Весь проект"),
+            self.target_server
+                .as_deref()
+                .or(self.server_id.as_deref())
+                .unwrap_or("Весь проект"),
             self.player,
             self.command,
             if permanent_ban {

@@ -95,7 +95,7 @@ class ClientDefaults:
     initial_options: tuple[tuple[str, str], ...] = ()
 
     @classmethod
-    def parse(cls, value: dict):
+    def parse(cls, value: dict) -> ClientDefaults:
         """Validate and decode the initial settings before they reach the instance."""
         if not isinstance(value, dict) or set(value) - {
             "required_resourcepacks",

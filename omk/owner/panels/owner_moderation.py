@@ -1,4 +1,4 @@
-"""Owner-only, single-shot moderation of players through Core 1.12.2."""
+"""Owner-only, single-shot moderation across configured Minecraft servers."""
 
 import base64
 import json
@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from omk.owner.admin import load_operator_config
+from omk.owner.game_adapter import kick_player, player_roster
 from omk.owner.owner_result import ServerId
 
 
@@ -34,6 +35,9 @@ class ModerationResult(BaseModel):
     server_id: ServerId
     command: Literal["kick", "ban", "mute", "unban"]
     player: str = Field(max_length=16)
+    target_server: ServerId | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     ok: bool
     effect: Literal["none", "applied", "unknown"]
     expires_at: int | None = None
@@ -148,7 +152,72 @@ def kick_for_maintenance(config, server, reason):
                 )
 
 
-def run(path, server, action, player, *, duration="", reason="", confirmed=False):
+def _project_target(config, player):
+    from omk.labs.recovery.recovery_console import (  # noqa: PLC0415
+        command,
+    )
+    from omk.owner.admin_maintenance import game_credential  # noqa: PLC0415
+
+    matches, unavailable = [], False
+    for candidate in config.servers:
+        try:
+            endpoint, password = game_credential(config, candidate)
+            online = player_roster(endpoint, password, command)
+        except OSError, RuntimeError, ValueError, KeyError:
+            unavailable = True
+            continue
+        matches.extend(
+            (candidate, endpoint, password, uid, name)
+            for uid, name in online.items()
+            if name.casefold() == player.casefold()
+        )
+    if len(matches) == 1:
+        return matches[0], None
+    return None, (
+        "changed" if matches else "unavailable" if unavailable else "player_offline"
+    )
+
+
+def kick_native(endpoint, password, identity, reason):
+    """Disconnect the current player using the configured game adapter."""
+    from omk.labs.recovery.recovery_console import (  # noqa: PLC0415
+        command,
+    )
+
+    return kick_player(endpoint, password, identity, reason, command)
+
+
+def _validate_request(
+    config, server, action, player, duration, reason, confirmed, project
+):
+    if server not in config.servers or action not in {"kick", "ban", "mute", "unban"}:
+        raise ValueError("Invalid server or action")
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,16}", player):
+        raise ValueError("Invalid player")
+    if (action in {"kick", "unban"} and duration) or (
+        action == "ban" and not confirmed
+    ):
+        raise ValueError("Ban requires explicit confirmation")
+    if project and action != "kick":
+        raise ValueError("Only kicks use project-wide online routing")
+    if len(reason) > 128 or any(
+        unicodedata.category(c).startswith("C") or c == "§" for c in reason
+    ):
+        raise ValueError("Invalid reason")
+    return duration_seconds(duration) if action in {"ban", "mute"} else 0
+
+
+def run(
+    path,
+    server,
+    action,
+    player,
+    *,
+    duration="",
+    reason="",
+    confirmed=False,
+    project=False,
+):
     result = {
         "server_id": server,
         "command": action,
@@ -158,39 +227,37 @@ def run(path, server, action, player, *, duration="", reason="", confirmed=False
     }
     try:
         config = load_operator_config(path)
-        if server not in config.servers or action not in {
-            "kick",
-            "ban",
-            "mute",
-            "unban",
-        }:
-            raise ValueError("Invalid server or action")
-        if not re.fullmatch(r"[A-Za-z0-9_]{1,16}", player):
-            raise ValueError("Invalid player")
-        seconds = duration_seconds(duration) if action in {"ban", "mute"} else 0
-        if (action in {"kick", "unban"} and duration) or (
-            action == "ban" and not confirmed
-        ):
-            raise ValueError("Ban requires explicit confirmation")
         reason = reason or "Owner moderation"
-        if len(reason) > 128 or any(
-            unicodedata.category(c).startswith("C") or c == "§" for c in reason
-        ):
-            raise ValueError("Invalid reason")
+        seconds = _validate_request(
+            config, server, action, player, duration, reason, confirmed, project
+        )
         from omk.labs.recovery.recovery_console import (  # noqa: PLC0415
             command,
-            online_players,
         )
-        from omk.owner.admin_maintenance import credential  # noqa: PLC0415
+        from omk.owner.admin_maintenance import (  # noqa: PLC0415
+            credential,
+            game_credential,
+        )
 
-        endpoint, password = credential(config, server)
+        if not project:
+            endpoint, password = (
+                game_credential(config, server)
+                if action == "kick"
+                else credential(config, server)
+            )
     except Exception:
         return ModerationResult(**result, error="invalid_request").model_dump(
             mode="json"
         )
     try:
         nonce = uuid4().hex
-        if action == "unban":
+        if project:
+            target, error = _project_target(config, player)
+            if target is None:
+                return ModerationResult(**result, error=error).model_dump(mode="json")
+            server, endpoint, password, uid, name = target
+            result["target_server"] = server
+        elif action == "unban":
             target = _banned_target(command, endpoint, password, player, nonce)
             if target is None:
                 return ModerationResult(**result, error="not_banned").model_dump(
@@ -198,7 +265,7 @@ def run(path, server, action, player, *, duration="", reason="", confirmed=False
                 )
             uid, name, encoded = target
         else:
-            online = online_players(command(endpoint, password, "list uuids"))
+            online = player_roster(endpoint, password, command)
             targets = [
                 (uid, name)
                 for uid, name in online.items()
@@ -209,7 +276,16 @@ def run(path, server, action, player, *, duration="", reason="", confirmed=False
                     mode="json"
                 )
             uid, name = targets[0]
+        if action != "unban":
             uid = str(UUID(str(uid)))
+            if action == "kick" and server in config.game_consoles:
+                result["effect"] = "unknown"
+                if not kick_native(endpoint, password, uid, reason):
+                    return ModerationResult(**result, error="refused").model_dump(
+                        mode="json"
+                    )
+                result.update(ok=True, effect="applied", target_server=server)
+                return ModerationResult(**result).model_dump(mode="json")
             encoded = (
                 base64.urlsafe_b64encode(reason.encode("utf-8"))
                 .decode("ascii")

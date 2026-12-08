@@ -104,16 +104,68 @@ pub fn copy_clipboard(code: &str, deadline: Instant) -> std::io::Result<bool> {
 
 #[cfg(not(windows))]
 pub fn queue_clipboard(socket: &std::path::Path, code: &str) -> std::io::Result<bool> {
-    use std::io::Write;
-
     if !crate::protocol::valid_invite_code(code) {
         return Ok(false);
     }
+    queue_clipboard_buffer(socket, "omk-invite-clipboard", code)
+}
+
+#[cfg(not(windows))]
+pub fn queue_backup_path(socket: &std::path::Path, path: &str) -> std::io::Result<bool> {
+    if path.len() > 512
+        || !path.starts_with('/')
+        || !path.ends_with(".zip")
+        || !path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        || path.split('/').any(|part| matches!(part, "." | ".."))
+    {
+        return Ok(false);
+    }
+    queue_clipboard_buffer(socket, "omk-backup-clipboard", path)
+}
+
+#[cfg(not(windows))]
+pub fn queue_file_download(
+    socket: &std::path::Path,
+    ticket: &str,
+    selection: &[String],
+) -> std::io::Result<bool> {
+    let value = serde_json::to_string(selection)?;
+    if value.len() > 3900 {
+        return Ok(false);
+    }
+    queue_clipboard_buffer(socket, "omk-file-download", &format!("{ticket} {value}"))
+}
+
+#[cfg(not(windows))]
+pub fn file_download_status(socket: &std::path::Path, cancel: &AtomicBool) -> Option<String> {
+    const STATUS: &str = "omk-file-download-status";
+    let mut reader = Command::new("/usr/bin/tmux");
+    reader
+        .arg("-S")
+        .arg(socket)
+        .args(["show-buffer", "-b", STATUS]);
+    let (data, ok) = capture_limit(reader, cancel, Duration::from_secs(2), 128, None).ok()?;
+    if !ok {
+        return None;
+    }
+    String::from_utf8(data).ok()
+}
+
+#[cfg(not(windows))]
+fn queue_clipboard_buffer(
+    socket: &std::path::Path,
+    buffer: &str,
+    value: &str,
+) -> std::io::Result<bool> {
+    use std::io::Write;
+
     let mut child = OwnedChild(
         Command::new("/usr/bin/tmux")
             .arg("-S")
             .arg(socket)
-            .args(["load-buffer", "-b", "omk-invite-clipboard", "-"])
+            .args(["load-buffer", "-b", buffer, "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -124,7 +176,7 @@ pub fn queue_clipboard(socket: &std::path::Path, code: &str) -> std::io::Result<
         .stdin
         .take()
         .ok_or_else(|| std::io::Error::other("Clipboard input unavailable"))?
-        .write_all(code.as_bytes())?;
+        .write_all(value.as_bytes())?;
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         if let Some(status) = child.0.try_wait()? {
@@ -370,7 +422,7 @@ impl Backend {
                 if a.project() {
                     command.arg("project-moderation");
                 } else {
-                    command.args(["moderation", "--server", &a.server]);
+                    command.args(["moderation", "--server", &a.server, "--project-kick"]);
                 }
                 command.args([
                     "--command",
@@ -390,7 +442,7 @@ impl Backend {
                 }
             }
             Request::Overview(server, _) => {
-                command.arg("overview");
+                command.args(["overview", "--project"]);
                 if let Some(server) = server {
                     if !valid_server(server) {
                         return Err("Неверный сервер".into());
@@ -413,6 +465,8 @@ impl Backend {
                             | "tps"
                             | "save"
                             | "backup-status"
+                            | "backups"
+                            | "backup-create"
                     )
                 {
                     return Err("Неверная команда".into());
@@ -420,10 +474,13 @@ impl Backend {
                 command.args(["console", "--server", server, "--command", action]);
                 if action == "save" {
                     command.arg("--confirm-save");
+                } else if action == "backup-create" {
+                    command.arg("--confirm-backup");
                 }
             }
         }
         let timeout = match &request {
+            Request::Console { command, .. } if command == "backup-create" => 3600,
             Request::WorldReset(a) if a.mutating() => 24 * 60 * 60,
             Request::Moderation(action, _) if action.permanent_ban() => 120,
             Request::Moderation(..) => 25,

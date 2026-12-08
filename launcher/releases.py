@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from packaging.version import Version
 
 from launcher.pack.client_policy import JOURNEYMAP_PREFERENCES_CONFIGS, ClientDefaults
+from launcher.pumpkin_preview import PREVIEW_MINIMUM, PUMPKIN, VANILLA_MAIN
 from launcher.version import VERSION
 from omk.shared.content_policy import is_private_path
 from omk.shared.fs import resolved
@@ -226,7 +227,19 @@ class Release:
         try:
             minimum = _minimum_launcher(payload)
             generation = _pack_generation(payload)
-            if payload["loader"] != "forge" or payload["platform"] not in PLATFORMS:
+            loader = payload["loader"]
+            if (
+                loader not in ("forge", "vanilla")
+                or payload["platform"] not in PLATFORMS
+            ):
+                raise ValueError
+            if loader == "vanilla" and (
+                payload["pack_id"] != PUMPKIN.id
+                or payload["minecraft"] != PUMPKIN.minecraft
+                or generation is None
+                or minimum is None
+                or Version(minimum) < Version(PREVIEW_MINIMUM)
+            ):
                 raise ValueError
             if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", payload["pack_id"]):
                 raise ValueError
@@ -254,7 +267,7 @@ class Release:
                 )
                 if path.casefold() not in names:
                     raise ValueError
-            _validate_launch_paths(launch, names, minimum)
+            _validate_launch_paths(launch, names, minimum, loader)
             safe_path(launch["natives"])
             safe_path(launch["assets"])
             return cls(
@@ -276,14 +289,20 @@ class Release:
 
 
 def _validate_launch_paths(
-    launch: dict[str, Any], names: set[str], minimum: str | None
+    launch: dict[str, Any],
+    names: set[str],
+    minimum: str | None,
+    loader: str,
 ) -> None:
     main_class = launch["main_class"]
     classpath = launch["classpath"]
     if not isinstance(classpath, list) or not 1 <= len(classpath) <= 500:
         raise ValueError("Invalid launcher classpath")
     module_path = launch.get("module_path", [])
-    if main_class == FORGE_BOOTSTRAP_MAIN:
+    if loader == "vanilla":
+        if main_class != VANILLA_MAIN or "module_path" in launch:
+            raise ValueError("Invalid vanilla client entry point")
+    elif main_class == FORGE_BOOTSTRAP_MAIN:
         if (
             minimum is None
             or Version(minimum) < Version(MODULAR_FORGE_MINIMUM)

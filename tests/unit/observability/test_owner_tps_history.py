@@ -1,12 +1,17 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from omk.cli import main
+from omk.labs.recovery.recovery_console import ConsoleConfig
 from omk.owner.admin import _write_private
-from omk.owner.panels import owner_tps_history as history
+from omk.owner.panels import (
+    console_tps_samples as samples,
+    owner_tps_history as history,
+)
 from tests.fixtures.unit.observability.owner_metrics import endpoint
 from tests.fixtures.unit.owner.operator_commands import config
 
@@ -25,6 +30,36 @@ def test_zero_remains_a_measurement_and_absent_or_nan_points_remain_gaps():
     )
     assert len(points) == 61
     assert [p.tps for p in points[:4]] == [0.0, None, None, 20.0]
+
+
+def test_standalone_forge_history_tracks_samples_without_a_prometheus_target(
+    tmp_path, monkeypatch
+):
+    settings, path = config(tmp_path)
+    settings = replace(
+        settings,
+        servers={**settings.servers, "cte2": tmp_path / "cte2"},
+        game_consoles={
+            "cte2": ConsoleConfig(25575, "unused", adapter="forge120-rcon-v1")
+        },
+    )
+    monkeypatch.setattr(history, "load_operator_config", lambda _: settings)
+    monkeypatch.setattr(samples, "game_credential", lambda *_: ("console", "private"))
+    monkeypatch.setattr(
+        samples,
+        "command",
+        lambda *_, **kw: "Overall: Mean tick time: 1.0 ms. Mean TPS: 20.0",
+    )
+    monkeypatch.setattr(samples.time, "time", lambda: 950)
+    samples.sample(settings, "cte2")
+    monkeypatch.setattr(samples.time, "time", lambda: 1000)
+    samples.sample(settings, "cte2")
+    result = history.TpsHistory.model_validate(history.run(path, "cte2"))
+    assert result.ok and result.state == "partial"
+    values = {point.timestamp: point.tps for point in result.points}
+    assert values[945] is None
+    assert values[950] == values[975] == values[1000] == 20
+    assert values[980] is None
 
 
 @pytest.mark.parametrize(

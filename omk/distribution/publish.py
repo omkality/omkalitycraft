@@ -58,6 +58,7 @@ def build_release(
     key: Ed25519PrivateKey,
     minimum_launcher_version: str | None = None,
     generation: int | None = None,
+    loader: str = "forge",
 ) -> dict[str, Any]:
     if generation is not None:
         if not valid_generation(generation):
@@ -95,7 +96,7 @@ def build_release(
             "pack_id": pack_id,
             "version": version,
             "minecraft": minecraft,
-            "loader": "forge",
+            "loader": loader,
             "platform": platform,
             "files": files,
             "launch": launch,

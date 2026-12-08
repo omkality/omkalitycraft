@@ -32,3 +32,12 @@ credential_file = "dj2-rcon.json"
 # host = "127.0.0.1"
 # port = 25681
 # credential_file = "cte2-rcon.json"
+
+# [servers.pumpkin]
+# root = "../games/pumpkin"
+#
+# [servers.pumpkin.console]
+# adapter = "pumpkin-msmp-v1"
+# host = "127.0.0.1"
+# port = 25689
+# credential_file = "pumpkin-msmp.json"

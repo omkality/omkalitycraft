@@ -66,6 +66,7 @@ from launcher.widgets import BusyButton
 from omk.accounts import MIN_PASSWORD_LENGTH
 from omk.accounts.drasl import DraslClient, DraslError
 from omk.observability.diagnostics import event, failure
+from omk.shared.profiles import ServerProfile
 
 
 def label(text: str, *, muted: bool = False) -> QLabel:
@@ -208,6 +209,8 @@ class LauncherWindow(QMainWindow):
         update_warning: str = "",
         status_origin: str | None = None,
         discord_application_id: str | None = None,
+        preview: ServerProfile | None = None,
+        include_pumpkin: bool = False,
     ) -> None:
         super().__init__()
         self._painted = False
@@ -248,7 +251,7 @@ class LauncherWindow(QMainWindow):
         layout.addLayout(title_header())
         self.pages = QStackedWidget()
         self.auth_page = self._auth_page()
-        self.home_page = self._home_page(installer)
+        self.home_page = self._home_page(installer, preview, include_pumpkin)
         for page in [self.auth_page, self.home_page]:
             self.pages.addWidget(page)
         layout.addWidget(self.pages, 1)
@@ -262,7 +265,12 @@ class LauncherWindow(QMainWindow):
         layout.addWidget(self.progress)
         layout.addWidget(SocialFooter(update_warning))
         self.setCentralWidget(root)
-        self._setup_server_status(status_origin)
+        self._setup_server_status(
+            status_origin,
+            runner.default_server
+            if preview is not None and runner is not None
+            else None,
+        )
         self._setup_installation(installer, runner)
         if auto_restore:
             QTimer.singleShot(0, self._restore)
@@ -274,10 +282,13 @@ class LauncherWindow(QMainWindow):
             self._painted = True
             QTimer.singleShot(0, self, self.first_painted.emit)
 
-    def _setup_server_status(self, origin: str | None) -> None:
+    def _setup_server_status(
+        self, origin: str | None, preview_target: tuple[str, int] | None
+    ) -> None:
         self.server_status = ServerStatusController(
             self,
             origin=origin,
+            preview_target=preview_target,
             active=lambda: (
                 self.isVisible() and self.pages.currentWidget() == self.home_page
             ),
@@ -384,10 +395,17 @@ class LauncherWindow(QMainWindow):
         tabs.addTab(signup, "Первый вход")
         return page
 
-    def _home_page(self, installer: Installer | None) -> Dashboard:
+    def _home_page(
+        self,
+        installer: Installer | None,
+        preview: ServerProfile | None,
+        include_pumpkin: bool,
+    ) -> Dashboard:
         page = Dashboard(
             self.preferences,
             instance_directory=getattr(installer, "directory", None),
+            preview=preview,
+            include_pumpkin=include_pumpkin,
         )
         page.message.connect(self.status_message)
         self.greeting = page.greeting

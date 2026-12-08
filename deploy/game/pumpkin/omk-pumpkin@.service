@@ -1,0 +1,24 @@
+[Unit]
+Description=OmkalityCraft Pumpkin %i
+After=network.target
+
+[Service]
+Type=exec
+User=omk-pumpkin
+Group=omk-pumpkin
+WorkingDirectory=/srv/omkalitycraft-games/%i
+ExecStart=/srv/omkalitycraft-games/%i/pumpkin
+Environment=TZ=UTC
+UMask=0027
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=150
+MemoryMax=4G
+CPUQuota=350%
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/omkalitycraft-games/%i
+
+[Install]
+WantedBy=multi-user.target

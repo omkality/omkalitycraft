@@ -54,7 +54,7 @@ def _private_path(root: Path, value: str) -> Path:
 
 def _server_console(entry, private, adapter):
     console = ConsoleConfig(**entry)
-    if console.adapter != adapter:
+    if console.adapter not in adapter:
         raise AdminError("Unsupported console adapter")
     _private_path(private, console.credential_file)
     return console
@@ -92,8 +92,8 @@ def load_operator_config(path: Path) -> OperatorConfig:
         folder = Path(entry["root"])
         servers[name] = resolved(folder if folder.is_absolute() else private / folder)
         for field_name, adapter, consoles in (
-            ("recovery", "omk-core112-rcon-v1", recovery_consoles),
-            ("console", "forge120-rcon-v1", game_consoles),
+            ("recovery", {"omk-core112-rcon-v1"}, recovery_consoles),
+            ("console", {"forge120-rcon-v1", "pumpkin-msmp-v1"}, game_consoles),
         ):
             if field_name in entry:
                 consoles[name] = _server_console(entry[field_name], private, adapter)
@@ -434,6 +434,7 @@ def _add_tui_operation_parsers(actions):
     moderation.add_argument("--duration", default="")
     moderation.add_argument("--reason", default="")
     moderation.add_argument("--confirm-ban", action="store_true")
+    moderation.add_argument("--project-kick", action="store_true")
     project = actions.add_parser("project-moderation", help="Project-wide moderation")
     project.add_argument(
         "--command",
@@ -462,6 +463,37 @@ def _add_tui_operation_parsers(actions):
     world_reset.add_argument("--catalog", action="store_true")
     world_reset.add_argument("--world", type=int)
     world_reset.add_argument("--stream-progress", action="store_true")
+
+
+def _add_console_parsers(actions):
+    overview = actions.add_parser(
+        "overview", help="Read-only owner TUI overview (separate schema)"
+    )
+    overview.add_argument("--server", type=_console_server)
+    overview.add_argument(
+        "--project", action="store_true", help="Include every game's metrics"
+    )
+    console = actions.add_parser("console", help="Fixed owner RCON commands")
+    console.add_argument("--server", required=True, type=_console_server)
+    console.add_argument(
+        "--command",
+        dest="console_command",
+        required=True,
+        choices=[
+            "players",
+            "roster",
+            "permanent-bans",
+            "invites",
+            "player-names",
+            "tps",
+            "save",
+            "backup-status",
+            "backups",
+            "backup-create",
+        ],
+    )
+    console.add_argument("--confirm-save", action="store_true")
+    console.add_argument("--confirm-backup", action="store_true")
 
 
 def add_admin_commands(sub):
@@ -497,29 +529,8 @@ def add_admin_commands(sub):
         help="Opt into the versioned backup/restore/maintenance result contract",
     )
     actions = admin.add_subparsers(dest="admin_action", required=True)
-    overview = actions.add_parser(
-        "overview", help="Read-only owner TUI overview (separate schema)"
-    )
-    overview.add_argument("--server", type=_console_server)
+    _add_console_parsers(actions)
     _add_monitoring_parsers(actions)
-    console = actions.add_parser("console", help="Fixed owner RCON commands")
-    console.add_argument("--server", required=True, type=_console_server)
-    console.add_argument(
-        "--command",
-        dest="console_command",
-        required=True,
-        choices=[
-            "players",
-            "roster",
-            "permanent-bans",
-            "invites",
-            "player-names",
-            "tps",
-            "save",
-            "backup-status",
-        ],
-    )
-    console.add_argument("--confirm-save", action="store_true")
     _add_tui_operation_parsers(actions)
     add_recovery_parser(actions)
     add_backup_parser(actions)
@@ -682,6 +693,7 @@ def _run_tui_action(args):
             duration=args.duration,
             reason=args.reason,
             confirmed=args.confirm_ban,
+            project=getattr(args, "project_kick", False),
         )
     if args.admin_action == "tps-history":
         from omk.owner.panels.owner_tps_history import run  # noqa: PLC0415
@@ -694,13 +706,18 @@ def _run_tui_action(args):
     if args.admin_action == "console":
         from omk.owner.panels.owner_console import run  # noqa: PLC0415
 
-        return run(
-            args.config, args.server, args.console_command, confirmed=args.confirm_save
+        confirmed = (
+            getattr(args, "confirm_backup", False)
+            if args.console_command == "backup-create"
+            else args.confirm_save
         )
+        return run(args.config, args.server, args.console_command, confirmed=confirmed)
     if args.admin_action == "overview":
         from omk.owner.panels.owner_overview import run  # noqa: PLC0415
 
-        return run(args.config, args.server)
+        return run(
+            args.config, args.server, include_all=getattr(args, "project", False)
+        )
     return result
 
 

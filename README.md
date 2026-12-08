@@ -2,8 +2,9 @@
 
 [![Проверки dev](https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml/badge.svg?branch=dev&event=push)](https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml?query=branch%3Adev+event%3Apush)
 
-Два Minecraft-сервера сообщества в одном лаунчере. Выберите Divine Journey 2 RU
-2.23.4 или Craft to Exile 2 RU 2.1.4. Для регистрации нужно приглашение.
+В одном лаунчере доступны Divine Journey 2 RU 2.23.4 и Craft to Exile 2 RU 2.1.4.
+В версии для Windows x64 также доступен Pumpkin, Minecraft Java 26.3 на сервере
+с движком на Rust. Для регистрации нужно приглашение.
 
 ## Как начать играть
 
@@ -22,11 +23,13 @@
 игровые файлы сохраняются при обновлении.
 
 - [Системные требования DJ2](docs/CLIENT_REQUIREMENTS.md)
+- [Системные требования Pumpkin](docs/PUMPKIN_PREVIEW.md#системные-требования)
 - [Команды и правила DJ2](docs/commands/dj2/README.md)
 - [Журналы и файлы диагностики](docs/LOGGING.md)
 
 ## Для владельца и разработчиков
 
+- [Документация и схемы LikeC4](https://omkality.github.io/omkalitycraft/)
 - [Терминал владельца, приглашения, модерация и вайп](docs/OWNER_TUI.md)
 - [Развёртывание и обслуживание](deploy/README.md)
 - [Сборка, публикация и автообновление](docs/RELEASES.md)
