@@ -965,19 +965,25 @@ class OwnerBot:
         )
         if world is None:
             raise ValueError("Измерение больше недоступно.")
-        title = f"{server.upper()} · {world['name']} (DIM{dimension})"
+        title = f"{server.upper()} · {world['name']}"
+        if result.get("mode") != "forge120-dimension":
+            title += f" (DIM{dimension})"
         stage = result["stage"]
-        native = result.get("mode") == "pumpkin-dimension"
-        description = WORLD_STAGE.get(
-            stage, WORLD_PREPARE[dimension == 0 and not native]
-        )
-        if native and stage == "prepare":
-            description += (
-                "\nДома и приваты в выбранном измерении будут удалены. "
-                "Координаты игроков сохранятся."
-            )
+        description = WORLD_STAGE.get(stage, WORLD_PREPARE[dimension == 0])
+        if (
+            result.get("mode") in {"pumpkin-dimension", "forge120-dimension"}
+            and stage == "prepare"
+        ):
+            description = world["description"]
+            if result["mode"] == "pumpkin-dimension":
+                description += "\nДома и приваты затронутых измерений будут удалены."
         diagnostic = result.get("diagnostic", "")
-        text = f"{title}\n{world['description']}\n\n{description}\n{diagnostic}"
+        detail = (
+            f"{world['description']}\n\n"
+            if not description.startswith(world["description"])
+            else ""
+        )
+        text = f"{title}\n{detail}{description}\n{diagnostic}"
         rows = [[button("К списку миров", self.worlds)], *self.back()]
         if (
             result["ok"]

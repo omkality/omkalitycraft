@@ -17,6 +17,7 @@ from omk.labs.recovery.recovery_console import (
 from omk.shared.fs import regular
 
 PUMPKIN = "pumpkin-msmp-v1"
+FORGE120 = "forge120-rcon-v1"
 FORGE_ACTIONS = {"players": "list uuids", "tps": "forge tps", "save": "save-all flush"}
 _NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
 
