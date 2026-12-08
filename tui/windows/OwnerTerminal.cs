@@ -4,10 +4,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32.SafeHandles;
 
 internal static class OwnerTerminal
 {
@@ -224,7 +226,10 @@ internal static class OwnerTerminal
                 }
 
                 ReportDownload(id, "opening");
-                var request = Child(start.FileName, "-n " + start.Arguments + " " + encoded,
+                byte[] selection = Convert.FromBase64String(encoded);
+                bool backup = Regex.IsMatch(Encoding.UTF8.GetString(selection), @"\A\[\s*""backup""\s*,");
+                var request = Child(start.FileName,
+                    "-n " + start.Arguments + " " + encoded + (backup ? " --checksum" : ""),
                     start.EnvironmentVariables["SSH_AUTH_SOCK"]);
                 request.CreateNoWindow = true;
                 request.RedirectStandardOutput = true;
@@ -242,7 +247,7 @@ internal static class OwnerTerminal
                     {
                         process.ErrorDataReceived += delegate {};
                         process.BeginErrorReadLine();
-                        SaveTransfer(process, downloadFolder, (received, total) =>
+                        SaveTransfer(process, downloadFolder, backup, stop, 900000, 30000, 30000, (received, total) =>
                             ReportDownload(id, String.Format(CultureInfo.InvariantCulture,
                                 "copying {0} {1}", received, total)));
                     }
@@ -257,28 +262,87 @@ internal static class OwnerTerminal
                 }
                 ReportDownload(id, "done", true);
             }
+            catch (ArchiveIntegrityException) { ReportDownload(id, "corrupt", true); }
+            catch (TimeoutException) { ReportDownload(id, "timeout", true); }
+            catch (OperationCanceledException) { ReportDownload(id, "cancelled", true); }
+            catch (FormatException) { ReportDownload(id, "error", true); }
             catch (IOException) { ReportDownload(id, "error", true); }
             catch (Win32Exception) { ReportDownload(id, "error", true); }
             catch (UnauthorizedAccessException) { ReportDownload(id, "error", true); }
         }
 
-        private static void SaveTransfer(Process process, string selectedFolder, Action<long, long> progress)
+        private sealed class ArchiveIntegrityException : IOException { }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool PeekNamedPipe(SafeFileHandle pipe, IntPtr buffer, int capacity,
+            IntPtr read, out int available, IntPtr left);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool ReadFile(SafeFileHandle pipe, [Out] byte[] buffer,
+            int count, out int received, IntPtr overlapped);
+
+        private static int ReadPipe(SafeFileHandle pipe, byte[] buffer, int count,
+            WaitHandle cancelled, Stopwatch clock, int timeout)
         {
-            var stream = process.StandardOutput.BaseStream;
-            var header = new StringBuilder();
-            int symbol;
-            while ((symbol = stream.ReadByte()) != '\n')
+            while (true)
             {
-                if (symbol < 32 || symbol > 126 || header.Length >= 180)
+                if (cancelled.WaitOne(0))
+                    throw new OperationCanceledException();
+                if (clock.ElapsedMilliseconds >= timeout)
+                    throw new TimeoutException();
+
+                int available;
+                if (!PeekNamedPipe(pipe, IntPtr.Zero, 0, IntPtr.Zero, out available, IntPtr.Zero))
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    if (error == 109 || error == 232)  // The writer closed its pipe.
+                        return 0;
+                    throw new Win32Exception(error);
+                }
+                if (available > 0)
+                {
+                    int received;
+                    // This is the only reader. Read no more than is already in the pipe.
+                    if (!ReadFile(pipe, buffer, Math.Min(count, available), out received, IntPtr.Zero))
+                        throw new Win32Exception(Marshal.GetLastWin32Error());
+                    return received;
+                }
+                cancelled.WaitOne(10);
+            }
+        }
+
+        private static void SaveTransfer(Process process, string selectedFolder, bool backup,
+            WaitHandle cancelled, int headerTimeout, int idleTimeout, int completionTimeout,
+            Action<long, long> progress)
+        {
+            var stream = (FileStream)process.StandardOutput.BaseStream;
+            var pipe = stream.SafeFileHandle;
+            var buffer = new byte[256 * 1024];
+            var header = new StringBuilder();
+            var deadline = Stopwatch.StartNew();
+            while (true)
+            {
+                if (ReadPipe(pipe, buffer, 1, cancelled, deadline, headerTimeout) == 0)
+                    throw new IOException("Сервер закрыл передачу до заголовка.");
+                int symbol = buffer[0];
+                if (symbol == '\n')
+                    break;
+                if (symbol < 32 || symbol > 126 || header.Length >= 235)
                     throw new IOException("Сервер не подтвердил файл.");
                 header.Append((char)symbol);
             }
-            var fields = Regex.Match(header.ToString(), @"\AOMK-FILE ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) ([0-9]{1,19})\z");
+            if (header.ToString() == "OMK-ERROR backup_integrity")
+                throw new ArchiveIntegrityException();
+            var fields = Regex.Match(header.ToString(),
+                @"\AOMK-FILE ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) ([0-9]{1,19})(?: ([a-f0-9]{64}))?\z");
             long remaining;
             if (!fields.Success || !Int64.TryParse(fields.Groups[2].Value, out remaining) || remaining <= 0)
                 throw new IOException("Сервер передал неверный размер файла.");
             long total = remaining;
             var name = fields.Groups[1].Value;
+            var expected = fields.Groups[3].Value;
+            if (backup && expected.Length == 0)
+                throw new ArchiveIntegrityException();
             var destination = Path.Combine(selectedFolder, name);
             if (File.Exists(destination))
             {
@@ -289,15 +353,16 @@ internal static class OwnerTerminal
             bool created = false;
             try
             {
-                var buffer = new byte[256 * 1024];
-                using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+                using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
                 {
                     created = true;
                     var clock = Stopwatch.StartNew();
                     progress(0, total);
                     while (remaining > 0)
                     {
-                        int count = stream.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
+                        deadline.Restart();
+                        int count = ReadPipe(pipe, buffer, (int)Math.Min(remaining, buffer.Length),
+                            cancelled, deadline, idleTimeout);
                         if (count == 0)
                             throw new EndOfStreamException("Передача файла прервалась.");
                         output.Write(buffer, 0, count);
@@ -308,10 +373,32 @@ internal static class OwnerTerminal
                             clock.Restart();
                         }
                     }
-                    if (stream.ReadByte() != -1 || !process.WaitForExit(30000) || process.ExitCode != 0)
+                    deadline.Restart();
+                    if (ReadPipe(pipe, buffer, 1, cancelled, deadline, completionTimeout) != 0)
+                        throw new IOException("Передача файла не подтверждена.");
+                    while (!process.HasExited)
+                    {
+                        if (cancelled.WaitOne(10))
+                            throw new OperationCanceledException();
+                        if (deadline.ElapsedMilliseconds >= completionTimeout)
+                            throw new TimeoutException();
+                    }
+                    if (process.ExitCode != 0)
                         throw new IOException("Передача файла не подтверждена.");
                     output.Flush(true);
+                    if (expected.Length != 0)
+                    {
+                        output.Position = 0;
+                        using (var sha256 = SHA256.Create())
+                        {
+                            var actual = BitConverter.ToString(sha256.ComputeHash(output)).Replace("-", "");
+                            if (!String.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                                throw new ArchiveIntegrityException();
+                        }
+                    }
                 }
+                if (cancelled.WaitOne(0))
+                    throw new OperationCanceledException();
                 File.Move(temporary, destination);
                 created = false;
             }

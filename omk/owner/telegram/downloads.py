@@ -9,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import BoundedSemaphore, Lock, Thread
 from urllib.parse import urlsplit
 
+from omk.owner.backup_integrity import BackupIntegrityError
+
 PREFIX = "/owner-download/"
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 PORT = 18002
@@ -127,6 +129,12 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     for chunk in file.chunks():
                         self.wfile.write(chunk)
+            except BackupIntegrityError:
+                if not started:
+                    message = "Целостность копии не подтверждена. Выбери другой архив.".encode()
+                    with suppress(OSError):
+                        self._send(409, len(message), "text/plain; charset=utf-8")
+                        self.wfile.write(message)
             except OSError, ValueError:
                 if not started:
                     with suppress(OSError):

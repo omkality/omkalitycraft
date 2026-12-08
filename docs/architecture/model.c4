@@ -111,7 +111,7 @@ model {
         description 'Запускает выбранный способ создания архива. Подтверждает результат после проверки архива.'
       }
       exports = component 'Выгрузка файлов владельца' {
-        description 'Читает приватные краш-отчёты и открывает завершённые ZIP из списка копий выбранного сервера.'
+        description 'Читает приватные краш-отчёты и проверяет SHA-256 завершённых ZIP из списка выбранного сервера. Для CTE2 сохраняет эталон после проверки содержимого ZIP.'
       }
     }
     metrics = container 'Метрики хоста и игр' {
@@ -169,7 +169,7 @@ model {
   project.control.backup -> project.worlds 'Снимает проверяемую копию DJ2'
   project.control.backup -> project.archives 'Проверяет и публикует завершённый архив'
   project.control.exports -> project.incidents 'Читает и выгружает выбранный отчёт'
-  project.control.exports -> project.archives 'Открывает только завершённый архив из списка'
+  project.control.exports -> project.archives 'Проверяет целостность выбранного архива перед потоковой выдачей'
   project.metrics -> project.dj2 'Собирает измерения DJ2'
   project.metrics -> project.cte2 'Собирает измерения CTE2'
   offsite -> project.archives 'Получает готовые архивы DJ2 и сверяет SHA-256'

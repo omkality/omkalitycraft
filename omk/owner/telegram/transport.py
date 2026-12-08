@@ -8,6 +8,7 @@ import secrets
 from dataclasses import dataclass
 from itertools import chain
 
+from omk.owner.backup_integrity import BackupIntegrityError
 from omk.owner.export_files import ExportFile
 
 HOST = "api.telegram.org"
@@ -146,6 +147,8 @@ class Telegram:
             ):
                 raise TelegramError()
             return value["result"]
+        except BackupIntegrityError:
+            raise
         except OSError, ValueError, http.client.HTTPException:
             raise TelegramError() from None
         finally:

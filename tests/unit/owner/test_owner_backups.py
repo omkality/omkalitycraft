@@ -8,7 +8,7 @@ def test_native_backup_returns_only_the_new_complete_world(tmp_path, monkeypatch
     backups = tmp_path / "simplebackups"
     backups.mkdir()
     private = tmp_path / ".omk-admin"
-    private.mkdir()
+    private.mkdir(mode=0o700)
     incomplete = backups / "world_incomplete.zip"
     incomplete.write_bytes(b"unfinished archive")
     old = backups / "world_previous.zip"

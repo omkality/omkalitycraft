@@ -453,9 +453,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--server", required=True)
-    parser.add_argument("action", choices=("run", "export"))
+    parser.add_argument("action", choices=("run", "export", "attest-native"))
     args = parser.parse_args()
     config = load_operator_config(args.config)
+    if args.action == "attest-native":
+        from omk.owner.panels.owner_backups import attest_native  # noqa: PLC0415
+
+        failures = attest_native(config, args.server)
+        if failures:
+            print(
+                f"Native archives with failed verification: {failures}", file=sys.stderr
+            )
+        return int(bool(failures))
     if args.action == "run":
         return int(run(config, args.server) is False)
     raw = sys.stdin.readline(192)

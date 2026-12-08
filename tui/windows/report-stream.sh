@@ -3,10 +3,11 @@ set -eu
 export LC_ALL=C
 
 if (( $# )); then
-    [[ $# -eq 1 && ${#1} -le 5400 && "$1" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || exit 2
+    [[ ${#1} -le 5400 && "$1" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || exit 2
+    [[ $# -eq 1 || ( $# -eq 2 && "$2" == "--checksum" ) ]] || exit 2
     cd -- "${OMK_OWNER_SOURCE:?}"
     exec "${OMK_OWNER_PYTHON:?}" -m omk.owner.telegram --socket \
-        "${OMK_OWNER_SOCKET:-/run/omk-telegram-owner.sock}" download "$1"
+        "${OMK_OWNER_SOCKET:-/run/omk-telegram-owner.sock}" download "$@"
 fi
 
 owner_tmux() {
@@ -17,7 +18,7 @@ owner_tmux() {
 receive_download_status() {
     local status
     while IFS= read -r status; do
-        if [[ "$status" =~ ^[0-9a-f]{32}\ [0-9]{1,19}\ (choosing|opening|done|cancelled|error|busy|copying\ [0-9]{1,19}\ [0-9]{1,19})$ ]]; then
+        if [[ "$status" =~ ^[0-9a-f]{32}\ [0-9]{1,19}\ (choosing|opening|done|cancelled|error|corrupt|timeout|busy|copying\ [0-9]{1,19}\ [0-9]{1,19})$ ]]; then
             printf '%s' "$status" | owner_tmux load-buffer -b omk-file-download-status - 2>/dev/null || :
         fi
     done

@@ -12,6 +12,7 @@ from datetime import datetime
 from functools import partial
 from queue import Empty, SimpleQueue
 
+from omk.owner.backup_integrity import BackupIntegrityError
 from omk.owner.hourly_backup_schedule import MOSCOW
 from omk.owner.panels.owner_moderation import duration_seconds
 from omk.owner.telegram.transport import (
@@ -144,6 +145,7 @@ def answer_text(result):
         "owner_busy": "На сервере уже выполняется операция владельца.",
         "state_changed": "Состояние изменилось. Открой раздел заново.",
         "player_offline": "Игрок сейчас вне сервера.",
+        "backup_integrity": "Целостность копии не подтверждена. Выбери другой архив.",
     }.get(error, f"Операция недоступна ({clean(error or 'нет ответа', 160)}).")
 
 
@@ -890,8 +892,11 @@ class OwnerBot:
         )
 
     def _upload_backup(self, server, path):
-        with self.backend.download("backup", server, path) as file:
-            self.api.document_stream(self.owner, file)
+        try:
+            with self.backend.download("backup", server, path) as file:
+                self.api.document_stream(self.owner, file)
+        except BackupIntegrityError:
+            return {"ok": False, "error": "backup_integrity", "effect": "none"}
         return {"ok": True, "output": "ZIP отправлен в этот чат."}
 
     def reports(self, page=0):

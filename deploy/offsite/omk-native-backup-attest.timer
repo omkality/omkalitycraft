@@ -1,0 +1,10 @@
+[Unit]
+Description=Record integrity checks for completed CTE2 backups
+
+[Timer]
+OnCalendar=*:0/10
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
