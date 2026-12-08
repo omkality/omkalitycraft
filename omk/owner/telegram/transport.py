@@ -1,13 +1,18 @@
 """The fixed Telegram Bot API origin and the private-chat identity boundary."""
 
 import http.client
+import io
 import json
 import re
 import secrets
 from dataclasses import dataclass
+from itertools import chain
+
+from omk.owner.export_files import ExportFile
 
 HOST = "api.telegram.org"
 MAX_RESPONSE = 2 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 50_000_000
 
 
 class TelegramError(RuntimeError):
@@ -110,14 +115,18 @@ class Telegram:
             raise ValueError("Invalid BotFather token")
         self._token = token
 
-    def _call(self, method, data, content_type, *, timeout=15):
+    def _call(self, method, data, content_type, *, timeout=15, length=None):
         conn = http.client.HTTPSConnection(HOST, timeout=timeout)
         try:
             conn.request(
                 "POST",
                 f"/bot{self._token}/{method}",
                 data,
-                {"Content-Type": content_type, "User-Agent": "OmkalityCraft Owner"},
+                {
+                    "Content-Type": content_type,
+                    "User-Agent": "OmkalityCraft Owner",
+                    **({"Content-Length": str(length)} if length is not None else {}),
+                },
             )
             with conn.getresponse() as response:
                 status = response.status
@@ -223,20 +232,26 @@ class Telegram:
 
     def document(self, owner, filename, data):
         """Deliver an explicitly requested JSON or text report as a downloadable file."""
-        if (
-            not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", filename)
-            or not isinstance(data, bytes)
-            or len(data) > 128 * 1024
-        ):
+        if not isinstance(data, bytes) or len(data) > 128 * 1024:
             raise ValueError("Invalid owner document")
+        with io.BytesIO(data) as source:
+            self.document_stream(owner, ExportFile(filename, len(data), source))
+
+    def document_stream(self, owner, file: ExportFile):
+        """Upload an owner file within Telegram's hosted document limit."""
+        if not user_id(owner) or file.size > MAX_DOCUMENT_BYTES:
+            raise ValueError("Document exceeds the Telegram upload limit")
         boundary = secrets.token_hex(24)
-        payload = (
-            (
-                f'--{boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n'
-                f'{owner}\r\n--{boundary}\r\nContent-Disposition: form-data; name="document"; '
-                f'filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n'
-            ).encode()
-            + data
-            + f"\r\n--{boundary}--\r\n".encode()
+        head = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n'
+            f'{owner}\r\n--{boundary}\r\nContent-Disposition: form-data; name="document"; '
+            f'filename="{file.filename}"\r\nContent-Type: application/octet-stream\r\n\r\n'
+        ).encode()
+        tail = f"\r\n--{boundary}--\r\n".encode()
+        self._call(
+            "sendDocument",
+            chain((head,), file.chunks(), (tail,)),
+            f"multipart/form-data; boundary={boundary}",
+            length=len(head) + file.size + len(tail),
+            timeout=90,
         )
-        self._call("sendDocument", payload, f"multipart/form-data; boundary={boundary}")

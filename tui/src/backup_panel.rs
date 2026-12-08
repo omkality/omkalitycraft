@@ -9,6 +9,7 @@ use ratatui::{
 
 pub enum Input {
     Copy(String),
+    Download(String),
     Refresh,
     Create,
 }
@@ -20,10 +21,11 @@ pub struct Panel {
     confirm: Option<bool>,
     notice: String,
     reveal_path: bool,
+    downloads: bool,
 }
 
 impl Panel {
-    pub fn new(server: String) -> Self {
+    pub fn new(server: String, downloads: bool) -> Self {
         Self {
             server,
             rows: Vec::new(),
@@ -31,6 +33,7 @@ impl Panel {
             confirm: None,
             notice: String::new(),
             reveal_path: false,
+            downloads,
         }
     }
 
@@ -84,6 +87,12 @@ impl Panel {
             KeyCode::Char('n') => self.confirm = Some(false),
             KeyCode::Char('p') => self.reveal_path = !self.reveal_path,
             KeyCode::Char('r') => return Some(Input::Refresh),
+            KeyCode::Enter if self.downloads => {
+                return self
+                    .rows
+                    .get(self.selected)
+                    .map(|row| Input::Download(row.path.clone()));
+            }
             KeyCode::Char('c') | KeyCode::Enter => {
                 return self
                     .rows
@@ -129,7 +138,11 @@ impl Panel {
             if !self.notice.is_empty() {
                 lines.push(Line::from(self.notice.as_str()));
             }
-            lines.push(Line::from("↑/↓ выбрать · c копировать · p путь"));
+            lines.push(Line::from(if self.downloads {
+                "↑/↓ выбрать · Enter скачать · c копировать · p путь"
+            } else {
+                "↑/↓ выбрать · c копировать · p путь"
+            }));
             lines.push(Line::from("n создать копию · r обновить · Esc назад"));
         }
         frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);

@@ -461,7 +461,12 @@ fn interactive(
                         }
                         Ok(Reply::Console(v)) if v.command == "backups" => {
                             app.failed = !v.ok;
-                            let mut panel = backup_panel::Panel::new(v.server_id);
+                            #[cfg(not(windows))]
+                            let windows_downloads = clipboard_socket.is_some();
+                            #[cfg(windows)]
+                            let windows_downloads = false;
+                            let mut panel =
+                                backup_panel::Panel::new(v.server_id, windows_downloads);
                             if let Some(rows) = v.backups {
                                 panel.list(rows);
                             } else {
@@ -793,6 +798,22 @@ fn interactive(
                                 command: "backup-create".into(),
                             })
                         }
+                        backup_panel::Input::Download(_path) => {
+                            #[cfg(not(windows))]
+                            panel.notice(
+                                if clipboard_socket.is_some_and(|socket| {
+                                    backend::queue_file_download(
+                                        socket,
+                                        &["backup", &panel.server, &_path],
+                                    )
+                                    .unwrap_or(false)
+                                }) {
+                                    "Выбери папку в окне Windows."
+                                } else {
+                                    "Не удалось открыть скачивание."
+                                },
+                            );
+                        }
                         backup_panel::Input::Copy(path) => {
                             #[cfg(windows)]
                             {
@@ -817,10 +838,29 @@ fn interactive(
                     && let Some(action) = panel.key(shortcut)
                 {
                     drop(pending.take());
-                    request = Some(match action {
-                        client_reports::Input::Refresh => Request::ClientReports,
-                        client_reports::Input::Export(id) => Request::ExportClientReport(id),
-                    });
+                    match action {
+                        client_reports::Input::Refresh => request = Some(Request::ClientReports),
+                        client_reports::Input::Export(id) => {
+                            #[cfg(not(windows))]
+                            if let Some(socket) = clipboard_socket {
+                                panel.error(
+                                    if backend::queue_file_download(socket, &["report", &id])
+                                        .unwrap_or(false)
+                                    {
+                                        "Выбери папку в окне Windows.".into()
+                                    } else {
+                                        "Не удалось открыть скачивание.".into()
+                                    },
+                                );
+                            } else {
+                                request = Some(Request::ExportClientReport(id));
+                            }
+                            #[cfg(windows)]
+                            {
+                                request = Some(Request::ExportClientReport(id));
+                            }
+                        }
+                    }
                 }
             } else if let Some(panel) = app.restrictions_panel() {
                 let idle = pending.as_ref().is_none_or(|work| work.overview);

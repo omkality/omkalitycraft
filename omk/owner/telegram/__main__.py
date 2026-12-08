@@ -1,13 +1,17 @@
 """Pair and run the Telegram owner bot from an authenticated OS session."""
 
 import argparse
+import base64
 import getpass
+import json
+import os
 import re
 import signal
 import sys
 import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from secrets import token_urlsafe
 from threading import Event
@@ -16,8 +20,9 @@ from omk.owner.admin import AdminError, _private_path, _read_json, _write_privat
 from omk.owner.owner_access import require_private
 from omk.owner.telegram.backend import OwnerPanel
 from omk.owner.telegram.bot import OwnerBot
+from omk.owner.telegram.downloads import listen
 from omk.owner.telegram.panel import PanelState
-from omk.owner.telegram.socket_panel import SocketPanel, serve_request
+from omk.owner.telegram.socket_panel import MAX_REQUEST, SocketPanel, serve_request
 from omk.owner.telegram.transport import (
     BotIdentity,
     Telegram,
@@ -97,7 +102,7 @@ def _provision(args, private, path):
     print("Сохранена привязка Telegram к числовому ID владельца.", flush=True)
 
 
-def serve(api, identity, backend, stop, panel_state):
+def serve(api, identity, backend, stop, panel_state, *, downloads=None):
     """Run one private polling worker and drain a confirmed operation on shutdown."""
     if api.get_bot()["id"] != identity.bot_id:
         raise ValueError("Токен выдан для другого бота")
@@ -105,7 +110,9 @@ def serve(api, identity, backend, stop, panel_state):
     delay = 1
     print("Telegram owner bot ready.", flush=True)
     with ThreadPoolExecutor(max_workers=1) as worker:
-        bot = OwnerBot(api, identity, backend, worker, panel_state=panel_state)
+        bot = OwnerBot(
+            api, identity, backend, worker, panel_state=panel_state, downloads=downloads
+        )
         while not stop.is_set():
             try:
                 bot.flush_work()
@@ -137,6 +144,31 @@ def _username(value):
     return name
 
 
+def _run_bot(api, identity, backend, stop, panel_state):
+    origin = os.environ.get("OMK_TELEGRAM_DOWNLOAD_ORIGIN")
+    listener = listen(backend, origin) if origin else nullcontext(None)
+    with listener as downloads:
+        serve(api, identity, backend, stop, panel_state, downloads=downloads)
+
+
+def download(backend, encoded, output):
+    """Copy one validated owner stream to the Windows SSH bridge."""
+    if len(encoded) > MAX_REQUEST * 4 // 3:
+        raise ValueError("Invalid owner download")
+    selection = json.loads(base64.b64decode(encoded, validate=True))
+    if (
+        not isinstance(selection, list)
+        or not 2 <= len(selection) <= 3
+        or not all(isinstance(part, str) for part in selection)
+    ):
+        raise ValueError("Invalid owner download")
+    with backend.download(*selection) as file:
+        output.write(f"OMK-FILE {file.filename} {file.size}\n".encode("ascii"))
+        for chunk in file.chunks():
+            output.write(chunk)
+        output.flush()
+
+
 def main():
     """Expose local pairing, token rotation, and the optional owner service."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -155,6 +187,8 @@ def main():
     )
     modes.add_parser("serve", help="Poll Telegram for the explicitly bound user")
     modes.add_parser("broker", help="Serve one local owner socket request")
+    transfer = modes.add_parser("download", help="Stream one owner-selected file")
+    transfer.add_argument("selection")
     args = parser.parse_args()
     try:
         backend = OwnerPanel(args.config) if args.config is not None else None
@@ -162,6 +196,11 @@ def main():
             if backend is None:
                 raise ValueError("Configure the local owner backend")
             serve_request(backend, sys.stdin.buffer, sys.stdout.buffer)
+            return 0
+        if args.mode == "download":
+            if args.socket is None:
+                raise ValueError("Configure the private owner socket")
+            download(SocketPanel(args.socket), args.selection, sys.stdout.buffer)
             return 0
         private = (
             args.access_dir
@@ -190,7 +229,7 @@ def main():
 
         for signum in (signal.SIGINT, signal.SIGTERM):
             signal.signal(signum, request_stop)
-        serve(api, identity, backend, stop, PanelState(private, identity))
+        _run_bot(api, identity, backend, stop, PanelState(private, identity))
         return 0
     except (
         AdminError,

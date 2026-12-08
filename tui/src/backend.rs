@@ -126,6 +126,15 @@ pub fn queue_backup_path(socket: &std::path::Path, path: &str) -> std::io::Resul
 }
 
 #[cfg(not(windows))]
+pub fn queue_file_download(socket: &std::path::Path, selection: &[&str]) -> std::io::Result<bool> {
+    let value = serde_json::to_string(selection)?;
+    if value.len() > 3900 {
+        return Ok(false);
+    }
+    queue_clipboard_buffer(socket, "omk-file-download", &value)
+}
+
+#[cfg(not(windows))]
 fn queue_clipboard_buffer(
     socket: &std::path::Path,
     buffer: &str,

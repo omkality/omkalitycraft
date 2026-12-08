@@ -1,12 +1,15 @@
 """Adapter to the same private owner services used by the terminal."""
 
 import argparse
+import io
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from omk.game import project_moderation
 from omk.owner.admin import load_operator_config, run_admin
+from omk.owner.export_files import ExportFile, backup_file
 from omk.owner.owner_access import require_private
 from omk.owner.panels import (
     owner_console,
@@ -143,3 +146,16 @@ class OwnerPanel:
         if len(body) > 128 * 1024:
             raise ValueError("Отчёт превышает допустимый размер")
         return path.name, body
+
+    @contextmanager
+    def download(self, kind, *selection) -> Generator[ExportFile]:
+        """Stream a crash report or an inventory-selected backup to an owner client."""
+        if kind == "report" and len(selection) == 1 and isinstance(selection[0], str):
+            name, data = self.export_report(selection[0])
+            with io.BytesIO(data) as source:
+                yield ExportFile(name, len(data), source)
+        elif kind == "backup" and len(selection) == 2:
+            with backup_file(load_operator_config(self.path), *selection) as archive:
+                yield archive
+        else:
+            raise ValueError("Unknown owner download")

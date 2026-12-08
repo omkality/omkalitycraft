@@ -2,6 +2,13 @@
 set -eu
 export LC_ALL=C
 
+if (( $# )); then
+    [[ $# -eq 1 && ${#1} -le 5400 && "$1" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || exit 2
+    cd -- "${OMK_OWNER_SOURCE:?}"
+    exec "${OMK_OWNER_PYTHON:?}" -m omk.owner.telegram --socket \
+        "${OMK_OWNER_SOCKET:-/run/omk-telegram-owner.sock}" download "$1"
+fi
+
 directory=/var/lib/omkalitycraft-owner-reports
 file="$directory/OmkalityCraft-Wipe.log"
 
@@ -32,6 +39,13 @@ while :; do
         if [[ ${#path} -le 512 && "$path" =~ ^/[A-Za-z0-9._/-]+\.zip$ && "$path" != */../* && "$path" != */./* ]]; then
             printf 'CLIP_PATH '
             printf '%s' "$path" | base64 -w0
+            printf '\n'
+        fi
+    fi
+    if selection=$(tmux -L omkalitycraft-owner-tui-hourly show-buffer -b omk-file-download \; delete-buffer -b omk-file-download 2>/dev/null); then
+        if [[ -n "$selection" && ${#selection} -le 3900 ]]; then
+            printf 'DOWNLOAD '
+            printf '%s' "$selection" | base64 -w0
             printf '\n'
         fi
     fi
