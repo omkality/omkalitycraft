@@ -123,6 +123,9 @@ impl Panel {
         lines.push(Line::from(""));
         if let Some(approved) = self.confirm {
             lines.push(Line::from("Создать резервную копию мира?"));
+            if self.server == "pumpkin" {
+                lines.push(Line::from("Pumpkin остановится на время создания копии."));
+            }
             lines.push(Line::from(if approved {
                 "  Нет    › Да"
             } else {

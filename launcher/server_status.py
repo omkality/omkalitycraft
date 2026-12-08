@@ -1,9 +1,12 @@
 """Quiet, coalesced status polling independent of authentication and pack adapters."""
 
+import asyncio
+
 from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
 
 from launcher.tasks import Task
 from omk.accounts.drasl import DraslClient
+from omk.game.minecraft_status import query_players
 
 
 class ServerStatusController(QObject):
@@ -11,11 +14,17 @@ class ServerStatusController(QObject):
 
     updated = Signal(object)
 
-    def __init__(self, parent, *, origin=None, active=lambda: True):
+    def __init__(
+        self, parent, *, origin=None, preview_target=None, active=lambda: True
+    ):
         super().__init__(parent)
         self.active = active
         self.fetcher = None
-        if origin is not None:
+        if preview_target is not None:
+            self.fetcher = lambda: {
+                "servers": {"pumpkin": asyncio.run(query_players(*preview_target))}
+            }
+        elif origin is not None:
             transport = DraslClient(origin, timeout=3)
             self.fetcher = lambda: transport.request("GET", "/servers/status")
         self.busy = False

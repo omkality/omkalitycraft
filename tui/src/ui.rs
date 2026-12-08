@@ -22,7 +22,9 @@ const STATS_ERROR_DURATION: Duration = Duration::from_secs(5);
 pub const ROSTER_UNAVAILABLE: &str = "Игроки проекта\n\nСписок игроков временно недоступен.";
 const MAIN_MENU: &str = "1  Игроки проекта\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\ni  Выдать приглашение\nl  Активные приглашения\n\n←/→  Выбрать сервер   Enter  Открыть";
 
-const SERVER_MENU: &str = "2  Forge TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\nt  Период истории TPS\n\nEsc  К проекту";
+const SERVER_MENU: &str = "2  TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\nt  Период истории TPS\n\nEsc  К проекту";
+const PUMPKIN_MENU: &str =
+    "2  TPS сервера\n3  Сохранить мир\n5  Резервные копии\nt  Период истории TPS\n\nEsc  К проекту";
 
 pub enum Confirmation {
     Invitation { approved: bool },
@@ -167,7 +169,7 @@ impl App {
     }
 
     pub fn show_forge_tps(&mut self, server: &str, output: &str) {
-        self.show_section("tps".into(), format!("Forge TPS · {server}\n\n{output}"));
+        self.show_section("tps".into(), format!("TPS · {server}\n\n{output}"));
         self.command_page_mut().forge_tps = forge_tps_lines(server, output);
     }
 
@@ -314,8 +316,17 @@ impl App {
     pub fn open_server_view(&mut self) {
         if self.at_menu() && self.server().is_some() {
             self.server_view = true;
-            self.set_menu_message(SERVER_MENU.into());
+            self.refresh_server_menu();
         }
+    }
+
+    pub fn refresh_server_menu(&mut self) {
+        let menu = if self.server() == Some("pumpkin") {
+            PUMPKIN_MENU
+        } else {
+            SERVER_MENU
+        };
+        self.set_menu_message(menu.into());
     }
 
     fn at_menu(&self) -> bool {
@@ -724,7 +735,7 @@ fn forge_tps_lines(server: &str, output: &str) -> Option<Vec<Line<'static>>> {
         return None;
     }
     let mut lines = vec![
-        Line::styled(format!("Forge TPS · {server}"), Style::default().fg(ACCENT)),
+        Line::styled(format!("TPS · {server}"), Style::default().fg(ACCENT)),
         Line::default(),
         Line::styled(
             format!("{:<28} {:>8} {:>8}", "Измерение", "Тик, мс", "TPS"),

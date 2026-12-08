@@ -54,7 +54,7 @@ def _private_path(root: Path, value: str) -> Path:
 
 def _server_console(entry, private, adapter):
     console = ConsoleConfig(**entry)
-    if console.adapter != adapter:
+    if console.adapter not in adapter:
         raise AdminError("Unsupported console adapter")
     _private_path(private, console.credential_file)
     return console
@@ -92,8 +92,8 @@ def load_operator_config(path: Path) -> OperatorConfig:
         folder = Path(entry["root"])
         servers[name] = resolved(folder if folder.is_absolute() else private / folder)
         for field_name, adapter, consoles in (
-            ("recovery", "omk-core112-rcon-v1", recovery_consoles),
-            ("console", "forge120-rcon-v1", game_consoles),
+            ("recovery", {"omk-core112-rcon-v1"}, recovery_consoles),
+            ("console", {"forge120-rcon-v1", "pumpkin-msmp-v1"}, game_consoles),
         ):
             if field_name in entry:
                 consoles[name] = _server_console(entry[field_name], private, adapter)

@@ -976,6 +976,9 @@ fn interactive(
                             if previous != app.selected_server {
                                 drop(background.take());
                                 next_section_refresh = Instant::now();
+                                if app.server_view {
+                                    app.refresh_server_menu();
+                                }
                             }
                             request = Some(Request::Overview(
                                 app.server().map(str::to_owned),

@@ -6,6 +6,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "mods/forge-1.12.2/"
+PUMPKIN_SOURCES = {
+    "mods/pumpkin/utilities/Cargo.lock",
+    "mods/pumpkin/utilities/Cargo.toml",
+    "mods/pumpkin/utilities/src/claims.rs",
+    "mods/pumpkin/utilities/src/lib.rs",
+    "mods/pumpkin/utilities/src/moderation.rs",
+}
+
+
+def _verify_tracked_source(name, *, binary=False):
+    data = subprocess.check_output(["git", "show", ":" + name], cwd=ROOT)
+    if len(data) > 2 * 1024**2:
+        raise ValueError("Public source object exceeds size budget: " + name)
+    if not binary:
+        data.decode("utf-8")
 
 
 def main():
@@ -15,7 +30,7 @@ def main():
         .split("\0")
     )
     outside = {name for name in names if name and not name.startswith(PREFIX)}
-    if outside != {"mods/README.md", "mods/AGENTS.md"}:
+    if outside != {"mods/README.md", "mods/AGENTS.md", *PUMPKIN_SOURCES}:
         raise ValueError(
             "Unreviewed top-level mod source paths: " + str(sorted(outside))
         )
@@ -42,13 +57,11 @@ def main():
             "client/resources/assets/omkalityclient/lang/ru_ru.lang",
         }:
             raise ValueError("Non-source payload is tracked: " + name)
-        data = subprocess.check_output(["git", "show", ":" + PREFIX + name], cwd=ROOT)
-        if len(data) > 2 * 1024**2:
-            raise ValueError("Public source object exceeds size budget: " + name)
-        if path.suffix != ".png":
-            data.decode("utf-8")
+        _verify_tracked_source(PREFIX + name, binary=path.suffix == ".png")
+    for name in sorted(PUMPKIN_SOURCES):
+        _verify_tracked_source(name)
     print(
-        f"Public Forge source boundary: {len(actual)} tracked files; no private lab or build payload"
+        f"Public mod source boundary: {len(actual)} Forge and {len(PUMPKIN_SOURCES)} Pumpkin files"
     )
 
 

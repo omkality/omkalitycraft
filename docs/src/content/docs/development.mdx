@@ -9,7 +9,7 @@ description: Связь между рабочим кодом, моделями L
 | `api/` | Загрузка файлов, статус игровых серверов и приём краш-отчётов. |
 | `omk/owner/`, `tui/` | Операции владельца, панель Telegram и терминал на Rust. |
 | `omk/accounts/`, `omk/distribution/` | Интеграция Drasl и инструменты подготовки подписанных выпусков. |
-| `deploy/`, `mods/`, `profiles/` | Развёртывание, интеграция с Forge и декларации сборок. |
+| `deploy/`, `mods/`, `profiles/` | Развёртывание, адаптеры Forge и Pumpkin, декларации сборок. |
 | `docs/architecture/`, `docs/src/content/docs/` | Модель LikeC4 и статьи этого сайта. |
 
 ## Локальный просмотр
@@ -33,6 +33,13 @@ GitHub Actions собирает сайт на изменениях в pull reque
 Astro читает статьи и модель LikeC4 из Git. Когда меняется граница сервиса,
 формат данных или сценарий, правьте соответствующую статью и модель вместе
 с кодом. Страницы и диаграммы после этого пересоберутся автоматически.
+
+Номерные релизы Pumpkin проверяет отдельный ежедневный workflow. Он сохраняет
+версию, коммит и SHA-256 кандидата для тестирования на копии мира. Публикация
+нового клиента проходит через подписанный манифест OmkalityCraft. Сборщик
+Windows-лаунчера может добавить профиль Pumpkin рядом с DJ2 и CTE2. Манифест
+Pumpkin задаёт адрес игры, рабочая учётная запись остаётся общей.
+[Стенд Pumpkin](https://github.com/omkality/omkalitycraft/blob/dev/docs/PUMPKIN_PREVIEW.md)
 
 [Инструкции по разработке](https://github.com/omkality/omkalitycraft/blob/dev/docs/DEVELOPMENT.md) ·
 [Правила проекта](https://github.com/omkality/omkalitycraft/blob/dev/AGENTS.md)

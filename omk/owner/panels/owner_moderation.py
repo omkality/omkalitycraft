@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from omk.owner.admin import load_operator_config
+from omk.owner.game_adapter import kick_player, player_roster
 from omk.owner.owner_result import ServerId
 
 
@@ -154,7 +155,6 @@ def kick_for_maintenance(config, server, reason):
 def _project_target(config, player):
     from omk.labs.recovery.recovery_console import (  # noqa: PLC0415
         command,
-        online_players,
     )
     from omk.owner.admin_maintenance import game_credential  # noqa: PLC0415
 
@@ -162,7 +162,7 @@ def _project_target(config, player):
     for candidate in config.servers:
         try:
             endpoint, password = game_credential(config, candidate)
-            online = online_players(command(endpoint, password, "list uuids"))
+            online = player_roster(endpoint, password, command)
         except OSError, RuntimeError, ValueError, KeyError:
             unavailable = True
             continue
@@ -179,16 +179,12 @@ def _project_target(config, player):
 
 
 def kick_native(endpoint, password, identity, reason):
-    """Disconnect a current Forge player only if the listed UUID still matches."""
+    """Disconnect the current player using the configured game adapter."""
     from omk.labs.recovery.recovery_console import (  # noqa: PLC0415
         command,
-        online_players,
     )
 
-    players = online_players(command(endpoint, password, "list uuids"))
-    if name := players.get(identity):
-        command(endpoint, password, f"kick {name} {reason}")
-    return identity not in online_players(command(endpoint, password, "list uuids"))
+    return kick_player(endpoint, password, identity, reason, command)
 
 
 def _validate_request(
@@ -237,7 +233,6 @@ def run(
         )
         from omk.labs.recovery.recovery_console import (  # noqa: PLC0415
             command,
-            online_players,
         )
         from omk.owner.admin_maintenance import (  # noqa: PLC0415
             credential,
@@ -270,7 +265,7 @@ def run(
                 )
             uid, name, encoded = target
         else:
-            online = online_players(command(endpoint, password, "list uuids"))
+            online = player_roster(endpoint, password, command)
             targets = [
                 (uid, name)
                 for uid, name in online.items()

@@ -1,0 +1,50 @@
+--- a/crates/pumpkin-core/src/net/authentication.rs
++++ b/crates/pumpkin-core/src/net/authentication.rs
+@@ -178,21 +178,39 @@
+     if !config
+         .allowed_url_schemes
+         .iter()
+-        .any(|allowed_scheme| scheme.ends_with(allowed_scheme))
++        .any(|allowed_scheme| scheme == allowed_scheme)
+     {
+         return Err(TextureError::DisallowedUrlScheme(scheme.to_string()));
+     }
+-    let Some(domain) = url.domain() else {
++    let Some(host) = url.host_str() else {
+         return Err(TextureError::InvalidURL);
+     };
+-    if !config
+-        .allowed_url_domains
+-        .iter()
+-        .any(|allowed_domain| domain.ends_with(allowed_domain))
+-    {
+-        return Err(TextureError::DisallowedUrlDomain(domain.to_string()));
++    if !config.allowed_url_domains.iter().any(|allowed| {
++        host == allowed
++            || (allowed.starts_with('.') && url.domain().is_some_and(|domain| domain.ends_with(allowed)))
++    }) {
++        return Err(TextureError::DisallowedUrlDomain(host.to_string()));
+     }
+     Ok(())
++}
++
++#[cfg(test)]
++mod texture_url_tests {
++    use super::{TextureConfig, Url, is_texture_url_valid};
++
++    #[test]
++    fn checks_explicit_https_ip_literal_and_domain_suffix() {
++        let config = TextureConfig {
++            allowed_url_schemes: vec!["https".into()],
++            allowed_url_domains: vec!["192.0.2.15".into(), ".minecraft.net".into()],
++            ..TextureConfig::default()
++        };
++        assert!(is_texture_url_valid(&Url::parse("https://192.0.2.15/textures/a").unwrap(), &config).is_ok());
++        assert!(is_texture_url_valid(&Url::parse("https://textures.minecraft.net/texture/a").unwrap(), &config).is_ok());
++        assert!(is_texture_url_valid(&Url::parse("http://192.0.2.15/textures/a").unwrap(), &config).is_err());
++        assert!(is_texture_url_valid(&Url::parse("https://192.0.2.16/textures/a").unwrap(), &config).is_err());
++        assert!(is_texture_url_valid(&Url::parse("https://textures.minecraft.net.example/test").unwrap(), &config).is_err());
++    }
+ }
+
+ pub async fn fetch_mojang_public_keys(
