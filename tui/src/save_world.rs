@@ -11,6 +11,7 @@ pub struct Form {
     number: String,
     scroll: u16,
     invalid: bool,
+    pub command: &'static str,
 }
 
 impl Form {
@@ -20,7 +21,14 @@ impl Form {
             number: String::new(),
             scroll: 0,
             invalid: false,
+            command: "save",
         }
+    }
+
+    pub fn backups(servers: &[String]) -> Self {
+        let mut form = Self::new(servers);
+        form.command = "backups";
+        form
     }
 
     pub fn key(&mut self, key: KeyCode) -> Option<String> {
@@ -69,7 +77,11 @@ impl Form {
         );
         let block = Block::default()
             .borders(Borders::ALL)
-            .title(" Сохранить мир ");
+            .title(if self.command == "backups" {
+                " Резервные копии "
+            } else {
+                " Сохранить мир "
+            });
         let [list, controls] =
             Layout::vertical([Constraint::Min(1), Constraint::Length(4)]).areas(block.inner(popup));
         self.scroll = self

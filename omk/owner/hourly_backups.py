@@ -254,8 +254,8 @@ def _wait_for_owner_lock(config) -> Generator[None]:
         yield
 
 
-def run(config, server):
-    """Back up each played hour and guarantee one copy per Moscow day."""
+def run(config, server, *, manual=False):
+    """Run the scheduled policy or create one explicitly requested snapshot."""
     now = datetime.now(UTC)
     folder = _path(config, server)
     status = folder / "run.json"
@@ -291,7 +291,11 @@ def run(config, server):
                     timeout=30 if text == "save-all flush" else 8,
                 )
 
-            reason = _scheduled_reason(now, _read(config, last), target, send)
+            reason = (
+                "manual"
+                if manual
+                else _scheduled_reason(now, _read(config, last), target, send)
+            )
             if reason in ("idle", "duplicate"):
                 stage(reason)
                 return
@@ -329,7 +333,7 @@ def run(config, server):
         return False
     if announced:
         _notify(send, "complete")
-    return True
+    return result if manual else True
 
 
 def _exports(folder):
@@ -413,7 +417,11 @@ def overview(config, server):
             stage += " · " + STAGES[status["step"]]
         lines.append(_moscow(status["time"]) + "  " + stage)
     if latest:
-        kind = {"daily": "Ежедневная", "activity": "После игровой активности"}
+        kind = {
+            "daily": "Ежедневная",
+            "activity": "После игровой активности",
+            "manual": "Ручная",
+        }
         lines += [
             "Последняя копия на VPS · " + _moscow(latest["time"]),
             *([kind[latest["reason"]]] if latest.get("reason") in kind else []),

@@ -2,6 +2,11 @@
 
 Read `docs/DEVELOPMENT.md` and `CHANGELOG.md` before changing the architecture.
 
+- Update affected pages in `docs/src/content/docs/` and LikeC4 models in
+  `docs/architecture/` in the same change as behavior, boundaries or workflows.
+  Run `npm --prefix docs run build` to validate the models and check the static site.
+  GitHub Actions publishes the checked site to GitHub Pages from `dev`.
+  Keep real server addresses, credentials and private incident data out of the site.
 - Development is on `dev`; use focused commits and task branches with PRs into `dev`.
   `master` is for tested milestones. No force pushes or automatic production deployments.
 - After merging a task PR, delete its remote branch if its tip matches the merged PR head

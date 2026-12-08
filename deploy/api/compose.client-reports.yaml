@@ -1,0 +1,25 @@
+# Optional listener for the player crash inbox. Route only POST /reports/client.
+# Host networking reaches the existing loopback Drasl without a new public auth route.
+name: omkalitycraft-client-reports
+services:
+  reports:
+    image: ${OMK_REPORTS_API_IMAGE:?Set the verified API image}
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      API_HOST: "127.0.0.1"
+      API_PORT: "${OMK_REPORTS_PORT:-18001}"
+      CLIENT_REPORTS_ROOT: /data/client-reports
+      CLIENT_REPORTS_AUTH_URL: ${CLIENT_REPORTS_AUTH_URL:?Set the existing Drasl origin}
+      PYTHONDONTWRITEBYTECODE: "1"
+    cpus: 0.5
+    mem_limit: 384m
+    volumes:
+      - type: bind
+        source: ${OMK_CLIENT_REPORTS_SOURCE:?Set the private owner reports directory}
+        target: /data/client-reports
+        bind:
+          create_host_path: false

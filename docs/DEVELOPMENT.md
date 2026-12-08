@@ -15,11 +15,20 @@
 | `mods/` | Исходники Forge Core, DJ2Fix и клиентских компонентов |
 | `profiles/` | Профили серверов и настройки сборки |
 | `deploy/` | Compose и примеры настроек окружения |
+| `docs/architecture/` и `docs/src/content/docs/` | Модель LikeC4 и статьи статической документации |
 | `tests/` | `unit`, `ui`, `integration` и общие фикстуры в `fixtures` |
 
 Точки входа — `uv run omk` и `uv run python -m api`. Публичные репозитории
 содержат исходники, профили и шаблоны. Рабочие конфиги, ключи, игровые миры и
 артефакты сборок хранятся вне Git.
+
+## Архитектурная документация
+
+`npm --prefix docs ci --ignore-scripts` устанавливает зависимости из lock-файла.
+`npm --prefix docs run dev` открывает сайт на loopback. Перед отправкой изменений
+выполните `npm --prefix docs run build`. Эта команда проверяет модель LikeC4,
+локальные ссылки и якоря. GitHub Actions публикует проверенную сборку после
+push в `dev`. [GitHub Pages](https://omkality.github.io/omkalitycraft/)
 
 ## Локальная проверка
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=OmkalityCraft owner operation %i
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/srv/omkalitycraft/owner-source
+ExecStart=/srv/omkalitycraft/owner-python/bin/python -m omk.owner.telegram --config /srv/omkalitycraft/.omk-admin/operator.toml broker
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077

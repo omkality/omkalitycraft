@@ -1,0 +1,203 @@
+specification {
+  element person { style { shape person color indigo } }
+  element external { style { color gray } }
+  element system { style { color primary } }
+  element container { style { color primary } }
+  element component { style { color secondary } }
+  element storage { style { shape cylinder color green } }
+}
+
+model {
+  player = person 'Игрок'
+  owner = person 'Владелец'
+  developer = person 'Разработчик'
+
+  telegram = external 'Telegram Bot API' {
+    description 'Доставляет события личного чата и обновляет сообщение панели владельца.'
+  }
+  github = external 'GitHub и Actions' {
+    description 'Хранит исходники, проверяет изменения и публикует архивы лаунчера и статическую документацию.'
+  }
+  offsite = external 'Диск владельца на Windows' {
+    description 'Фоновая задача забирает уже готовые архивы DJ2 по SSH.'
+  }
+
+  project = system 'OmkalityCraft' {
+    description 'Переносной лаунчер и два Minecraft-сервера с одной игровой учётной записью.'
+
+    launcher = container 'Лаунчер игрока' {
+      technology 'Python / Qt'
+      description 'Устанавливает Java и игровые файлы, запускает нужный профиль, сверяет подписанные обновления.'
+      catalog = component 'Каталог и вход' {
+        description 'Показывает DJ2 и CTE2. Регистрация принимает одноразовое приглашение. После входа сохраняется отзываемая игровая сессия.'
+      }
+      installer = component 'Установка сборок' {
+        description 'Проверяет подпись манифеста, хеши и поколение. Файлы каждого профиля хранятся отдельно.'
+      }
+      updater = component 'Обновление лаунчера' {
+        description 'TUF проверяет метаданные и архив. Новая версия стартует в отдельной папке и подтверждает работоспособность перед переключением.'
+      }
+      runner = component 'Запуск Java' {
+        description 'Стартует нужную версию Java и профиль Forge. authlib-injector использует ту же игровую сессию.'
+      }
+      diagnostics = component 'Диагностика клиента' {
+        description 'Сохраняет краткий отчёт в локальную очередь, очищает чувствительные строки, отправляет по игровой сессии в поддерживаемом выпуске.'
+      }
+    }
+
+    edge = container 'HTTPS-шлюз' {
+      technology 'Nginx'
+      description 'Раздаёт подписанные файлы и направляет разрешённые запросы к авторизации, статусу и приёму отчётов.'
+    }
+    content = storage 'Игровые файлы и обновления' {
+      description 'Версионированные манифесты сборок, ресурсы и метаданные TUF.'
+    }
+    auth = container 'Авторизация' {
+      technology 'Drasl / Yggdrasil'
+      description 'Управляет приглашениями и профилями. Подтверждает игровые сессии лаунчера, Forge и приёмника отчётов.'
+    }
+    status = container 'Статус серверов' {
+      technology 'Litestar / Granian'
+      description 'Ограниченные запросы к игровым серверам для карточек лаунчера.'
+    }
+    reports = container 'Приём клиентских крашей' {
+      technology 'Litestar / Granian'
+      description 'Проверяет игровой токен и принимает краткий отчёт в закрытый журнал. Чтение и экспорт доступны владельцу.'
+    }
+    incidents = storage 'Закрытый журнал инцидентов' {
+      technology 'SQLite'
+      description 'Хранит ограниченное число клиентских отчётов с ограниченным сроком хранения.'
+    }
+
+    dj2 = container 'Divine Journey 2 RU' {
+      technology 'Minecraft 1.12.2 / Forge'
+      description 'Игровой сервер DJ2. OmkalityCore обслуживает серверные правила и операции управления этой версией Forge.'
+    }
+    cte2 = container 'Craft to Exile 2 RU' {
+      technology 'Minecraft 1.20.1 / Forge'
+      description 'Игровой сервер CTE2. Настройки сборки, правила KubeJS и резервные копии Simple Backups.'
+    }
+    worlds = storage 'Миры и журналы Forge' {
+      description 'Раздельные тома DJ2 и CTE2. Время последней игры определяется по записям входа и выхода.'
+    }
+    archives = storage 'Архивы миров на VPS' {
+      description 'DJ2 хранит проверенные снимки, CTE2 хранит отдельные архивы Simple Backups.'
+    }
+
+    tui = container 'Терминал владельца' {
+      technology 'Rust / Ratatui'
+      description 'Подключение по SSH показывает общий обзор и вызывает узкий CLI. Windows EXE открывает актуальную серверную версию.'
+    }
+    bot = container 'Панель в Telegram' {
+      technology 'Python / Telegram Bot API'
+      description 'Доступ по числовому ID владельца. Одно редактируемое сообщение, пагинация и подтверждение действий.'
+    }
+    control = container 'Операции владельца' {
+      technology 'Python CLI / Unix-сокет'
+      description 'Общая реализация для терминала и бота. Бэкенд работает на VPS с приватным конфигом.'
+      broker = component 'Входы CLI и сокета' {
+        description 'Принимает только предусмотренные операции, связывает их с настроенными профилями и возвращает типизированный результат.'
+      }
+      profiles = component 'Сведения об игроках' {
+        description 'Общий список, присутствие и последнее подключение. Совмещает учётные записи, ответы Forge и журналы.'
+      }
+      access = component 'Приглашения и модерация' {
+        description 'Drasl выпускает приглашения и управляет блокировками учётных записей. Временные ограничения применяют адаптеры серверов.'
+      }
+      forge = component 'Адаптеры Forge' {
+        description 'Обращаются к консолям по loopback. DJ2 использует OmkalityCore. CTE2 использует штатные команды Forge и KubeJS.'
+      }
+      backup = component 'Копирование миров' {
+        description 'Запускает выбранный способ создания архива. Подтверждает результат после проверки архива.'
+      }
+      exports = component 'Просмотр крашей' {
+        description 'Читает приватный журнал. Подготавливает ограниченную выгрузку выбранного отчёта.'
+      }
+    }
+    metrics = container 'Метрики хоста и игр' {
+      technology 'Prometheus и сборщики'
+      description 'Хранит историю TPS, средней длительности тика и ресурсов. Пропущенный замер отделён от нулевого TPS.'
+    }
+  }
+
+  player -> project 'Играет через лаунчер'
+  owner -> project 'Управляет серверами с телефона и компьютера'
+  developer -> project 'Развивает и проверяет проект'
+  developer -> github 'Ведёт исходники, релизы и документацию'
+  github -> project 'Распространяет архивы лаунчера'
+
+  player -> project.launcher 'Открывает сборку'
+  project.launcher -> project.edge 'HTTPS. Вход, статус, файлы и отчёты'
+  project.launcher -> project.dj2 'Запускает клиент DJ2'
+  project.launcher -> project.cte2 'Запускает клиент CTE2'
+  project.edge -> project.content 'Раздаёт подписанные файлы'
+  project.edge -> project.auth 'Проксирует игровые запросы'
+  project.edge -> project.status 'Запрашивает статус'
+  project.edge -> project.reports 'Передаёт POST с кратким отчётом'
+  project.status -> project.dj2 'Проверяет доступность DJ2'
+  project.status -> project.cte2 'Проверяет доступность CTE2'
+  project.reports -> project.auth 'Проверяет игровой токен'
+  project.reports -> project.incidents 'Сохраняет очищенный отчёт'
+  project.dj2 -> project.auth 'Проверяет вход Yggdrasil'
+  project.cte2 -> project.auth 'Проверяет вход Yggdrasil'
+  project.dj2 -> project.worlds 'Сохраняет мир DJ2'
+  project.cte2 -> project.worlds 'Сохраняет мир CTE2'
+  project.cte2 -> project.archives 'Создаёт архив Simple Backups'
+
+  owner -> telegram 'Нажимает кнопки в личном чате'
+  owner -> project.tui 'Открывает SSH-терминал'
+  telegram -> project.bot 'Передаёт события'
+  project.bot -> telegram 'Редактирует сообщение панели'
+  project.bot -> project.control.broker 'Вызов через закрытый Unix-сокет'
+  project.tui -> project.control.broker 'Передаёт аргументы CLI, читает JSON'
+  project.control.broker -> project.control.profiles 'Запрашивает список игроков'
+  project.control.broker -> project.control.access 'Управляет приглашениями и ограничениями'
+  project.control.broker -> project.control.forge 'Открывает серверный раздел'
+  project.control.broker -> project.control.backup 'Запрашивает архив'
+  project.control.broker -> project.control.exports 'Открывает журнал крашей'
+  project.control.broker -> project.metrics 'Читает текущие замеры и историю'
+  project.control.profiles -> project.auth 'Получает игровые профили'
+  project.control.profiles -> project.worlds 'Читает сохранённые события входа'
+  project.control.profiles -> project.control.forge 'Проверяет текущий онлайн'
+  project.control.access -> project.auth 'Выдаёт приглашения и меняет постоянные блокировки'
+  project.control.access -> project.control.forge 'Передаёт серверные ограничения и кик'
+  project.control.forge -> project.dj2 'Обращается к адаптеру OmkalityCore'
+  project.control.forge -> project.cte2 'Обращается к консоли Forge и адаптеру KubeJS'
+  project.control.backup -> project.control.forge 'Запрашивает сохранение или штатную копию'
+  project.control.backup -> project.worlds 'Снимает проверяемую копию DJ2'
+  project.control.backup -> project.archives 'Проверяет и публикует завершённый архив'
+  project.control.exports -> project.incidents 'Читает и выгружает выбранный отчёт'
+  project.metrics -> project.dj2 'Собирает измерения DJ2'
+  project.metrics -> project.cte2 'Собирает измерения CTE2'
+  offsite -> project.archives 'Получает готовые архивы DJ2 и сверяет SHA-256'
+
+  project.launcher.catalog -> project.launcher.installer 'Выбирает профиль'
+  project.launcher.catalog -> project.auth 'Регистрирует приглашение и получает сессию'
+  project.launcher.installer -> project.content 'Проверяет манифест и игровые файлы'
+  project.launcher.updater -> project.content 'Получает метаданные TUF'
+  project.launcher.installer -> project.launcher.runner 'Передаёт установленный профиль'
+  project.launcher.runner -> project.launcher.diagnostics 'Передаёт результат запуска и журналы'
+  project.launcher.diagnostics -> project.reports 'Передаёт краткий отчёт с игровым токеном'
+}
+
+views {
+  view index {
+    title 'OmkalityCraft в окружении'
+    include *
+  }
+
+  view containers of project {
+    title 'Приложения и сервисы'
+    include *
+  }
+
+  view launcherComponents of project.launcher {
+    title 'Компоненты лаунчера'
+    include *
+  }
+
+  view ownerComponents of project.control {
+    title 'Сервисы владельца'
+    include *
+  }
+}

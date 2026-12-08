@@ -1,0 +1,57 @@
+views {
+  dynamic view playerLaunch {
+    title 'От входа в лаунчер до игры'
+    player -> project.launcher.catalog 'Выбирает сборку и входит'
+    project.launcher.catalog -> project.edge 'Передаёт запрос входа по HTTPS'
+    project.edge -> project.auth 'Получает игровую сессию Drasl'
+    project.launcher.catalog -> project.launcher.installer 'Передаёт выбранный профиль'
+    project.launcher.installer -> project.content 'Проверяет подпись и SHA-256 игровых файлов'
+    project.launcher.installer -> project.launcher.runner 'Передаёт готовую сборку'
+    alt {
+      when 'Divine Journey 2 RU' {
+        project.launcher.runner -> project.dj2 'Запускает Minecraft 1.12.2'
+        project.dj2 -> project.auth 'Проверяет игровую сессию'
+      }
+      else 'Craft to Exile 2 RU' {
+        project.launcher.runner -> project.cte2 'Запускает Minecraft 1.20.1'
+        project.cte2 -> project.auth 'Проверяет игровую сессию'
+      }
+    }
+    opt 'Лаунчер собрал краш-отчёт' {
+      project.launcher.runner -> project.launcher.diagnostics 'Передаёт локальные данные сбоя'
+      project.launcher.diagnostics -> project.reports 'Отправляет краткий отчёт'
+      project.reports -> project.auth 'Сверяет игрока с игровым токеном'
+      project.reports -> project.incidents 'Сохраняет подтверждённый отчёт'
+    }
+  }
+
+  dynamic view manualBackup {
+    title 'Ручная резервная копия'
+    alt {
+      when 'Подтверждение в Telegram' {
+        owner -> telegram 'Выбирает сервер и подтверждает копирование'
+        telegram -> project.bot 'Доставляет действие владельца'
+        project.bot -> project.control.broker 'Запрашивает операцию по Unix-сокету'
+      }
+      else 'Подтверждение в терминале' {
+        owner -> project.tui 'Выбирает сервер и подтверждает копирование'
+        project.tui -> project.control.broker 'Передаёт запрос CLI'
+      }
+    }
+    project.control.broker -> project.control.backup 'Проверяет доступность операции'
+    alt {
+      when 'DJ2' {
+        project.control.backup -> project.control.forge 'Запрашивает сохранение мира'
+        project.control.forge -> project.dj2 'Выполняет сохранение через RCON'
+        project.control.backup -> project.worlds 'Копирует и проверяет снимок'
+      }
+      else 'CTE2' {
+        project.control.backup -> project.control.forge 'Запускает Simple Backups'
+        project.control.forge -> project.cte2 'Передаёт команду Forge'
+        project.cte2 -> project.archives 'Записывает ZIP на VPS'
+      }
+    }
+    project.control.backup -> project.archives 'Проверяет ZIP перед подтверждением'
+    project.control.backup -> project.control.broker 'Возвращает время, размер и путь к архиву'
+  }
+}

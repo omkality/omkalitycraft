@@ -20,9 +20,9 @@ const WARN: Color = Color::Rgb(237, 184, 104);
 const ERROR: Color = Color::Rgb(235, 114, 119);
 const STATS_ERROR_DURATION: Duration = Duration::from_secs(5);
 pub const ROSTER_UNAVAILABLE: &str = "Игроки проекта\n\nСписок игроков временно недоступен.";
-const MAIN_MENU: &str = "1  Игроки проекта\n2  Forge TPS по измерениям\n3  Сохранить мир\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\nl  Активные приглашения\nw  Вайп миров\n\nPgUp/PgDn — прокрутка ответа.";
+const MAIN_MENU: &str = "1  Игроки проекта\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\ni  Выдать приглашение\nl  Активные приглашения\n\n←/→  Выбрать сервер   Enter  Открыть";
 
-const CONSOLE_MENU: &str = "1  Игроки проекта\n2  Forge TPS по измерениям\n3  Сохранить мир\n5  Резервные копии\n6  Краш-отчёты игроков\n\ns  Статистика игрока\nl  Активные приглашения\n\nPgUp/PgDn — прокрутка ответа.";
+const SERVER_MENU: &str = "2  Forge TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\nt  Период истории TPS\n\nEsc  К проекту";
 
 pub enum Confirmation {
     Invitation { approved: bool },
@@ -50,6 +50,7 @@ impl CommandPage {
 pub struct App {
     pub overview: Option<Overview>,
     pub selected_server: usize,
+    pub server_view: bool,
     menu: CommandPage,
     section: Option<(String, CommandPage)>,
     detail: Option<CommandPage>,
@@ -65,6 +66,7 @@ pub struct App {
     pub restrictions: Option<crate::restrictions::Panel>,
     pub world_reset: Option<crate::world_reset::Form>,
     pub client_reports: Option<crate::client_reports::Panel>,
+    pub backups: Option<crate::backup_panel::Panel>,
     pub resetting: Option<&'static str>,
     pub reset_progress: Option<crate::world_reset::Progress>,
     animation_start: Instant,
@@ -81,6 +83,7 @@ impl App {
         Self {
             overview: None,
             selected_server: 0,
+            server_view: false,
             menu: CommandPage::new(MAIN_MENU.into()),
             section: None,
             detail: None,
@@ -96,6 +99,7 @@ impl App {
             restrictions: None,
             world_reset: None,
             client_reports: None,
+            backups: None,
             resetting: None,
             reset_progress: None,
             animation_start: Instant::now(),
@@ -225,7 +229,19 @@ impl App {
             self.failed = true;
             self.show_detail("Список серверов недоступен.".into());
         } else {
-            self.save_world = Some(save_world::Form::new(servers));
+            let selected = self.server().map(str::to_owned);
+            self.save_world = Some(save_world::Form::new(
+                selected
+                    .as_ref()
+                    .map(std::slice::from_ref)
+                    .unwrap_or(servers),
+            ));
+        }
+    }
+
+    pub fn open_backup_servers(&mut self) {
+        if let Some(overview) = &self.overview {
+            self.save_world = Some(save_world::Form::backups(&overview.server_ids));
         }
     }
 
@@ -244,6 +260,12 @@ impl App {
     }
 
     pub fn dismiss_dialog(&mut self) -> bool {
+        if let Some(panel) = &mut self.backups {
+            if !panel.dismiss() {
+                self.backups = None;
+            }
+            return true;
+        }
         if let Some(form) = &mut self.world_reset {
             if !form.dismiss_confirmation() {
                 self.world_reset = None;
@@ -276,7 +298,19 @@ impl App {
             && self.section.take().is_none()
             && self.restrictions.take().is_none()
         {
-            self.confirm = Some(Confirmation::Exit { approved: false });
+            if self.server_view {
+                self.server_view = false;
+                self.set_menu_message(MAIN_MENU.into());
+            } else {
+                self.confirm = Some(Confirmation::Exit { approved: false });
+            }
+        }
+    }
+
+    pub fn open_server_view(&mut self) {
+        if self.at_menu() && self.server().is_some() {
+            self.server_view = true;
+            self.set_menu_message(SERVER_MENU.into());
         }
     }
 
@@ -291,6 +325,7 @@ impl App {
             && self.invitation_form.is_none()
             && self.world_reset.is_none()
             && self.client_reports.is_none()
+            && self.backups.is_none()
     }
 
     pub fn server(&self) -> Option<&str> {
@@ -318,14 +353,6 @@ impl App {
         self.overview = Some(value);
         self.refreshed = Some(Instant::now());
         self.failed = false;
-        let menu = if self.core_controls() {
-            MAIN_MENU
-        } else {
-            CONSOLE_MENU
-        };
-        if !self.demo && self.menu.message != menu {
-            self.set_menu_message(menu.into());
-        }
     }
 
     pub fn accept_history(&mut self, result: Option<Result<TpsHistory, String>>) {
@@ -443,17 +470,21 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             ("host_disk", "Диск проекта", "%"),
         ],
     );
-    render_metrics(
-        frame,
-        app,
-        metrics[1],
-        " Minecraft ",
-        &[
-            ("game_tps", "TPS", "/20"),
-            ("game_mspt", "Средний tick", "ms"),
-            ("game_players", "Игроки", ""),
-        ],
-    );
+    if app.server_view {
+        render_metrics(
+            frame,
+            app,
+            metrics[1],
+            " Minecraft ",
+            &[
+                ("game_tps", "TPS", "/20"),
+                ("game_mspt", "Средний тик", "мс"),
+                ("game_players", "Игроки", ""),
+            ],
+        );
+    } else {
+        render_project_metrics(frame, app, metrics[1]);
+    }
     let body =
         Layout::horizontal([Constraint::Percentage(48), Constraint::Percentage(52)]).split(rows[1]);
     let left = Layout::vertical([Constraint::Length(3), Constraint::Min(1)]).split(body[0]);
@@ -481,7 +512,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             .block(block(" Серверы · ← → ")),
         left[0],
     );
-    render_tps(frame, app, left[1]);
+    if app.server_view {
+        render_tps(frame, app, left[1]);
+    } else {
+        render_project_operations(frame, app, left[1]);
+    }
     render_commands(frame, body[1], app);
     let age = app.refreshed.map(|t| t.elapsed().as_secs());
     let status = if app.loading {
@@ -501,14 +536,14 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         })
         .unwrap_or_else(|| "Данных пока нет".into())
     };
-    let back_hint = if app.at_menu() && app.resetting.is_none() {
+    let back_hint = if app.at_menu() && !app.server_view && app.resetting.is_none() {
         "Esc выход"
     } else {
         "Esc назад"
     };
     frame.render_widget(
         Paragraph::new(format!(
-            " r обновить   ← → сервер   t период   i ключ   {back_hint}  |  {status}"
+            " r обновить   ← → сервер   Enter открыть   {back_hint}  |  {status}"
         ))
         .style(Style::default().fg(if app.loading {
             ACCENT
@@ -595,9 +630,17 @@ fn exit_prompt(approved: bool) -> String {
 }
 
 fn render_commands(frame: &mut Frame, area: Rect, app: &mut App) {
-    let panel = block(" Команды · 1/2/3/4/5/6 · k/b/m/s · w вайп ");
+    let panel = block(if app.server_view {
+        " Команды сервера "
+    } else {
+        " Управление проектом "
+    });
     let mut content = panel.inner(area);
     frame.render_widget(panel, area);
+    if let Some(backups) = &app.backups {
+        backups.draw(frame, content);
+        return;
+    }
     if app.resetting.is_none()
         && let Some(restrictions) = app.restrictions_panel()
     {
@@ -777,6 +820,79 @@ fn render_tps(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(
         Paragraph::new(note).style(Style::default().fg(if stale { WARN } else { MUTED }).bg(BG)),
         rows[2],
+    );
+}
+
+fn render_project_metrics(frame: &mut Frame, app: &App, area: Rect) {
+    let Some(overview) = &app.overview else {
+        frame.render_widget(
+            Paragraph::new("Загрузка показаний…").block(block(" Серверы проекта ")),
+            area,
+        );
+        return;
+    };
+    let rows = overview
+        .server_ids
+        .iter()
+        .map(|server| {
+            let metrics = overview
+                .game_servers
+                .iter()
+                .find(|game| game.server_id == *server)
+                .map(|game| game.metrics.as_slice())
+                .or_else(|| {
+                    (overview.selected_server.as_ref() == Some(server))
+                        .then_some(overview.metrics.as_slice())
+                })
+                .unwrap_or_default();
+            let value = |key| {
+                metrics
+                    .iter()
+                    .find(|metric| metric.key == key)
+                    .and_then(|metric| metric.value)
+            };
+            let tps = value("game_tps").map_or("—".to_owned(), |value| format!("{value:.1}"));
+            let tick = value("game_mspt").map_or("—".to_owned(), |value| format!("{value:.1}"));
+            let players =
+                value("game_players").map_or("—".to_owned(), |value| format!("{value:.0}"));
+            Line::from(vec![
+                Span::styled(
+                    format!(" {:<7}", server.to_uppercase()),
+                    Style::default().fg(ACCENT),
+                ),
+                Span::raw(format!("{tps} TPS · {tick} мс · {players} игр.")),
+            ])
+        })
+        .collect::<Vec<_>>();
+    frame.render_widget(Paragraph::new(rows).block(block(" Серверы проекта ")), area);
+}
+
+fn render_project_operations(frame: &mut Frame, app: &App, area: Rect) {
+    let mut lines = app
+        .overview
+        .iter()
+        .flat_map(|view| &view.operations)
+        .filter(|operation| operation.terminal == Some(false))
+        .map(|operation| {
+            format!(
+                "{} · {} · {}",
+                operation
+                    .server_id
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_uppercase(),
+                operation.kind,
+                operation.phase.as_deref().unwrap_or_default(),
+            )
+        })
+        .take(usize::from(area.height.saturating_sub(2)))
+        .collect::<Vec<_>>();
+    if lines.is_empty() {
+        lines.push("Активных операций нет.".to_owned());
+    }
+    frame.render_widget(
+        Paragraph::new(lines.join("\n")).block(block(" Текущие операции ")),
+        area,
     );
 }
 

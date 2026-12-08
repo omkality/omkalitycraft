@@ -16,7 +16,8 @@ from omk.game.project_moderation import (
 )
 from omk.labs.recovery.recovery_console import RecoveryConsole
 from omk.owner.admin import _private_path, _require_private, _write_private_text
-from omk.owner.admin_maintenance import credential
+from omk.owner.admin_maintenance import credential, game_credential
+from omk.owner.panels.owner_moderation import kick_native
 
 USERS = "/drasl/api/v3/users"
 
@@ -110,6 +111,13 @@ def _save(config, path, history, event=None):
 def _disconnect(config, ban):
     def drain(server):
         try:
+            if server in config.game_consoles:
+                endpoint, password = game_credential(config, server)
+                return (
+                    None
+                    if kick_native(endpoint, password, str(ban.uuid), ban.reason)
+                    else server
+                )
             endpoint, password = credential(config, server)
             RecoveryConsole(endpoint, password).disconnect({str(ban.uuid): ban.player})
             return None

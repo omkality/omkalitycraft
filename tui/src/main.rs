@@ -1,4 +1,5 @@
 mod backend;
+mod backup_panel;
 mod branding;
 mod client_reports;
 mod invitations;
@@ -167,13 +168,14 @@ impl Pending {
                 "save" => "Сохраняем мир",
                 "tps" => "Читаем TPS по мирам",
                 "invites" => "Загружаем приглашения",
-                "backup-status" => "Читаем состояние резервных копий",
+                "backup-status" | "backups" => "Читаем резервные копии",
+                "backup-create" => "Создаём и проверяем резервную копию",
                 _ => "Обновляем список игроков",
             },
         };
         let overview = matches!(&request, Request::Overview(..));
         let mutating = matches!(&request, Request::WorldReset(a) if a.mutating())
-            || matches!(&request, Request::Console { command, .. } if command == "save")
+            || matches!(&request, Request::Console { command, .. } if matches!(command.as_str(), "save" | "backup-create"))
             || matches!(&request, Request::Moderation(..) | Request::Invite);
         let cancel = Arc::new(AtomicBool::new(false));
         let c = cancel.clone();
@@ -271,7 +273,7 @@ fn execute() -> Result<(), String> {
     result.map_err(|_| "Ошибка терминала; результат незавершённой команды неизвестен".into())
 }
 
-const COPY_FAILED: &str = "Не удалось скопировать. Код можно выделить вручную.";
+const COPY_FAILED: &str = "Не удалось скопировать в буфер обмена.";
 
 #[cfg(windows)]
 const COPY_PENDING: &str = "Копирование в буфер…";
@@ -352,8 +354,12 @@ fn interactive(
         }
         #[cfg(windows)]
         if let Some(status) = clipboard_copy.as_ref().and_then(ClipboardCopy::status) {
-            let page = app.command_page_mut();
-            page.message = page.message.replacen(COPY_PENDING, status, 1);
+            if let Some(panel) = &mut app.backups {
+                panel.notice(status);
+            } else {
+                let page = app.command_page_mut();
+                page.message = page.message.replacen(COPY_PENDING, status, 1);
+            }
             clipboard_copy = None;
         }
         #[cfg(windows)]
@@ -452,6 +458,36 @@ fn interactive(
                         Ok(Reply::Console(v)) if v.command == "invites" => {
                             app.failed = !v.ok;
                             app.show_invitations(v.invitations);
+                        }
+                        Ok(Reply::Console(v)) if v.command == "backups" => {
+                            app.failed = !v.ok;
+                            let mut panel = backup_panel::Panel::new(v.server_id);
+                            if let Some(rows) = v.backups {
+                                panel.list(rows);
+                            } else {
+                                panel.notice("Список копий недоступен.");
+                            }
+                            app.backups = Some(panel);
+                        }
+                        Ok(Reply::Console(v)) if v.command == "backup-create" => {
+                            app.failed = !v.ok;
+                            if let Some(panel) = &mut app.backups {
+                                if let Some(row) =
+                                    v.backups.and_then(|rows| rows.into_iter().next())
+                                {
+                                    panel.created(row);
+                                } else {
+                                    panel.notice(
+                                        "Готовность архива не подтверждена. Обновите список.",
+                                    );
+                                }
+                            } else {
+                                app.show_detail(if v.ok {
+                                    v.output
+                                } else {
+                                    "Готовность архива не подтверждена.".into()
+                                });
+                            }
                         }
                         Ok(Reply::Console(v)) => {
                             app.failed = !v.ok;
@@ -728,14 +764,53 @@ fn interactive(
                 }
             } else if let Some(form) = &mut app.save_world {
                 if let Some(server) = form.key(key.code) {
+                    let command = form.command;
                     app.save_world = None;
                     app.failed = false;
-                    app.show_detail(format!("Сохраняем мир · {server}"));
+                    if command == "save" {
+                        app.show_detail(format!("Сохраняем мир · {server}"));
+                    }
                     drop(pending.take());
                     request = Some(Request::Console {
                         server,
-                        command: "save".into(),
+                        command: command.into(),
                     });
+                }
+            } else if let Some(panel) = &mut app.backups {
+                if pending.is_none()
+                    && let Some(action) = panel.key(shortcut)
+                {
+                    match action {
+                        backup_panel::Input::Refresh => {
+                            request = Some(Request::Console {
+                                server: panel.server.clone(),
+                                command: "backups".into(),
+                            })
+                        }
+                        backup_panel::Input::Create => {
+                            request = Some(Request::Console {
+                                server: panel.server.clone(),
+                                command: "backup-create".into(),
+                            })
+                        }
+                        backup_panel::Input::Copy(path) => {
+                            #[cfg(windows)]
+                            {
+                                panel.notice(COPY_PENDING);
+                                clipboard_copy = Some(ClipboardCopy::start(path));
+                            }
+                            #[cfg(not(windows))]
+                            panel.notice(if let Some(socket) = clipboard_socket {
+                                if backend::queue_backup_path(socket, &path).unwrap_or(false) {
+                                    "Путь отправлен в буфер Windows."
+                                } else {
+                                    COPY_FAILED
+                                }
+                            } else {
+                                clipboard_status(&path, None)
+                            });
+                        }
+                    }
                 }
             } else if let Some(panel) = &mut app.client_reports {
                 if pending.as_ref().is_none_or(|work| work.overview)
@@ -771,6 +846,9 @@ fn interactive(
                 #[cfg(not(windows))]
                 let clipboard_idle = true;
                 match shortcut {
+                    KeyCode::Enter if pending.is_none() && !app.server_view => {
+                        app.open_server_view();
+                    }
                     KeyCode::Char(c @ ('c' | 'o'))
                         if clipboard_idle
                             && pending.as_ref().is_none_or(|work| work.overview)
@@ -783,16 +861,21 @@ fn interactive(
                     KeyCode::Char('i')
                         if clipboard_idle
                             && pending.as_ref().is_none_or(|work| !work.mutating)
+                            && !app.server_view
                             && !app.demo =>
                     {
                         app.confirm = Some(Confirmation::Invitation { approved: false });
                     }
                     KeyCode::Char('w')
-                        if app.core_controls()
+                        if app.server_view
                             && pending.as_ref().is_none_or(|work| !work.mutating)
                             && !app.demo =>
                     {
-                        if let (Some(b), Some(server)) = (&backend, app.server()) {
+                        if !app.core_controls() {
+                            app.show_detail(
+                                "Для этого сервера пока нет настроенного плана вайпа.".into(),
+                            );
+                        } else if let (Some(b), Some(server)) = (&backend, app.server()) {
                             drop(pending.take());
                             pending = Some(Pending::start(
                                 b.clone(),
@@ -804,7 +887,7 @@ fn interactive(
                         }
                     }
                     KeyCode::Char(c @ ('k' | 'b' | 'm' | 's'))
-                        if (c == 's' || app.core_controls())
+                        if !app.server_view
                             && pending.as_ref().is_none_or(|work| !work.mutating)
                             && !app.demo =>
                     {
@@ -838,7 +921,7 @@ fn interactive(
                         let page = app.command_page_mut();
                         page.scroll = page.scroll.saturating_add(10).min(8192);
                     }
-                    KeyCode::Char('t') if pending.is_none() => {
+                    KeyCode::Char('t') if pending.is_none() && app.server_view => {
                         app.range_picker = Some(app.window_index);
                     }
                     KeyCode::Left | KeyCode::Right if pending.is_none() => {
@@ -870,7 +953,9 @@ fn interactive(
                         ))
                     }
                     KeyCode::Char('6')
-                        if pending.as_ref().is_none_or(|work| work.overview) && !app.demo =>
+                        if pending.as_ref().is_none_or(|work| work.overview)
+                            && !app.server_view
+                            && !app.demo =>
                     {
                         drop(pending.take());
                         app.client_reports =
@@ -878,10 +963,16 @@ fn interactive(
                         request = Some(Request::ClientReports);
                     }
                     KeyCode::Char(c @ ('1' | '2' | '3' | '4' | '5' | 'l'))
-                        if (c != '4' || app.core_controls()) && pending.is_none() && !app.demo =>
+                        if (c == '5'
+                            || (app.server_view && matches!(c, '2' | '3'))
+                            || (!app.server_view && matches!(c, '1' | '4' | 'l')))
+                            && pending.is_none()
+                            && !app.demo =>
                     {
                         if c == '3' {
                             app.open_save_world();
+                        } else if c == '5' && !app.server_view {
+                            app.open_backup_servers();
                         } else if c == '4' {
                             request = Some(Request::Restrictions);
                         } else {
@@ -889,7 +980,7 @@ fn interactive(
                                 server: s.into(),
                                 command: match c {
                                     '1' => "roster",
-                                    '5' => "backup-status",
+                                    '5' => "backups",
                                     'l' => "invites",
                                     _ => "tps",
                                 }

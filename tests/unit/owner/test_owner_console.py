@@ -128,8 +128,8 @@ def test_roster_keeps_registered_names_when_game_status_is_unavailable(
     result = console.run(path, "dj2", "roster")
     assert result["ok"]
     assert result["output"].splitlines() == [
-        "Не удалось проверить, кто в игре.",
+        "Не удалось проверить, кто в игре · DJ2",
         "",
-        "Alpha",
-        "Bravo",
+        "Alpha             Статус недоступен",
+        "Bravo             Статус недоступен",
     ]
