@@ -174,6 +174,38 @@ def test_navigation_reuses_one_menu_message(chat):
     assert chat.api.edit.call_count == 3
 
 
+def test_navigation_button_still_works_after_the_panel_has_been_idle(chat, monkeypatch):
+    chat.text_from_owner("/menu")
+    clock = time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: clock + 3600)
+
+    chat.tap("Серверы")
+
+    assert "Выбери сервер" in chat.text
+    chat.api.send.assert_called_once()
+
+
+def test_old_callback_restores_the_panel_after_a_restart(chat, tmp_path):
+    settings, _ = config(tmp_path, auth=False)
+    state = PanelState(settings.private, chat.bot.identity)
+    chat.bot.panel_state = state
+    chat.text_from_owner("/menu")
+    stale = chat.callback("Игроки")
+    restarted = OwnerBot(
+        chat.api, chat.bot.identity, chat.backend, chat.bot.worker, panel_state=state
+    )
+    chat.api.reset_mock()
+    chat.api.request.side_effect = TelegramError(400)
+
+    restarted.handle(stale)
+
+    assert "Игроки" in chat.buttons
+    assert restarted.message_id == chat.bot.message_id
+    chat.api.edit.assert_called_once()
+    chat.api.send.assert_not_called()
+    chat.backend.console.assert_not_called()
+
+
 def test_roster_cursor_clamps_and_stale_status_stays_on_each_page(chat):
     note = "Не удалось проверить, кто в игре."
     chat.backend.console.return_value = {

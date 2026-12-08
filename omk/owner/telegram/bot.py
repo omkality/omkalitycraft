@@ -147,7 +147,7 @@ class OwnerBot:
         self.message_id = panel_state.load() if panel_state is not None else None
         self.buttons = {}
         self.form = None
-        self.expires = 0.0
+        self.expires: float | None = None
         self.job = None
         self.job_name = ""
         self.last_result = ""
@@ -157,7 +157,7 @@ class OwnerBot:
         self.operation_dirty = False
         self.progress = SimpleQueue()
 
-    def screen(self, text, rows=(), *, expires=600, form=None, operation_view=False):
+    def screen(self, text, rows=(), *, expires=None, form=None, operation_view=False):
         """Render the current screen in the same private panel message."""
         self.clear()
         buttons = {}
@@ -179,7 +179,7 @@ class OwnerBot:
         self._render(clean(text, 1900) or "Нет данных.", markup)
         self.buttons = buttons
         self.form = form
-        self.expires = time.monotonic() + expires
+        self.expires = time.monotonic() + expires if expires is not None else None
         self.operation_view = operation_view
 
     def _render(self, text, markup):
@@ -198,7 +198,7 @@ class OwnerBot:
         """Invalidate the previous keyboard and any unfinished input form."""
         self.buttons.clear()
         self.form = None
-        self.expires = 0.0
+        self.expires = None
 
     def handle(self, update):
         """Authenticate every update before invoking any callback or reading any data."""
@@ -221,19 +221,19 @@ class OwnerBot:
         key = query.get("data")
         if not isinstance(identity, str) or not isinstance(key, str):
             return
+        with suppress(TelegramError):
+            self.api.request("answerCallbackQuery", callback_query_id=identity)
         if (
             self.message_id is None
             or message.get("message_id") != self.message_id
-            or time.monotonic() > self.expires
+            or (self.expires is not None and time.monotonic() > self.expires)
             or key not in self.buttons
         ):
-            self.api.request(
-                "answerCallbackQuery", callback_query_id=identity, text="Открой /menu"
-            )
+            # An expired confirmation must not repeat its action when recovering.
+            self._invoke(self.operation if self.operation_view else self.menu)
             return
         invoke = self.buttons[key]
         self.clear()
-        self.api.request("answerCallbackQuery", callback_query_id=identity)
         self._invoke(invoke)
 
     def _message(self, message):
@@ -245,7 +245,11 @@ class OwnerBot:
             self._open_menu()
         elif command == "/cancel":
             self._invoke(self.menu)
-        elif self.form is not None and time.monotonic() <= self.expires:
+        elif (
+            self.form is not None
+            and self.expires is not None
+            and time.monotonic() <= self.expires
+        ):
             if len(text) > 512 or not self._matches_form(
                 message.get("reply_to_message")
             ):
