@@ -8,6 +8,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -27,14 +28,17 @@ from tuf.ngclient import Updater
 from tuf.ngclient.config import UpdaterConfig
 from tuf.ngclient.fetcher import FetcherInterface
 
+from launcher.files import atomic_write
 from launcher.install import current_platform
-from launcher.releases import ReleaseError, inside, safe_path
+from launcher.releases import ReleaseError, inside, safe_path, sha256_file
 from launcher.update.update_sources import github_asset_redirect, github_asset_url
 from omk.accounts.drasl import DraslClient
 from omk.shared.fs import resolved
 
 MAX_ARCHIVE = 512 * 1024**2
 MAX_EXPANDED = 2 * 1024**3
+INSTALL_INDEX = ".omk-update-files.json"
+VERSION_DIR = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,79}-[a-f0-9]{12}(?:\.staging)?")
 
 
 class UpdateError(ReleaseError):
@@ -164,10 +168,7 @@ class PreparedUpdate:
 
 
 def atomic_json(path: Path, document: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(document), encoding="utf-8")
-    os.replace(temporary, path)
+    atomic_write(path, json.dumps(document).encode())
 
 
 class LauncherUpdater:
@@ -185,27 +186,91 @@ class LauncherUpdater:
 
     def _state(self) -> dict:
         try:
-            return json.loads(self.state_file.read_text(encoding="utf-8"))
+            state = json.loads(self.state_file.read_text(encoding="utf-8"))
+            return state if isinstance(state, dict) else {}
         except OSError, ValueError:
             return {}
 
-    def active(self) -> PreparedUpdate | None:
-        """Last health-checked version, available even if the CDN is unavailable."""
+    def _record(self, state: dict, slot: str) -> PreparedUpdate | None:
         try:
-            record = self._state()["active"]
+            record = state[slot]
             folder = inside(self.root, record["folder"])
-            if not resolved(folder).is_relative_to(
-                resolved(self.root / "app_versions")
+            digest = record["digest"]
+            version = record["version"]
+            if (
+                folder.parent != self.root / "app_versions"
+                or resolved(folder) != folder
+                or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or folder.name != f"{version}-{digest[:12]}"
+                or not VERSION_DIR.fullmatch(folder.name)
+                or digest in state.get("failed", [])
+                or Version(version) <= self.version
             ):
                 return None
-            executable = inside(folder, record["entrypoint"])
-            if not executable.is_file() or Version(record["version"]) <= self.version:
-                return None
             return PreparedUpdate(
-                record["version"], folder, executable, record["digest"]
+                version, folder, inside(folder, record["entrypoint"]), digest
             )
         except OSError, ValueError, KeyError, TypeError, ReleaseError:
             return None
+
+    @staticmethod
+    def _ready(update: PreparedUpdate) -> bool:
+        try:
+            with (update.folder / INSTALL_INDEX).open("rb") as source:
+                layout = json.loads(source.read(8 * 1024**2 + 1))
+            names = layout["files"]
+            entrypoint = update.entrypoint.relative_to(update.folder).as_posix()
+            return (
+                layout["sha256"] == update.digest
+                and isinstance(names, dict)
+                and 0 < len(names) <= 20000
+                and entrypoint in names
+                and all(
+                    (path := inside(update.folder, name)).is_file()
+                    and path.stat().st_size == size
+                    for name, size in names.items()
+                )
+                and (os.name == "nt" or os.access(update.entrypoint, os.X_OK))
+            )
+        except OSError, ValueError, KeyError, TypeError, ReleaseError:
+            return False
+
+    def active(self) -> PreparedUpdate | None:
+        """Return a complete, health-checked installation."""
+        state = self._state()
+        for slot in ("active", "fallback"):
+            update = self._record(state, slot)
+            if update is not None and self._ready(update):
+                return update
+        return None
+
+    def recover(self, progress: Callable[[str], None]) -> PreparedUpdate | None:
+        """Try one verified cached repair per accepted version, even when offline."""
+        state = self._state()
+        for slot in ("active", "fallback"):
+            update = self._record(state, slot)
+            if update is None:
+                continue
+            if self._ready(update):
+                return update
+            try:
+                archive = inside(self.cache, f"downloads/{update.digest}.zip")
+                if (
+                    archive.stat().st_size > MAX_ARCHIVE
+                    or sha256_file(archive) != update.digest
+                ):
+                    continue
+                progress("Восстанавливаем файлы лаунчера…")
+                self._extract(
+                    archive,
+                    update.folder,
+                    entrypoint=update.entrypoint.relative_to(update.folder).as_posix(),
+                )
+                if self._ready(update):
+                    return update
+            except OSError, ValueError, RuntimeError, zipfile.BadZipFile, ReleaseError:
+                continue
+        return None
 
     def prepare(self, progress: Callable[[str], None]) -> PreparedUpdate | None:
         """Prepare the verified target in a separate version directory."""
@@ -265,13 +330,8 @@ class LauncherUpdater:
         progress("Распаковываем обновление лаунчера…")
         folder = inside(self.root, f"app_versions/{version}-{digest[:12]}")
         # Never trust a leftover extracted directory: recreate from the verified archive.
-        self._extract(archive, folder)
-        progress("Проверяем файлы запуска…")
+        self._extract(archive, folder, entrypoint=entrypoint)
         executable = inside(folder, entrypoint)
-        if not executable.is_file():
-            raise UpdateError("В обновлении отсутствует программа запуска.")
-        if os.name != "nt":
-            executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
         return PreparedUpdate(version, folder, executable, digest)
 
     def _download_archive(
@@ -297,7 +357,9 @@ class LauncherUpdater:
             updater.download_target(target, str(archive))
         return archive
 
-    def _extract(self, archive: Path, destination: Path) -> None:
+    def _extract(
+        self, archive: Path, destination: Path, *, entrypoint: str | None = None
+    ) -> None:
         stage = destination.with_name(destination.name + ".staging")
         if stage.exists():
             self._remove_version(stage)
@@ -306,6 +368,7 @@ class LauncherUpdater:
             with zipfile.ZipFile(archive) as bundle:
                 files = bundle.infolist()
                 self._validate_zip(files)
+                layout = {}
                 for member in files:
                     path = inside(stage, member.filename.rstrip("/"))
                     if member.is_dir():
@@ -317,6 +380,16 @@ class LauncherUpdater:
                     mode = member.external_attr >> 16
                     if os.name != "nt" and mode & stat.S_IXUSR:
                         path.chmod(path.stat().st_mode | stat.S_IXUSR)
+                    layout[member.filename] = member.file_size
+                if entrypoint is not None:
+                    if entrypoint not in layout:
+                        raise UpdateError("В обновлении отсутствует программа запуска.")
+                    executable = inside(stage, entrypoint)
+                    if os.name != "nt":
+                        executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
+                    atomic_json(
+                        stage / INSTALL_INDEX, {"sha256": archive.stem, "files": layout}
+                    )
             if destination.exists():
                 self._remove_version(destination)
             os.replace(stage, destination)
@@ -338,6 +411,7 @@ class LauncherUpdater:
             safe_path(name)
             if (
                 name.casefold() in names
+                or name.split("/", 1)[0].casefold() == INSTALL_INDEX
                 or stat.S_IFMT(member.external_attr >> 16) == stat.S_IFLNK
             ):
                 raise UpdateError("Обновление содержит небезопасные пути.")
@@ -352,10 +426,36 @@ class LauncherUpdater:
             not target.is_relative_to(versions)
             or target == versions
             or path.is_symlink()
+            or path.is_junction()
         ):
             raise UpdateError("Недопустимая папка обновления.")
         if path.exists():
             shutil.rmtree(path)
+
+    def _prune(self, state: dict) -> None:
+        # State is already durable. A stopped cleanup can only leave extras.
+        versions, downloads = self.root / "app_versions", self.cache / "downloads"
+        records = [state[key] for key in ("active", "fallback") if key in state]
+        keep_dirs = {record["folder"] for record in records}
+        keep_archives = {record["digest"] + ".zip" for record in records}
+        running = resolved(Path(sys.executable))
+        with contextlib.suppress(OSError):
+            for path in versions.iterdir() if resolved(versions) == versions else ():
+                if (
+                    VERSION_DIR.fullmatch(path.name)
+                    and path.relative_to(self.root).as_posix() not in keep_dirs
+                    and not running.is_relative_to(path)
+                ):
+                    with contextlib.suppress(OSError, UpdateError):
+                        self._remove_version(path)
+        with contextlib.suppress(OSError):
+            for path in downloads.iterdir() if resolved(downloads) == downloads else ():
+                if (
+                    re.fullmatch(r"[a-f0-9]{64}\.zip", path.name)
+                    and path.name not in keep_archives
+                ):
+                    with contextlib.suppress(OSError):
+                        path.unlink()
 
     def handoff(self, update: PreparedUpdate, *, timeout: float = 30) -> bool:
         """The caller releases its instance lock before handoff, reacquiring on failure."""
@@ -391,6 +491,19 @@ class LauncherUpdater:
                 time.sleep(0.05)
             state = self._state()
             if healthy:
+                previous = next(
+                    (
+                        state[slot]
+                        for slot in ("active", "fallback")
+                        if (candidate := self._record(state, slot)) is not None
+                        and candidate.digest != update.digest
+                        and self._ready(candidate)
+                    ),
+                    None,
+                )
+                state.pop("fallback", None)
+                if previous is not None:
+                    state["fallback"] = previous
                 state.update(
                     active={
                         "folder": str(update.folder.relative_to(self.root)).replace(
@@ -402,15 +515,26 @@ class LauncherUpdater:
                         ).replace("\\", "/"),
                         "digest": update.digest,
                     },
-                    highest_version=update.version,
+                    highest_version=str(
+                        max(
+                            Version(state.get("highest_version", str(self.version))),
+                            Version(update.version),
+                        )
+                    ),
                 )
             else:
                 if process.poll() is None:
                     process.terminate()
-                    with contextlib.suppress(subprocess.TimeoutExpired):
+                    try:
                         process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        with contextlib.suppress(subprocess.TimeoutExpired):
+                            process.wait(timeout=2)
                 state["failed"] = [*state.get("failed", [])[-9:], update.digest]
             atomic_json(self.state_file, state)
+            if healthy:
+                self._prune(state)
             return healthy
         finally:
             health.unlink(missing_ok=True)

@@ -23,6 +23,8 @@ enum Phase {
     Cancelled,
     Busy,
     Failed,
+    Corrupt,
+    Timeout,
     Unconfirmed,
 }
 
@@ -40,6 +42,8 @@ impl Phase {
             "cancelled" => Self::Cancelled,
             "busy" => Self::Busy,
             "error" => Self::Failed,
+            "corrupt" => Self::Corrupt,
+            "timeout" => Self::Timeout,
             _ => return None,
         })
     }
@@ -47,7 +51,13 @@ impl Phase {
     fn terminal(self) -> bool {
         matches!(
             self,
-            Self::Done | Self::Cancelled | Self::Busy | Self::Failed | Self::Unconfirmed
+            Self::Done
+                | Self::Cancelled
+                | Self::Busy
+                | Self::Failed
+                | Self::Corrupt
+                | Self::Timeout
+                | Self::Unconfirmed
         )
     }
 
@@ -79,6 +89,8 @@ impl Phase {
             Self::Cancelled => "Скачивание отменено".into(),
             Self::Busy => "В Windows уже идёт скачивание".into(),
             Self::Failed => "Не удалось скачать или сохранить файл".into(),
+            Self::Corrupt => "Целостность архива не подтверждена".into(),
+            Self::Timeout => "Сервер слишком долго не передавал данные".into(),
             Self::Unconfirmed => "Windows не подтвердил результат скачивания".into(),
         }
     }
@@ -155,7 +167,10 @@ impl Download {
         }
         Some((
             format!("{} · {}", self.label, self.phase.text(spinner)),
-            matches!(self.phase, Phase::Failed | Phase::Busy | Phase::Unconfirmed),
+            matches!(
+                self.phase,
+                Phase::Failed | Phase::Corrupt | Phase::Timeout | Phase::Busy | Phase::Unconfirmed
+            ),
         ))
     }
 }

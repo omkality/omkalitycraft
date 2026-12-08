@@ -15,7 +15,7 @@ import pytest
 from omk.accounts import auth_state_browser
 from omk.accounts.auth_config import configure, render_config
 from omk.accounts.auth_restore_quarantine import quarantine
-from omk.accounts.auth_state_archive import restore, snapshot
+from omk.accounts.auth_state_archive import integrity, restore, snapshot
 
 
 def state(root):
@@ -26,6 +26,41 @@ def state(root):
     (root / "key.pkcs8").write_bytes(b"unit-fixture-private-key")
     (root / "skin").mkdir()
     (root / "skin" / "player.png").write_bytes(b"unit-fixture-texture")
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_integrity_closes_connections_after_commit_and_rollback(
+    tmp_path, monkeypatch, fail
+):
+    root = tmp_path / "offline-db"
+    state(root)
+    original = sqlite3.connect
+    opened, trace = [], []
+
+    class Connection(sqlite3.Connection):
+        def execute(self, query, *args):
+            if query == "PRAGMA integrity_check":
+                super().execute("BEGIN")
+                if fail:
+                    raise sqlite3.OperationalError("controlled read failure")
+            return super().execute(query, *args)
+
+    def connect(*args, **kwargs):
+        db = original(*args, factory=Connection, **kwargs)
+        db.set_trace_callback(trace.append)
+        opened.append(db)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    for _ in range(30):
+        if fail:
+            with pytest.raises(sqlite3.OperationalError, match="controlled"):
+                integrity(root)
+        else:
+            integrity(root)
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            opened[-1].execute("SELECT 1")
+    assert trace.count("ROLLBACK" if fail else "COMMIT") == 30
 
 
 def test_offline_snapshot_restores_database_textures_and_key_to_new_target(tmp_path):

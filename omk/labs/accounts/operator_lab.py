@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -207,7 +208,8 @@ def _exercise(lab, config, client, api, admin_password, checked):
         lambda: api.request("POST", "/reports/client", report, operator_token), {401}
     )
     checked("operator_api_key_is_not_accepted_as_a_game_token")
-    submit_pending(portable, api.base_url, session)
+    # Treat the disposable listener as the public ingress origin in this lab.
+    submit_pending(portable, api.base_url, replace(session, origin=api.base_url))
     if pending.exists():
         raise RuntimeError("Client incident was not acknowledged")
     checked("automatic_queue_delivers_real_http_report_with_real_game_token")

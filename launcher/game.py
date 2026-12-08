@@ -5,6 +5,7 @@ import os
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -86,6 +87,29 @@ def _java_environment(root: Path) -> dict[str, str]:
         DisableEntirelyCrashAssistantModOnSystem="true",
     )
     return environment
+
+
+def _game_output(process: subprocess.Popen) -> Callable[[int], bytes]:
+    """Read available output and finish within a second of the main JVM's exit."""
+    assert process.stdout is not None
+    descriptor = process.stdout.fileno()
+    os.set_blocking(descriptor, False)
+    deadline = None
+
+    def read(count: int) -> bytes:
+        nonlocal deadline
+        while True:
+            now = time.monotonic()
+            if process.poll() is not None and deadline is None:
+                deadline = now + 1
+            if deadline is not None and now >= deadline:
+                return b""
+            try:
+                return os.read(descriptor, count)
+            except BlockingIOError:
+                time.sleep(0.02)
+
+    return read
 
 
 @dataclass
@@ -350,6 +374,7 @@ class GameRunner:
                     writer,
                     (session.access_token, session.client_token),
                     on_error=result.logging_failed.set,
+                    read=_game_output(process),
                 )
                 code = process.wait()
                 handled = watcher.stop()

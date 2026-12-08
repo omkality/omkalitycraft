@@ -202,3 +202,36 @@ def test_another_players_pending_report_is_never_sent(tmp_path, monkeypatch):
     )
     submit_pending(tmp_path, "http://127.0.0.1:1", session)
     assert path.exists() and not request.called
+
+
+@pytest.mark.parametrize(
+    "recipient",
+    [
+        "https://reports.example.test",
+        "https://game.example.test:8443",
+        "http://game.example.test",
+    ],
+)
+def test_bearer_stays_at_its_https_origin_and_queue_is_preserved(
+    tmp_path, monkeypatch, recipient
+):
+    path = capture(tmp_path)
+    document = json.loads(path.read_text())
+    session = Session(
+        "https://game.example.test",
+        "test_player",
+        document["player"],
+        "test_player",
+        "fixture-game-bearer",
+        "fixture-client-token",
+    )
+    request = Mock(return_value={"ok": True, "id": document["id"]})
+    monkeypatch.setattr(
+        "omk.observability.incident_delivery.DraslClient.request", request
+    )
+    assert not submit_pending(tmp_path, recipient, session)
+    request.assert_not_called()
+    assert json.loads(path.read_text()) == document
+    assert submit_pending(tmp_path, "https://GAME.example.test:443/", session)
+    assert request.call_args.args[-1] == session.access_token
+    assert not path.exists()

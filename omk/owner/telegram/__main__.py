@@ -17,6 +17,7 @@ from secrets import token_urlsafe
 from threading import Event
 
 from omk.owner.admin import AdminError, _private_path, _read_json, _write_private
+from omk.owner.backup_integrity import BackupIntegrityError
 from omk.owner.owner_access import require_private
 from omk.owner.telegram.backend import OwnerPanel
 from omk.owner.telegram.bot import OwnerBot
@@ -151,7 +152,7 @@ def _run_bot(api, identity, backend, stop, panel_state):
         serve(api, identity, backend, stop, panel_state, downloads=downloads)
 
 
-def download(backend, encoded, output):
+def download(backend, encoded, output, *, checksum=False):
     """Copy one validated owner stream to the Windows SSH bridge."""
     if len(encoded) > MAX_REQUEST * 4 // 3:
         raise ValueError("Invalid owner download")
@@ -162,11 +163,25 @@ def download(backend, encoded, output):
         or not all(isinstance(part, str) for part in selection)
     ):
         raise ValueError("Invalid owner download")
-    with backend.download(*selection) as file:
-        output.write(f"OMK-FILE {file.filename} {file.size}\n".encode("ascii"))
-        for chunk in file.chunks():
-            output.write(chunk)
-        output.flush()
+    started = False
+    try:
+        with backend.download(*selection) as file:
+            if checksum and selection[0] == "backup" and file.sha256 is None:
+                raise BackupIntegrityError("Missing backup checksum")
+            digest = f" {file.sha256}" if checksum and file.sha256 else ""
+            output.write(
+                f"OMK-FILE {file.filename} {file.size}{digest}\n".encode("ascii")
+            )
+            output.flush()
+            started = True
+            for chunk in file.chunks():
+                output.write(chunk)
+            output.flush()
+    except BackupIntegrityError:
+        if checksum and not started:
+            output.write(b"OMK-ERROR backup_integrity\n")
+            output.flush()
+        raise
 
 
 def main():
@@ -189,6 +204,7 @@ def main():
     modes.add_parser("broker", help="Serve one local owner socket request")
     transfer = modes.add_parser("download", help="Stream one owner-selected file")
     transfer.add_argument("selection")
+    transfer.add_argument("--checksum", action="store_true")
     args = parser.parse_args()
     try:
         backend = OwnerPanel(args.config) if args.config is not None else None
@@ -200,7 +216,12 @@ def main():
         if args.mode == "download":
             if args.socket is None:
                 raise ValueError("Configure the private owner socket")
-            download(SocketPanel(args.socket), args.selection, sys.stdout.buffer)
+            download(
+                SocketPanel(args.socket),
+                args.selection,
+                sys.stdout.buffer,
+                checksum=args.checksum,
+            )
             return 0
         private = (
             args.access_dir

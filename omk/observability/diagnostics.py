@@ -99,7 +99,7 @@ class BoundedLog:
                 output.write(data)
 
 
-def collect_output(stream, log: BoundedLog, secrets=(), *, on_error=None):
+def collect_output(stream, log: BoundedLog, secrets=(), *, on_error=None, read=None):
     """Drain even after disk failure. Omit overlong lines rather than leaking fragments."""
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     pending = ""
@@ -116,7 +116,8 @@ def collect_output(stream, log: BoundedLog, secrets=(), *, on_error=None):
                 if on_error is not None:
                     on_error()
 
-    read = getattr(stream, "read1", stream.read)
+    if read is None:
+        read = getattr(stream, "read1", stream.read)
     try:
         while True:
             raw = read(8192)

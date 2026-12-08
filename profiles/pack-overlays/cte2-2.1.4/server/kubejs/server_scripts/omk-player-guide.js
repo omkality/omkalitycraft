@@ -7,6 +7,10 @@ function omkShowGuide(player) {
   player.persistentData.putBoolean(omkGuideSeen, true)
   player.tell(Text.white('OmkalityCraft · Короткая памятка'))
   player.tell(quests)
+  player.tell(Text.aqua('/sethome <имя>').append(Text.gray(' сохраняет дом, '))
+    .append(Text.aqua('/home <имя>')).append(Text.gray(' возвращает домой. До 3 точек в Обычном мире.')))
+  player.tell(Text.aqua('/homes').append(Text.gray(' показывает список, '))
+    .append(Text.aqua('/spawn')).append(Text.gray(' возвращает на спавн.')))
   player.tell(Text.aqua('/tpa <ник>').append(Text.gray(' приглашает к телепорту; '))
     .append(Text.aqua('/tpaccept')).append(Text.gray(' принимает запрос. Оба игрока должны быть в Обычном мире.')))
   player.tell(Text.gray('Приват: выберите два угла золотой мотыгой, затем ')
@@ -15,7 +19,10 @@ function omkShowGuide(player) {
 }
 
 ServerEvents.commandRegistry(event => {
-  event.register(event.commands.literal('guide').requires(source => source.player != null)
+  event.register(event.commands.literal('guide').requires(source => {
+    const entity = source.getEntity()
+    return entity != null && entity.isPlayer()
+  })
     .executes(ctx => {
       omkShowGuide(ctx.source.player)
       return 1

@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -258,7 +259,9 @@ class ClientCrashLab:
             self.game.diagnostics_done.wait(30),
         )
         self.checked("launcher_kept_the_report_local", self.pending.exists())
-        submit_pending(self.root, self.report_url, self.session)
+        submit_pending(
+            self.root, self.report_url, replace(self.session, origin=self.report_url)
+        )
         self.checked(
             "queued_report_removed_only_after_real_http_ack", not self.pending.exists()
         )
@@ -269,7 +272,9 @@ class ClientCrashLab:
             saved["verified_name"] == self.session.player_name,
         )
         self.verify_report(saved, "received")
-        submit_pending(self.root, self.report_url, self.session)
+        submit_pending(
+            self.root, self.report_url, replace(self.session, origin=self.report_url)
+        )
         self.checked(
             "repeated_delivery_does_not_duplicate_report", len(store.list()) == 1
         )

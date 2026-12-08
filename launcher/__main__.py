@@ -90,16 +90,16 @@ def _update_before_window(app: QApplication, updater: LauncherUpdater, lock):
         warning = (
             "Не удалось проверить обновления. Используется рабочая версия лаунчера."
         )
-    fallback = updater.active()
-    candidates = (
-        [result, fallback]
-        if not isinstance(result, Exception) and result is not None
-        else [fallback]
-    )
+    update = result if not isinstance(result, Exception) else None
     attempted = set()
-    for update in candidates:
+    for _ in range(3):
+        if update is None:
+            update = _startup(app, updater.recover)
+            if isinstance(update, Exception):
+                failure(updater.root, "launcher_repair", update)
+                break
         if update is None or update.digest in attempted:
-            continue
+            break
         attempted.add(update.digest)
         lock.unlock()
 
@@ -114,6 +114,7 @@ def _update_before_window(app: QApplication, updater: LauncherUpdater, lock):
         lock = LauncherLocks.acquire(updater.root / "userdata")
         if lock is None:
             return 2, lock, warning
+        update = None
     return None, lock, warning
 
 
