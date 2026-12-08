@@ -518,20 +518,24 @@ def test_world_reset_requires_exact_selected_world_and_one_confirmation(chat):
     assert "Состояние изменилось" in chat.text
 
 
-def test_pumpkin_overworld_confirmation_describes_one_dimension(chat):
+def test_pumpkin_overworld_confirmation_describes_full_reset(chat):
     chat.backend.worlds.return_value = {
         "mode": "pumpkin-dimension",
         "ok": True,
         "stage": "prepare",
         "confirmation": "a" * 64,
         "worlds": [
-            {"name": "Верхний мир", "dimension": 0, "description": "Сброс чанков"}
+            {
+                "name": "Верхний мир",
+                "dimension": 0,
+                "description": "Будут сброшены все измерения",
+            }
         ],
     }
     chat.text_from_owner("/start")
     chat.bot.world("pumpkin", 0)
     chat.tap("Подготовить подтверждение")
-    assert "Сбросится выбранное измерение" in chat.text
+    assert "Будут сброшены все измерения" in chat.text
     assert "Дома и приваты" in chat.text
     assert "проверенную резервную копию" in chat.text
     chat.backend.reset.assert_not_called()

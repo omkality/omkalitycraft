@@ -18,6 +18,8 @@ from omk.owner import (
     admin_backups as backups,
     admin_maintenance as maintenance,
     admin_reset_staging as staging,
+    cold_world_reset,
+    cte2_reset,
     pumpkin_reset,
 )
 from omk.owner.admin import (
@@ -27,7 +29,7 @@ from omk.owner.admin import (
     load_operator_config,
 )
 from omk.owner.admin_resource_reset import discover_saved_worlds
-from omk.owner.game_adapter import is_pumpkin
+from omk.owner.game_adapter import FORGE120, PUMPKIN
 from omk.owner.operation_windows import record_window
 from omk.owner.panels import owner_moderation, owner_volumes
 from omk.worlds import world_cutover as cutover
@@ -40,6 +42,19 @@ from omk.worlds.reset.resource_reset_inventory import (
 STEPS = ("prepare", "apply", "start")
 COMMANDS = ("inspect", "run", *STEPS)
 _progress = ContextVar("world_reset_progress", default=None)
+
+
+COLD_ADAPTERS = {
+    FORGE120: cte2_reset.Forge120ResetAdapter,
+    PUMPKIN: pumpkin_reset.PumpkinResetAdapter,
+}
+
+
+def supports(config, server):
+    """Report whether this server has an adapter for the common reset action."""
+    return server in config.recovery_consoles or (
+        getattr(config.game_consoles.get(server), "adapter", None) in COLD_ADAPTERS
+    )
 
 
 def _announce(phase):
@@ -585,10 +600,13 @@ def run(
             return result
         config = load_operator_config(path)
         with backups.locked(config) if action != "inspect" else nullcontext():
-            if is_pumpkin(config.game_consoles.get(server)):
-                return pumpkin_reset.run(
+            endpoint = config.game_consoles.get(server)
+            adapter = COLD_ADAPTERS.get(getattr(endpoint, "adapter", None))
+            if adapter is not None:
+                return cold_world_reset.run(
                     config,
                     server,
+                    adapter(config, server),
                     action,
                     confirmation,
                     catalog,

@@ -10,6 +10,7 @@ from omk.backups.stopped_world_backup import inventory
 from omk.deployment.ingress import operations_clear
 from omk.owner import admin_backups, hourly_backups
 from omk.owner.admin import AdminError
+from omk.owner.cold_world_reset import systemctl as _systemctl
 from omk.shared.fs import resolved
 
 DATA = "plugins/data/omkality-utilities"
@@ -38,10 +39,6 @@ def _call(*args, timeout=15):
     return call.stdout
 
 
-def _systemctl(*args, timeout=15):
-    return _call("systemctl", "--system", *args, timeout=timeout)
-
-
 def _state(service, root):
     text = _systemctl("show", *[f"--property={key}" for key in PROPERTIES], service)
     values = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
@@ -54,15 +51,19 @@ def _state(service, root):
     return values
 
 
-def _saved(invocation):
-    text = _call(
+def invocation_log(invocation):
+    """Read the bounded journal of this exact systemd service invocation."""
+    return _call(
         "journalctl",
         "--no-pager",
         "--output=cat",
         "--lines=160",
         f"_SYSTEMD_INVOCATION_ID={invocation}",
     )
-    _, marker, tail = text.rpartition("Starting save.")
+
+
+def _saved(invocation):
+    _, marker, tail = invocation_log(invocation).rpartition("Starting save.")
     if (
         not marker
         or "Completed save!" not in tail

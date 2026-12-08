@@ -121,8 +121,8 @@ def read_region_locations(source, size):
     return locations
 
 
-def read_chunk_record(source, location, coordinates):
-    """Read and check one Anvil chunk from a region file or a ZIP entry."""
+def read_chunk_payload(source, location):
+    """Decode bounded zlib Anvil NBT independently of the save schema."""
     offset, count = location
     source.seek(offset * SECTOR)
     header = source.read(5)
@@ -139,6 +139,12 @@ def read_chunk_record(source, location, coordinates):
     if len(raw) > MAX_BYTES or not inflater.eof or inflater.unused_data:
         raise ValueError("Invalid or oversized chunk NBT")
     name, root = read_nbt(raw)
+    return name, root, raw
+
+
+def read_chunk_record(source, location, coordinates):
+    """Read and check one Forge 1.12.2 chunk from a region or ZIP entry."""
+    name, root, raw = read_chunk_payload(source, location)
     level = value(root, "Level", 10)
     if (value(level, "xPos", 3), value(level, "zPos", 3)) != coordinates:
         raise ValueError("Chunk coordinates differ from region entry")
