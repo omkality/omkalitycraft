@@ -8,7 +8,7 @@ import shutil
 import threading
 import time
 from collections.abc import Callable, Iterable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError
@@ -35,6 +35,10 @@ class InstallCancelled(ReleaseError):
     """Indicate that an installation stopped at a cancellation checkpoint."""
 
     pass
+
+
+class _DownloadMismatch(ReleaseError):
+    """A signed file is unavailable or changed underneath the manifest."""
 
 
 def _same_directory_entry(left: Path, right: Path) -> bool:
@@ -144,9 +148,11 @@ class Installer:
         self.client = client
         self.workers = max(1, min(4, workers))
         self.cancel = threading.Event()
+        self._stop_downloads = threading.Event()
         self._lock = threading.Lock()
         self._install_lock = threading.Lock()
         self._bytes: dict[str, int] = {}
+        self._done_bytes = self._total_bytes = 0
         self._hash_locks: dict[str, threading.Lock] = {}
         self._last_progress = 0.0
 
@@ -203,6 +209,33 @@ class Installer:
         with self._install_lock:
             return self._install(release, progress, clean_mods=clean_mods)
 
+    def install_current(
+        self,
+        release: Release,
+        progress: Callable[[Progress], None],
+        *,
+        clean_mods: bool = False,
+    ) -> tuple[Release, Path]:
+        """Recover once when the CDN advances to a newer signed generation."""
+        with self._install_lock:
+            try:
+                return release, self._install(release, progress, clean_mods=clean_mods)
+            except _DownloadMismatch as original:
+                if self.cancel.is_set():
+                    raise InstallCancelled("Загрузка приостановлена") from None
+                try:
+                    replacement = self.client.fetch(release.pack_id, release.platform)
+                except ReleaseError:
+                    raise original from None
+                if (replacement.generation or 0) <= (release.generation or 0):
+                    raise
+                progress(
+                    Progress("Получаем новую версию сборки", 0, replacement.total_size)
+                )
+                return replacement, self._install(
+                    replacement, progress, clean_mods=clean_mods
+                )
+
     def _install(
         self,
         release: Release,
@@ -210,6 +243,8 @@ class Installer:
         *,
         clean_mods: bool,
     ) -> Path:
+        self._stop_downloads.clear()
+        self._last_progress = 0
         release.require_launcher()
         if release.platform != current_platform():
             raise ReleaseError("Эта сборка подготовлена для другой платформы.")
@@ -232,8 +267,10 @@ class Installer:
             self._begin_install(folder, release, floor_path, list(history.values()))
             clean_extra_mods(release, folder)
         self._bytes = {}
+        self._done_bytes = 0
+        self._total_bytes = release.total_size
         self._hash_locks = {file.sha256: threading.Lock() for file in release.files}
-        progress(Progress("Проверяем файлы", 0, release.total_size))
+        progress(Progress("Проверяем файлы", 0, self._total_bytes))
         missing: list[Artifact] = []
         for file in release.files:
             self._check_cancel()
@@ -243,17 +280,16 @@ class Installer:
                 and path.stat().st_size == file.size
                 and sha256_file(path) == file.sha256
             )
-            self._bytes[file.path] = file.size if valid else 0
-            if not valid:
+            if valid:
+                self._restore_executable(path, file)
+                self._bytes[file.path] = file.size
+                self._done_bytes += file.size
+            else:
                 missing.append(file)
             self._emit_progress(
                 progress,
-                Progress(
-                    "Проверяем файлы",
-                    sum(self._bytes.values()),
-                    release.total_size,
-                    file.path,
-                ),
+                "Проверяем файлы",
+                file.path,
             )
         if (
             shutil.disk_usage(folder).free
@@ -263,27 +299,23 @@ class Installer:
         if not clean_mods:
             self._begin_install(folder, release, floor_path, list(history.values()))
         if missing:
-            progress(
-                Progress(
-                    "Скачиваем файлы", sum(self._bytes.values()), release.total_size
-                )
-            )
+            progress(Progress("Скачиваем файлы", self._done_bytes, self._total_bytes))
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
             futures = [
                 pool.submit(self._download, release, file, folder, progress)
                 for file in missing
             ]
             try:
-                for future in futures:
+                for future in as_completed(futures):
                     future.result()
             except Exception:
-                self.cancel.set()
+                self._stop_downloads.set()
                 raise
         self._check_cancel()
         progress(Progress("Завершаем установку", 0, 0))
         self._remove_obsolete(folder, release, history.values())
         self._state(folder, release, complete=True)
-        progress(Progress("Готово к игре", release.total_size, release.total_size))
+        progress(Progress("Готово к игре", self._total_bytes, self._total_bytes))
         return folder
 
     @staticmethod
@@ -368,7 +400,7 @@ class Installer:
         )
 
     def _check_cancel(self) -> None:
-        if self.cancel.is_set():
+        if self.cancel.is_set() or self._stop_downloads.is_set():
             raise InstallCancelled("Загрузка приостановлена")
 
     def _download(
@@ -396,6 +428,11 @@ class Installer:
                 self._stream(release, file, temporary, progress)
                 break
             except HTTPError as error:
+                if error.code in {404, 410, 416}:
+                    error.close()
+                    raise _DownloadMismatch(
+                        "Файл сборки изменился или больше недоступен."
+                    ) from None
                 if error.code not in {429, 502, 503, 504} or attempt == 2:
                     error.close()
                     raise ReleaseError(
@@ -414,12 +451,20 @@ class Installer:
             or temporary.stat().st_size != file.size
         ):
             temporary.unlink(missing_ok=True)
-            raise ReleaseError("Файл сборки не прошёл проверку. Повторите загрузку.")
+            raise _DownloadMismatch(
+                "Файл сборки не прошёл проверку. Повторите загрузку."
+            )
         destination = inside(folder, file.path)
         destination.parent.mkdir(parents=True, exist_ok=True)
         os.replace(temporary, destination)
-        if file.executable and os.name != "nt":
-            destination.chmod(destination.stat().st_mode | 0o100)
+        self._restore_executable(destination, file)
+
+    @staticmethod
+    def _restore_executable(path: Path, file: Artifact) -> None:
+        if os.name != "nt" and file.executable:
+            mode = path.stat().st_mode
+            if not mode & 0o100:
+                path.chmod(mode | 0o100)
 
     def _stream(
         self,
@@ -434,7 +479,7 @@ class Installer:
             and temporary.exists()
             and sha256_file(temporary) == file.sha256
         ):
-            self._notify(file.path, file.size, release, progress)
+            self._notify(file.path, file.size, progress)
             return
         if offset >= file.size:
             temporary.unlink(missing_ok=True)
@@ -449,11 +494,12 @@ class Installer:
                 if not response.headers.get("Content-Range", "").startswith(
                     f"bytes {offset}-"
                 ):
-                    raise ReleaseError("Сервер вернул неверный диапазон файла.")
+                    raise _DownloadMismatch("Сервер вернул неверный диапазон файла.")
             elif response.status == 200:
                 offset = 0
             else:
                 raise ReleaseError("Неожиданный ответ при скачивании сборки.")
+            self._notify(file.path, offset, progress)
             with temporary.open("ab" if offset else "wb") as output:
                 while True:
                     self._check_cancel()
@@ -462,11 +508,11 @@ class Installer:
                         break
                     offset += len(data)
                     if offset > file.size:
-                        raise ReleaseError(
+                        raise _DownloadMismatch(
                             "Размер скачиваемого файла превышает заявленный."
                         )
                     output.write(data)
-                    self._notify(file.path, offset, release, progress)
+                    self._notify(file.path, offset, progress)
             if offset < file.size:
                 raise OSError("Download interrupted before the expected length")
 
@@ -474,25 +520,17 @@ class Installer:
         self,
         path: str,
         size: int,
-        release: Release,
         progress: Callable[[Progress], None],
     ) -> None:
         with self._lock:
+            self._done_bytes += size - self._bytes.get(path, 0)
             self._bytes[path] = size
-            self._emit_progress(
-                progress,
-                Progress(
-                    "Скачиваем сборку",
-                    sum(self._bytes.values()),
-                    release.total_size,
-                    path,
-                ),
-            )
+            self._emit_progress(progress, "Скачиваем сборку", path)
 
     def _emit_progress(
-        self, callback: Callable[[Progress], None], value: Progress
+        self, callback: Callable[[Progress], None], stage: str, path: str
     ) -> None:
         now = time.monotonic()
-        if now - self._last_progress >= 0.05 or value.done >= value.total:
+        if now - self._last_progress >= 0.05 or self._done_bytes >= self._total_bytes:
             self._last_progress = now
-            callback(value)
+            callback(Progress(stage, self._done_bytes, self._total_bytes, path))

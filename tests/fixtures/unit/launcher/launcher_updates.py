@@ -2,9 +2,11 @@
 
 import zipfile
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
 
+from launcher.updater import acknowledge_health
 from omk.distribution.updates import publish_update
 
 
@@ -18,3 +20,16 @@ def updates(tmp_path: Path):
     keys = tmp_path / "keys"
     root = publish_update(repository, keys, archive, "1.1.0", "OmkalityCraft")
     return tmp_path, repository, keys, archive, root.read_bytes()
+
+
+def accept_update(updater, prepared):
+    """Run the real handoff and simulate the child acknowledging startup."""
+
+    def start(command, **_):
+        acknowledge_health(updater.root, Path(command[4]), command[6])
+        process = Mock()
+        process.poll.return_value = None
+        return process
+
+    with patch("launcher.updater.subprocess.Popen", side_effect=start):
+        assert updater.handoff(prepared)

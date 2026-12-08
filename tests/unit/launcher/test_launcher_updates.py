@@ -15,11 +15,10 @@ from launcher.updater import (
     LauncherUpdater,
     PreparedUpdate,
     UpdateError,
-    acknowledge_health,
 )
 from omk.distribution.updates import _signer, publish_update
 from tests.fixtures.http import serve
-from tests.fixtures.unit.launcher.launcher_updates import updates
+from tests.fixtures.unit.launcher.launcher_updates import accept_update, updates
 
 __all__ = ["updates"]
 
@@ -145,24 +144,95 @@ def test_failed_child_keeps_previous_working_version_and_blacklists_digest(
     assert updater.active() is None
 
 
-def test_successful_child_must_return_matching_health_nonce(tmp_path: Path):
-    updater = LauncherUpdater(tmp_path, "http://127.0.0.1:9", b"", "1.0")
-    folder = tmp_path / "app_versions/new"
-    folder.mkdir(parents=True)
-    executable = folder / "app"
-    executable.write_bytes(b"test")
-    update = PreparedUpdate("2.0", folder, executable, "digest")
+def test_successful_child_must_return_matching_health_nonce(updates):
+    temporary, repository, _, _, root = updates
+    with serve(repository.parent) as (origin, _):
+        updater = LauncherUpdater(temporary / "portable", origin, root, "1.0")
+        update = updater.prepare(lambda _: None)
+    accept_update(updater, update)
+    assert updater.active() == update
+    assert json.loads(updater.state_file.read_text())["highest_version"] == "1.1.0"
 
-    def start(command, **kwargs):
-        acknowledge_health(tmp_path, Path(command[4]), command[6])
-        process = Mock()
-        process.poll.return_value = None
-        return process
 
-    with patch("launcher.updater.subprocess.Popen", side_effect=start):
-        assert updater.handoff(update)
-    assert updater.active().entrypoint == executable
-    assert json.loads(updater.state_file.read_text())["highest_version"] == "2.0"
+def test_accepted_launcher_repairs_missing_resource_offline_and_online(updates):
+    temporary, repository, _, _, root = updates
+    portable = temporary / "portable"
+    with serve(repository.parent) as (origin, requests):
+        online = LauncherUpdater(portable, origin, root, "1.0")
+        accepted = online.prepare(lambda _: None)
+        accept_update(online, accepted)
+        user_file = portable / "userdata/owner-data"
+        user_file.write_text("test data")
+        resource = accepted.folder / "_internal/config.json"
+        resource.unlink()
+        assert online.active() is None
+
+        offline = LauncherUpdater(portable, "http://127.0.0.1:9", root, "1.0")
+        assert offline.recover(lambda _: None) == accepted
+        assert resource.read_bytes() == b"{}"
+
+        cached = online.cache / "downloads" / f"{accepted.digest}.zip"
+        resource.unlink()
+        cached.write_bytes(b"damaged cached archive")
+        assert offline.recover(lambda _: None) is None
+        requests.clear()
+        assert online.prepare(lambda _: None) == accepted
+        assert any("/targets/" in name for name, _ in requests)
+        assert resource.read_bytes() == b"{}"
+        assert user_file.read_text() == "test data"
+
+
+def test_update_retains_two_healthy_versions_and_recovers_interrupted_prune(
+    updates, monkeypatch
+):
+    temporary, repository, keys, archive, root = updates
+    portable = temporary / "portable"
+    with serve(repository.parent) as (origin, _):
+        updater = LauncherUpdater(portable, origin, root, "1.0")
+        previous = []
+        for version in ("1.1.0", "1.2.0"):
+            if previous:
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    bundle.writestr("OmkalityCraft", version.encode())
+                    bundle.writestr("_internal/config.json", b"{}")
+                publish_update(repository, keys, archive, version, "OmkalityCraft")
+            update = updater.prepare(lambda _: None)
+            accept_update(updater, update)
+            previous.append(update)
+
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("OmkalityCraft", b"third launcher")
+            bundle.writestr("_internal/config.json", b"{}")
+        publish_update(repository, keys, archive, "1.3.0", "OmkalityCraft")
+        latest = updater.prepare(lambda _: None)
+        original_remove = updater._remove_version
+
+        def interrupted(path):
+            if path == previous[0].folder:
+                raise OSError("fixture: cleanup interrupted")
+            return original_remove(path)
+
+        with monkeypatch.context() as interruption:
+            interruption.setattr(updater, "_remove_version", interrupted)
+            accept_update(updater, latest)
+        assert updater.active() == latest and previous[0].folder.exists()
+        accept_update(updater, latest)
+        assert set((portable / "app_versions").iterdir()) == {
+            latest.folder,
+            previous[1].folder,
+        }
+        assert {file.stem for file in (updater.cache / "downloads").glob("*.zip")} == {
+            latest.digest,
+            previous[1].digest,
+        }
+
+    offline = LauncherUpdater(portable, "http://127.0.0.1:9", root, "1.0")
+    (latest.folder / "_internal/config.json").unlink()
+    (offline.cache / "downloads" / f"{latest.digest}.zip").write_bytes(b"damaged")
+    assert offline.recover(lambda _: None) == previous[1]
+    assert previous[1].entrypoint.is_file()
+    accept_update(offline, previous[1])
+    assert offline._state()["highest_version"] == "1.3.0"
 
 
 def test_publisher_rejects_changed_contents_without_version_bump(updates):

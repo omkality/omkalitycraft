@@ -3,6 +3,7 @@
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from launcher.session import Session
@@ -17,12 +18,21 @@ from omk.observability.incidents import (
 
 
 def submit_pending(
-    root: Path, origin: str | None, session: Session, *, report_id: str | None = None
+    root: Path,
+    origin: str | None,
+    session: Session,
+    *,
+    report_id: str | None = None,
 ) -> bool:
     """Return whether the API acknowledged the requested report or one pending report."""
     if origin is None:
         return False
     try:
+        # Authentication and reports may be served by different backends,
+        # but the launcher only shares the bearer within its issuer origin.
+        issuer = _origin(session.origin)
+        if issuer is None or issuer != _origin(origin):
+            return False
         folder = _queue(root)
         _prune(root, folder)
         client = DraslClient(origin, timeout=3)
@@ -67,3 +77,23 @@ def submit_pending(
             root, "client_incident_delivery_deferred", error_type=type(error).__name__
         )
     return False
+
+
+def _origin(value: str) -> tuple[str, str, int] | None:
+    url = urlsplit(value)
+    if (
+        not url.hostname
+        or url.username is not None
+        or url.password is not None
+        or url.path not in {"", "/"}
+        or url.query
+        or url.fragment
+    ):
+        return None
+    if url.scheme == "https":
+        default = 443
+    elif url.scheme == "http" and url.hostname in {"127.0.0.1", "::1", "localhost"}:
+        default = 80
+    else:
+        return None
+    return url.scheme, url.hostname, url.port if url.port is not None else default

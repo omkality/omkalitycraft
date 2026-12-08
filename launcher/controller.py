@@ -71,7 +71,7 @@ class InstallController(QObject):
             if self.installer.cancel.is_set():
                 raise InstallCancelled("Загрузка приостановлена")
             self.runner.ensure_stopped(release)
-            folder = self.installer.install(
+            release, folder = self.installer.install_current(
                 release, task.signals.progress.emit, clean_mods=True
             )
             game = None
