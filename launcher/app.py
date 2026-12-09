@@ -439,6 +439,9 @@ class LauncherWindow(QMainWindow):
             return
         self.status.clear()
         pack_card = self.home_page.cards[pack_id]
+        if pack_card.server_block_reason is not None:
+            self.status.setText(pack_card.server_block_reason)
+            return
         memory_mb = (
             pack_card.memory.selected_mb
             if pack_card.profile.loader != "horizon"
@@ -464,9 +467,21 @@ class LauncherWindow(QMainWindow):
         self.home_page.reset_skin_button.setEnabled(True)
         self.home_page.change_password.setEnabled(True)
         for card in self.home_page.cards.values():
-            available = card.profile.status != "planned"
-            card.action.setEnabled(available)
-            card.memory.setEnabled(available)
+            card.memory.setEnabled(card.profile.status != "planned")
+        self._refresh_pack_actions()
+
+    def _refresh_pack_actions(self) -> None:
+        idle = (
+            self.installation is not None
+            and not self.installation.busy
+            and self.game is None
+        )
+        for card in self.home_page.cards.values():
+            card.action.setEnabled(
+                idle
+                and card.profile.status != "planned"
+                and card.server_block_reason is None
+            )
 
     def _installed(self, pack_id: str, result: InstallationResult) -> None:
         if self.diagnostic_root is not None:
@@ -498,13 +513,13 @@ class LauncherWindow(QMainWindow):
     def _install_failed(self, pack_id: str, error: Exception) -> None:
         if self.diagnostic_root is not None:
             failure(self.diagnostic_root, "install:" + pack_id, error)
-        self._installation_idle()
         message = (
             str(error)
             if isinstance(error, ReleaseError)
             else "Не удалось подготовить игру. Повторите попытку."
         )
         self.home_page.cards[pack_id].finished(success=False, message=message)
+        self._installation_idle()
         if self.service.current is None:
             self.pages.setCurrentWidget(self.auth_page)
         if self._close_after_install:
@@ -527,8 +542,8 @@ class LauncherWindow(QMainWindow):
         card = self.home_page.cards[self.game_pack]
         self.game, self.game_pack = None, None
         self.game_timer.stop()
-        self._installation_idle()
         card.finished(success=True)
+        self._installation_idle()
         self.skin_preview.animation.resume()
         if crash_directory is None and game.logging_failed.is_set():
             self.status.setText(
@@ -621,6 +636,7 @@ class LauncherWindow(QMainWindow):
             card.set_server_status(
                 statuses.get(pack_id, False) if statuses is not None else None
             )
+        self._refresh_pack_actions()
 
     def _choose_skin(self) -> None:
         if self.busy:
@@ -810,6 +826,7 @@ class LauncherWindow(QMainWindow):
         set_launcher_dock_visible(True)
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
+        self.server_status.refresh()
         self.raise_()
         self.activateWindow()
 

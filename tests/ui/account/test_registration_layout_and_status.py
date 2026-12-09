@@ -126,12 +126,18 @@ def test_online_poll_is_coalesced_and_unavailable_does_not_show_zero(qtbot, wind
         return {"servers": {"dj2": {"state": "online", "online": 1, "max": 20}}}
 
     window.server_status.fetcher = fetch
+    assert window.server_status.timer.interval() == 15000
     window.server_status.refresh()
     window.server_status.refresh()
     release.set()
     qtbot.waitUntil(lambda: not window.server_status.busy)
     card = window.home_page.cards["dj2"]
     assert len(calls) == 1 and card.online_label.text() == "Онлайн: 1 / 20"
+    window.server_status.fetcher = lambda: {
+        "servers": {"dj2": {"state": "online", "online": 3, "max": 20}}
+    }
+    window.server_status.timer.timeout.emit()
+    qtbot.waitUntil(lambda: card.online_label.text() == "Онлайн: 3 / 20")
     window._server_status_updated({"dj2": {"state": "offline"}})
     assert card.online_label.text() == "Сервер недоступен"
     window._server_status_updated(None)
