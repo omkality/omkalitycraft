@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject
 from launcher.controller import InstallationResult
 from launcher.discord_presence import DiscordPresence
 from launcher.game import GameProcess
+from launcher.game_presence import GameActivity
 from tests.fixtures.ui.catalog.discord_presence import local_discord
 from tests.fixtures.ui.catalog.game_launch import game_launch_window
 
@@ -53,6 +54,7 @@ def test_game_presence_clears_before_game_diagnostics_finish(
             "pid": process.pid,
             "activity": {
                 "type": 0,
+                "details": "Запускает Minecraft",
                 "buttons": [
                     {
                         "label": "Скачать лаунчер",
@@ -71,6 +73,15 @@ def test_game_presence_clears_before_game_diagnostics_finish(
         game.diagnostics_done.set()
         window._poll_game()
         assert window.isVisible()
+        qtbot.waitUntil(
+            lambda: sum(opcode == 0 for opcode, _ in local_discord.frames) == 2,
+            timeout=_SIGNAL_TIMEOUT,
+        )
+        local_discord.send(local_discord.ready())
+        qtbot.waitUntil(
+            lambda: len(local_discord.activities) == 3, timeout=_SIGNAL_TIMEOUT
+        )
+        assert local_discord.activities[-1]["activity"]["details"] == "В лаунчере"
     finally:
         presence.stop()
 
@@ -92,5 +103,52 @@ def test_reaches_discord_opened_after_the_game_and_links_preview_to_stable(
         assert local_discord.activities[0]["activity"]["buttons"][0]["url"] == (
             "https://github.com/omkality/omkalitycraft/releases/latest"
         )
+        assert local_discord.activities[0]["activity"]["details"] == "В лаунчере"
+    finally:
+        presence.stop()
+
+
+def test_updates_game_status_and_artwork_on_one_connection(qtbot, local_discord):
+    parent = QObject()
+    presence = DiscordPresence(parent, _ID, "0.3.8")
+    current = GameActivity("В меню Minecraft")
+    local_discord.listen()
+    try:
+        presence.start(os.getpid(), lambda: current)
+        qtbot.waitUntil(lambda: len(local_discord.frames) == 1, timeout=_SIGNAL_TIMEOUT)
+        local_discord.send(local_discord.ready())
+        qtbot.waitUntil(
+            lambda: len(local_discord.activities) == 1, timeout=_SIGNAL_TIMEOUT
+        )
+        assert "assets" not in local_discord.activities[0]["activity"]
+        for index, (server, name, artwork) in enumerate(
+            (
+                ("dj2", "DJ2", "dj2.png"),
+                ("cte2", "CTE2", "cte2.png"),
+                ("horizon", "Horizon", "branding/horizon.png"),
+                ("pumpkin", "Pumpkin", "branding/pumpkin.png"),
+            ),
+            start=2,
+        ):
+            current = GameActivity("Играет на сервере OmkalityCraft", server)
+            qtbot.waitUntil(
+                lambda expected=index: len(local_discord.activities) == expected,
+                timeout=_SIGNAL_TIMEOUT,
+            )
+            latest = local_discord.activities[-1]["activity"]
+            assert latest["details"] == f"В игре · {name}"
+            assert latest["assets"]["large_image"].endswith(
+                "/launcher/assets/" + artwork
+            )
+            assert latest["assets"]["large_text"] == name
+        current = GameActivity("В одиночном мире")
+        qtbot.waitUntil(
+            lambda: len(local_discord.activities) == 6, timeout=_SIGNAL_TIMEOUT
+        )
+        assert local_discord.activities[-1]["activity"]["details"] == "В одиночном мире"
+        assert "assets" not in local_discord.activities[-1]["activity"]
+        qtbot.wait(150)
+        assert len(local_discord.activities) == 6
+        assert sum(opcode == 0 for opcode, _ in local_discord.frames) == 1
     finally:
         presence.stop()
