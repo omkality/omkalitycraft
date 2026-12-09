@@ -22,8 +22,16 @@ Read `docs/DEVELOPMENT.md` and `CHANGELOG.md` before changing the architecture.
 - Keep the launcher simple: nickname, chosen password with confirmation, one-use invitation,
   remembered revocable game session. Never persist account passwords in the launcher.
   Authentication belongs to Drasl + authlib-injector. Do not restore Telegram or custom password security.
-- Target Windows, Linux and macOS. Keep portable session files in the launcher's data directory;
-  never assume Windows-only paths, Java executables or UI behavior in shared code.
+- Ship standalone archives on Windows, Linux and macOS. Keep every project-managed file inside
+  the extracted release directory, including Java and other runtimes, game clients, installed
+  packs, downloads, caches, settings, sessions, logs and updater versions. Use packaged or
+  launcher-managed runtimes and resolve their paths from the portable root.
+- On macOS keep the app bundle and its `userdata` sibling inside the extracted release
+  directory. Launch through Finder or Launch Services as a player would.
+- Before publishing each supported platform, extract the archive to a fresh directory and
+  use a clean user profile. Check first launch, pack installation, game launch and the update
+  handoff. Verify that every project-managed installation and write stays under that directory.
+  Use the platform's native paths and launch behavior.
 - Session files may contain game bearer tokens, never account passwords or Drasl management tokens.
   Do not claim that portable files are encrypted or protected from the user's own processes.
 - Python owns launcher/API/operations; version-specific Forge integration uses adapters and Java as needed.
