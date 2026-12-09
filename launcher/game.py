@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import psutil
 
 from launcher import horizon_game
+from launcher.game_presence import GamePresence
 from launcher.horizon_profile import HORIZON, HORIZON_BINARIES
 from launcher.pack.client_defaults import prepare_client_defaults
 from launcher.pack.client_policy import ClientDefaults
@@ -141,6 +142,7 @@ class GameProcess:
     logging_failed: threading.Event = field(default_factory=threading.Event, repr=False)
     crash_report: Path | None = None
     crash_report_received: bool = False
+    presence: GamePresence = field(default_factory=GamePresence, repr=False)
 
     def poll(self) -> int | None:
         """Return the game exit code when the child has stopped."""
@@ -341,10 +343,14 @@ class GameRunner:
         folder: Path,
         session: Session,
         native: bool,
+        *,
+        presence_server: str | None = None,
     ) -> subprocess.Popen:
         env = _game_environment(self.root)
         if native:
             env = horizon_game.environment(env, session)
+            if presence_server is not None:
+                env["HORIZON_OMKALITY_PRESENCE_SERVER"] = presence_server
             if sys.platform.startswith("linux"):
                 audio = inside(folder, "horizon/lib/alsa")
                 if (audio / "alsa.conf").is_file():
@@ -389,8 +395,15 @@ class GameRunner:
         prune_game_logs(self.root, folder)
         started_at = time.time()
         baseline = crash_fingerprints(self.root, folder)
-        process = self._spawn(command, folder, session, native)
-        result = GameProcess(process, log, folder)
+        presence = GamePresence(release)
+        process = self._spawn(
+            command,
+            folder,
+            session,
+            native,
+            presence_server=release.launch["server"] if native else None,
+        )
+        result = GameProcess(process, log, folder, presence=presence)
         run_id = uuid4().hex
         watcher = RunningCrashWatcher(
             self.root,
@@ -432,6 +445,7 @@ class GameRunner:
                     writer,
                     (session.access_token, session.client_token),
                     on_error=result.logging_failed.set,
+                    on_line=presence.observe,
                     read=_game_output(process),
                 )
                 code = process.wait()

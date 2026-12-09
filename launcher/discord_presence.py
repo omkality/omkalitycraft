@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from struct import Struct
@@ -12,6 +13,7 @@ from uuid import uuid4
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool
 
+from launcher.game_presence import GameActivity
 from launcher.update.update_sources import GITHUB_RELEASE_PAGE
 
 APPLICATION_ID = "1576877479401099334"
@@ -20,6 +22,18 @@ _MAX_PAYLOAD = 64 * 1024
 _HANDSHAKE, _FRAME, _CLOSE, _PING, _PONG = range(5)
 _HANDSHAKE_SECONDS = 5
 _RETRY_SECONDS = 10
+_UPDATE_SECONDS = 5
+_ARTWORK_URL = (
+    "https://raw.githubusercontent.com/omkality/omkalitycraft/"
+    "0b8cd65b62c1e526bd30801b2f4114a8a0229faf/launcher/assets/"
+)
+_SERVERS = {
+    "dj2": ("DJ2", "dj2.png"),
+    "cte2": ("CTE2", "cte2.png"),
+    "horizon": ("Horizon", "branding/horizon.png"),
+    "pumpkin": ("Pumpkin", "branding/pumpkin.png"),
+}
+_LAUNCHER = GameActivity("В лаунчере")
 
 
 def _endpoints() -> list[str]:
@@ -65,20 +79,39 @@ def _json(obj: dict) -> bytes:
 
 
 class _Session(QRunnable):
-    def __init__(self, pid: int, client_id: str, version: str, stopped: Event) -> None:
+    def __init__(
+        self,
+        pid: int,
+        client_id: str,
+        version: str,
+        stopped: Event,
+        current: Callable[[], GameActivity],
+    ) -> None:
         super().__init__()
         self.pid, self.client_id, self.stopped = pid, client_id, stopped
+        self.current = current
         release = (
             f"tag/launcher-v{version}"
             if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
             else "latest"
         )
-        self.activity = {
+        self.base_activity = {
             "type": 0,
             "buttons": [
                 {"label": "Скачать лаунчер", "url": f"{GITHUB_RELEASE_PAGE}/{release}"}
             ],
         }
+
+    def _activity(self, state: GameActivity) -> dict:
+        activity = {**self.base_activity, "details": state.text}
+        if state.server is not None and state.server in _SERVERS:
+            name, path = _SERVERS[state.server]
+            activity["details"] = f"В игре · {name}"
+            activity["assets"] = {
+                "large_image": _ARTWORK_URL + path,
+                "large_text": name,
+            }
+        return activity
 
     async def _set_activity(
         self, writer: asyncio.StreamWriter, activity: dict | None
@@ -98,7 +131,7 @@ class _Session(QRunnable):
     async def _report(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        published = False
+        publisher = None
         try:
             async with asyncio.timeout(_HANDSHAKE_SECONDS) as handshake:
                 await _send(
@@ -110,7 +143,7 @@ class _Session(QRunnable):
                         return
                     if opcode == _PING:
                         await _send(writer, _PONG, body)
-                    elif not published and opcode == _FRAME:
+                    elif publisher is None and opcode == _FRAME:
                         message = json.loads(body)
                         if (
                             isinstance(message, dict)
@@ -118,14 +151,31 @@ class _Session(QRunnable):
                             and message.get("evt") == "READY"
                             and not self.stopped.is_set()
                         ):
-                            published = True
-                            await self._set_activity(writer, self.activity)
+                            state = self.current()
+                            await self._set_activity(writer, self._activity(state))
                             handshake.reschedule(None)
+                            publisher = asyncio.create_task(
+                                self._publish(writer, state)
+                            )
         finally:
-            if published and not writer.is_closing():
-                with suppress(OSError):
-                    async with asyncio.timeout(0.3):
-                        await self._set_activity(writer, None)
+            if publisher is not None:
+                publisher.cancel()
+                with suppress(asyncio.CancelledError, OSError):
+                    await publisher
+                if not writer.is_closing():
+                    with suppress(OSError):
+                        async with asyncio.timeout(0.3):
+                            await self._set_activity(writer, None)
+
+    async def _publish(
+        self, writer: asyncio.StreamWriter, previous: GameActivity
+    ) -> None:
+        while not self.stopped.is_set():
+            await asyncio.sleep(_UPDATE_SECONDS)
+            current = self.current()
+            if current != previous and not self.stopped.is_set():
+                await self._set_activity(writer, self._activity(current))
+                previous = current
 
     async def _connect_and_report(self) -> None:
         while not self.stopped.is_set():
@@ -161,7 +211,7 @@ class _Session(QRunnable):
 
 
 class DiscordPresence:
-    """Own optional worker sessions for Java processes started by the launcher."""
+    """Own the IPC session for either the launcher or its active game."""
 
     def __init__(self, parent: QObject, client_id: str, version: str) -> None:
         self.client_id, self.version = client_id, version
@@ -170,14 +220,24 @@ class DiscordPresence:
         self._stopped: Event | None = None
         parent.destroyed.connect(self.stop)
 
-    def start(self, pid: int) -> None:
-        """Publish while the current game process is running."""
+    def start(
+        self, pid: int, current: Callable[[], GameActivity] | None = None
+    ) -> None:
+        """Publish launcher presence or sample the status of the game with this PID."""
         self.stop()
         self._stopped = Event()
-        self._pool.start(_Session(pid, self.client_id, self.version, self._stopped))
+        self._pool.start(
+            _Session(
+                pid,
+                self.client_id,
+                self.version,
+                self._stopped,
+                current if current is not None else lambda: _LAUNCHER,
+            )
+        )
 
     def stop(self) -> None:
-        """Cancel reconnection and clear the current game's presence."""
+        """Cancel reconnection and clear the current presence."""
         if self._stopped is not None:
             self._stopped.set()
             self._stopped = None

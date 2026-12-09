@@ -2,6 +2,7 @@
 
 import errno
 import json
+import os
 import socket
 import sys
 from collections.abc import Callable
@@ -282,7 +283,12 @@ class LauncherWindow(QMainWindow):
         super().paintEvent(paint)
         if not self._painted:
             self._painted = True
+            self._show_launcher_presence()
             QTimer.singleShot(0, self, self.first_painted.emit)
+
+    def _show_launcher_presence(self) -> None:
+        if self.discord_presence is not None and self.game is None and self.isVisible():
+            self.discord_presence.start(os.getpid())
 
     def _setup_server_status(
         self, origin: str | None, preview_target: tuple[str, int] | None
@@ -497,12 +503,14 @@ class LauncherWindow(QMainWindow):
         if result.game is None:
             self._installation_idle()
         else:
-            self.game, self.game_pack = result.game, pack_id
+            game = result.game
+            self.game, self.game_pack = game, pack_id
             card.action.setText("Игра запущена")
             card.action.setEnabled(False)
             self.skin_preview.animation.pause()
-            if self.discord_presence is not None and self.game.poll() is None:
-                self.discord_presence.start(self.game.process.pid)
+            if self.discord_presence is not None and game.poll() is None:
+                pid = game.process.pid
+                self.discord_presence.start(pid, lambda: game.presence.activity(pid))
             self.game_timer.start()
             self._hidden_for_game = self.isVisible() and not self._close_after_install
             if self._hidden_for_game:
@@ -557,6 +565,7 @@ class LauncherWindow(QMainWindow):
             self.close()
             QApplication.instance().quit()
             return
+        self._show_launcher_presence()
         if crash_directory is not None:
             CrashDialog(
                 crash_directory, self, report_received=game.crash_report_received

@@ -73,6 +73,7 @@ def local_discord(qtbot, monkeypatch):
     # The simulated peer sends its reply after several assertions in the GUI thread.
     monkeypatch.setattr("launcher.discord_presence._HANDSHAKE_SECONDS", 30)
     monkeypatch.setattr("launcher.discord_presence._RETRY_SECONDS", 0.05)
+    monkeypatch.setattr("launcher.discord_presence._UPDATE_SECONDS", 0.05)
     yield peer
     if peer.connection is not None:
         peer.connection.abort()

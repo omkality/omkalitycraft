@@ -63,8 +63,9 @@ Horizon и готовит манифест кандидата для новог�
 они публикуются с новым номером поколения манифеста.
 Пакет подписывается штатной командой `omk release pack --loader horizon`.
 Укажите `--generation`, минимальную версию лаунчера и профиль с адресом игры.
-На закреплённый исходник клиента применяются `project-session.patch` и
-`branding.patch`. Сборка движка сервера использует `safe-spawn.patch` и
+На закреплённый исходник клиента применяются `project-session.patch`,
+`branding.patch` и `discord-presence.patch`. Последний передаёт лаунчеру этап
+игры без адреса подключения. Сборка движка сервера использует `safe-spawn.patch` и
 `project-moderation.patch`.
 Для WASM-мода нужен SDK этой же сборки. Из `mods/horizon/utilities` выполните
 `cargo horizon-mod build --wasm` после применения `wasm-ticket-handle.patch`

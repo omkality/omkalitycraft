@@ -15,6 +15,9 @@ model {
   telegram = external 'Telegram Bot API' {
     description 'Доставляет события личного чата и обновляет сообщение панели владельца.'
   }
+  discord = external 'Discord Desktop' {
+    description 'Отображает состояние лаунчера или игры, название и логотип выбранного сервера.'
+  }
   github = external 'GitHub и Actions' {
     description 'Хранит исходники, проверяет изменения и публикует архивы лаунчера и статическую документацию. На master один раз повторяет каждую проверку запуска лаунчера и Owner TUI на macOS при отмене из-за нехватки раннера.'
   }
@@ -39,6 +42,9 @@ model {
       }
       runner = component 'Запуск игры' {
         description 'Запускает переносимую Java для Forge и Pumpkin или нативный Horizon. Для Rust-серверов читает адрес из подписанного манифеста. Передаёт игровую сессию Drasl.'
+      }
+      presence = component 'Игровой статус Discord' {
+        description 'Показывает этап игры. Сопоставляет вход с сервером проекта по подписанному профилю и использует публичное изображение сборки.'
       }
       diagnostics = component 'Диагностика клиента' {
         description 'Сохраняет краткий отчёт в локальную очередь и отправляет с игровым токеном в HTTPS origin игровой сессии.'
@@ -205,6 +211,8 @@ model {
   project.launcher.updater -> project.content 'Получает метаданные TUF'
   project.launcher.installer -> project.launcher.runner 'Передаёт установленный профиль'
   project.launcher.runner -> project.launcher.diagnostics 'Передаёт результат запуска и журналы'
+  project.launcher.runner -> project.launcher.presence 'Передаёт игровой этап и идентификатор сервера проекта'
+  project.launcher.presence -> discord 'Обновляет активность через локальное IPC'
   project.launcher.diagnostics -> project.reports 'Передаёт краткий отчёт с игровым токеном'
 }
 
