@@ -9,7 +9,7 @@ from launcher.ui.requirements_dialog import RequirementsDialog
 from omk.shared.profiles import load_profiles
 
 
-def test_catalogue_reuses_one_requirements_window_without_touching_installation(qtbot):
+def test_each_card_opens_its_requirements_without_touching_installation(qtbot):
     window = Dashboard(
         machine=MemorySnapshot(16384, 12000), include_horizon=True, include_pumpkin=True
     )
@@ -20,38 +20,40 @@ def test_catalogue_reuses_one_requirements_window_without_touching_installation(
     window.install_requested.connect(calls.append)
     card = window.cards["dj2"]
     memory = card.memory.selected_mb
+    buttons = window.findChildren(QPushButton, "openSystemRequirements")
+    assert {button.parentWidget() for button in buttons} == set(window.cards.values())
+    scroll = window.findChild(QScrollArea)
+    dialogs = {}
+    platforms = {}
+    labels = {}
+    for pack, pack_card in window.cards.items():
+        button = pack_card.findChild(QPushButton, "openSystemRequirements")
+        scroll.ensureWidgetVisible(button)
+        qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+        dialog = pack_card.findChild(RequirementsDialog, "systemRequirements")
+        assert dialog.isVisible() and dialog.windowType() == Qt.WindowType.Popup
+        panel = dialog.findChild(QFrame, "requirements_" + pack)
+        assert len(dialog.findChildren(QLabel, "requirementsOS")) == 1
+        platforms[pack] = panel.findChild(QLabel, "requirementsOS").text()
+        labels[pack] = {label.text() for label in panel.findChildren(QLabel)}
+        assert {"Процессор", "ОЗУ", "Графика", "Диск"} <= labels[pack]
+        assert all("Java" not in label for label in labels[pack])
+        dialogs[pack] = dialog
+        qtbot.keyClick(dialog, Qt.Key.Key_Escape)
+        assert not dialog.isVisible()
 
-    qtbot.mouseClick(window.requirements_button, Qt.MouseButton.LeftButton)
-    dialog = window.findChild(RequirementsDialog, "systemRequirements")
-    assert dialog.isVisible() and dialog.windowType() == Qt.WindowType.Popup
-    assert [button.text() for button in window.findChildren(QPushButton)].count(
-        "Системные требования"
-    ) == 1
-    sections = {
-        pack: dialog.findChild(QFrame, "requirements_" + pack)
-        for pack in ("dj2", "cte2", "horizon", "pumpkin")
-    }
-    for panel in sections.values():
-        labels = {label.text() for label in panel.findChildren(QLabel)}
-        assert {"Процессор", "ОЗУ", "Графика", "Диск"} <= labels
-        assert all("Java" not in label for label in labels)
-    assert "Rosetta 2" in sections["dj2"].findChild(QLabel, "requirementsOS").text()
-    assert "Apple M1" in sections["cte2"].findChild(QLabel, "requirementsOS").text()
-    assert "Rosetta" not in sections["cte2"].findChild(QLabel, "requirementsOS").text()
-    assert "Linux x64" in sections["horizon"].findChild(QLabel, "requirementsOS").text()
-    assert "macOS" not in sections["horizon"].findChild(QLabel, "requirementsOS").text()
-    assert "macOS 12" in sections["pumpkin"].findChild(QLabel, "requirementsOS").text()
-    assert "Ориентир" in {
-        label.text() for label in sections["horizon"].findChildren(QLabel)
-    }
-    assert "8 ГБ / 12 ГБ со встроенной графикой" in {
-        label.text() for label in sections["pumpkin"].findChildren(QLabel)
-    }
+    assert "Rosetta 2" in platforms["dj2"]
+    assert "Apple M1" in platforms["cte2"] and "Rosetta" not in platforms["cte2"]
+    assert "Linux x64" in platforms["horizon"] and "macOS" not in platforms["horizon"]
+    assert "macOS 12" in platforms["pumpkin"]
+    assert "Ориентир" in labels["horizon"]
+    assert "8 ГБ / 12 ГБ со встроенной графикой" in labels["pumpkin"]
 
-    qtbot.keyClick(dialog, Qt.Key.Key_Escape)
-    assert not dialog.isVisible()
-    qtbot.mouseClick(window.requirements_button, Qt.MouseButton.LeftButton)
-    assert window.findChildren(RequirementsDialog) == [dialog] and dialog.isVisible()
+    button = card.findChild(QPushButton, "openSystemRequirements")
+    scroll.ensureWidgetVisible(button)
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    dialog = dialogs["dj2"]
+    assert card.findChildren(RequirementsDialog) == [dialog] and dialog.isVisible()
     qtbot.mouseClick(
         dialog.findChild(QPushButton, "closeRequirements"), Qt.MouseButton.LeftButton
     )
@@ -66,7 +68,7 @@ def test_requirements_dialog_fits_screen_and_shows_platform_text_literally(qtbot
     )
     parent = QWidget()
     qtbot.addWidget(parent)
-    dialog = RequirementsDialog((replace(profile, requirements=requirements),), parent)
+    dialog = RequirementsDialog(replace(profile, requirements=requirements), parent)
     qtbot.addWidget(dialog)
     dialog.show()
     text = dialog.findChild(QLabel, "requirementsOS")

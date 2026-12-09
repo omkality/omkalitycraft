@@ -1,11 +1,13 @@
 from dataclasses import replace
 
+import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QLabel, QPushButton, QStackedWidget, QToolButton, QWidget
 
 from launcher.dashboard import Dashboard
 from launcher.horizon_profile import HORIZON
 from launcher.memory import MemorySnapshot
+from launcher.pumpkin_preview import PUMPKIN
 from launcher.ui.player_guide import PlayerGuideDialog
 from omk.shared.profiles import load_profiles
 
@@ -201,3 +203,39 @@ def test_rust_packs_share_claims_and_command_buttons_wrap(qtbot):
     for index, button in enumerate(buttons):
         qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
         assert scopes.currentIndex() == index and button.isChecked()
+
+
+@pytest.mark.parametrize(
+    ("profile", "homes", "request_seconds"),
+    [(PUMPKIN, 3, 30), (HORIZON, 5, 60)],
+    ids=["pumpkin", "horizon"],
+)
+def test_rust_pack_guide_lists_homes_and_travel(qtbot, profile, homes, request_seconds):
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = PlayerGuideDialog(parent, [profile])
+    qtbot.addWidget(dialog)
+    dialog.show()
+    page = _select(qtbot, dialog, "guideCommands")
+    qtbot.mouseClick(
+        page.findChild(QPushButton, f"guideCommand_{profile.id}"),
+        Qt.MouseButton.LeftButton,
+    )
+    scopes = page.findChild(QStackedWidget, "guideCommandScopes")
+    labels = {label.text() for label in scopes.currentWidget().findChildren(QLabel)}
+    assert {
+        "Дома",
+        "Перемещение",
+        "/sethome base",
+        "/home base",
+        "/homes",
+        "/delhome base",
+        "/spawn",
+        "/rtp",
+        "/tpa Alex",
+        "/tpaccept",
+        "/tpdeny",
+        "/back",
+    } <= labels
+    assert any(f"до {homes} домов" in label for label in labels)
+    assert any(f"действует {request_seconds} секунд" in label for label in labels)
