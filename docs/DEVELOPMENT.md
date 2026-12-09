@@ -30,6 +30,12 @@
 локальные ссылки и якоря. GitHub Actions публикует проверенную сборку после
 push в `dev`. [GitHub Pages](https://omkality.github.io/omkalitycraft/)
 
+## Проверки GitHub Actions
+
+После завершения CI на `master` GitHub Actions один раз повторяет `Portable startup (macos-15)`,
+если GitHub подтвердил отмену задания до выделения раннера. Ошибка теста остаётся
+видна в исходном запуске.
+
 ## Локальная проверка
 
 Из корня репозитория с Python 3.14.2 и `uv`:
