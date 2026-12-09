@@ -171,6 +171,7 @@ model {
   project.bot -> telegram 'Редактирует панель и отправляет выбранные документы'
   project.bot -> project.control.broker 'Вызов через закрытый Unix-сокет'
   project.tui -> project.control.broker 'Вызывает CLI и скачивает файлы по SSH'
+  project.control.broker -> project.edge 'Читает лимиты слотов из списка серверов'
   project.control.broker -> project.control.profiles 'Запрашивает список игроков'
   project.control.broker -> project.control.access 'Управляет приглашениями и ограничениями'
   project.control.broker -> project.control.forge 'Открывает серверный раздел'

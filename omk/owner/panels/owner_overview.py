@@ -1,14 +1,11 @@
-"""Bounded read-only projection of allowlisted servers and recent live journals.
-
-No runtime probe, lock acquisition, credentials, audit write or scheduler dispatch.
-The view is sampled across files, not an atomic snapshot of the estate.
-"""
+"""Read-only view of configured servers, current metrics and recent operations."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from omk.accounts.drasl import DraslClient, DraslError
 from omk.owner.admin import AdminError, _private_path, load_operator_config
 from omk.owner.owner_result import TERMINAL, OperationView, ServerId
 from omk.owner.panels.owner_metrics import Metric
@@ -50,10 +47,35 @@ class Overview(BaseModel):
     game_servers: list[GameOverview] | None = Field(
         default=None, max_length=100, exclude_if=lambda rows: rows is None
     )
+    player_limits: dict[ServerId, Annotated[int, Field(ge=1, le=100_000)]] = Field(
+        default_factory=dict, max_length=100, exclude_if=lambda limits: not limits
+    )
     error: Literal["invalid_configuration", "overview_unavailable"] | None = None
 
 
-def sample(config, server=None, *, include_all=False):
+def _player_limits(config):
+    if not config.auth_origin or not config.servers:
+        return {}
+    try:
+        snapshot = DraslClient(config.auth_origin, timeout=1).request(
+            "GET", "/servers/status"
+        )
+    except DraslError, OSError, ValueError, RecursionError:
+        return {}
+    servers = snapshot.get("servers") if isinstance(snapshot, dict) else None
+    if not isinstance(servers, dict):
+        return {}
+    limits = {}
+    for server in config.servers:
+        status = servers.get(server)
+        if isinstance(status, dict) and status.get("state") == "online":
+            maximum = status.get("max")
+            if type(maximum) is int and 1 <= maximum <= 100_000:
+                limits[server] = maximum
+    return limits
+
+
+def sample(config, server=None, *, include_all=False, include_player_limits=False):
     from omk.owner import (  # noqa: PLC0415
         admin_backups,
         admin_maintenance,
@@ -134,16 +156,22 @@ def sample(config, server=None, *, include_all=False):
         metrics_status=metric_status,
         metrics=metrics,
         game_servers=game_servers,
+        player_limits=_player_limits(config) if include_player_limits else {},
     ).model_dump(mode="json")
 
 
-def run(path, server=None, *, include_all=False):
+def run(path, server=None, *, include_all=False, include_player_limits=False):
     try:
         config = load_operator_config(path)
     except Exception:
         return Overview(ok=False, error="invalid_configuration").model_dump(mode="json")
     try:
-        return sample(config, server, include_all=include_all)
+        return sample(
+            config,
+            server,
+            include_all=include_all,
+            include_player_limits=include_player_limits,
+        )
     except Exception:
         # No paths, credential material or raw journal errors cross this boundary.
         return Overview(ok=False, error="overview_unavailable").model_dump(mode="json")

@@ -725,7 +725,10 @@ def _run_tui_action(args):
         from omk.owner.panels.owner_overview import run  # noqa: PLC0415
 
         return run(
-            args.config, args.server, include_all=getattr(args, "project", False)
+            args.config,
+            args.server,
+            include_all=getattr(args, "project", False),
+            include_player_limits=os.environ.get("OMK_OWNER_PLAYER_LIMITS") == "1",
         )
     return result
 

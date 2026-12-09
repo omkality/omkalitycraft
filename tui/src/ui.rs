@@ -872,6 +872,14 @@ fn render_tps(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
+fn player_total(online: String, slots: Option<&u32>) -> String {
+    if let Some(slots) = slots {
+        format!("{online} / {slots}")
+    } else {
+        online
+    }
+}
+
 fn render_project_metrics(frame: &mut Frame, app: &App, area: Rect) {
     let Some(overview) = &app.overview else {
         frame.render_widget(
@@ -902,8 +910,9 @@ fn render_project_metrics(frame: &mut Frame, app: &App, area: Rect) {
             };
             let tps = value("game_tps").map_or("—".to_owned(), |value| format!("{value:.1}"));
             let tick = value("game_mspt").map_or("—".to_owned(), |value| format!("{value:.1}"));
-            let players =
+            let online =
                 value("game_players").map_or("—".to_owned(), |value| format!("{value:.0}"));
+            let players = player_total(online, overview.player_limits.get(server));
             Line::from(vec![
                 Span::styled(
                     format!(" {:<7} ", server.to_uppercase()),
@@ -956,6 +965,11 @@ fn render_metrics(
         .overview
         .as_ref()
         .filter(|v| v.selected_server.as_deref() == app.server());
+    let slots = current.and_then(|view| {
+        view.selected_server
+            .as_ref()
+            .and_then(|server| view.player_limits.get(server))
+    });
     let mut lines = Vec::new();
     for (key, label, unit) in keys {
         let metric = current.and_then(|v| v.metrics.iter().find(|m| &m.key == key));
@@ -963,7 +977,7 @@ fn render_metrics(
             .and_then(|m| m.value)
             .map(|v| {
                 if *key == "game_players" {
-                    format!("{v:.0}")
+                    player_total(format!("{v:.0}"), slots)
                 } else {
                     format!("{v:.1} {unit}")
                 }
@@ -975,7 +989,7 @@ fn render_metrics(
             });
         let value = match app.reset_progress.as_ref() {
             Some(progress) if *key == "game_players" && progress.players_disconnected() => {
-                "0".into()
+                player_total("0".into(), slots)
             }
             Some(progress)
                 if matches!(*key, "game_mspt" | "game_tps") && progress.server_stopped() =>
