@@ -36,11 +36,15 @@ class OwnerPanel:
 
     def overview(self, server=None):
         """Read the configured servers, host metrics and recent operation states."""
-        return owner_overview.run(self.path, server)
+        return owner_overview.run(
+            self.path, server, include_player_limits=server is not None
+        )
 
     def project_overview(self):
         """Read the measurements for the whole project in one request."""
-        return owner_overview.run(self.path, include_all=True)
+        return owner_overview.run(
+            self.path, include_all=True, include_player_limits=True
+        )
 
     def console(self, server, command, *, confirmed=False):
         """Read an existing console view or flush the explicitly confirmed world."""

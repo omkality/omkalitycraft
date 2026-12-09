@@ -500,7 +500,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             metrics[1],
             " Minecraft ",
             &[
-                ("game_tps", "TPS", "/20"),
+                ("game_tps", "TPS", "/ 20"),
                 ("game_mspt", "Средний тик", "мс"),
                 ("game_players", "Игроки", ""),
             ],
