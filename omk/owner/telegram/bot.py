@@ -33,7 +33,7 @@ LABELS = {
 }
 METRICS = {
     "game_players": ("В игре", ""),
-    "game_tps": ("TPS", " / 20"),
+    "game_tps": ("TPS", ""),
     "game_mspt": (None, " мс"),
     "host_cpu": ("CPU", "%"),
     "host_ram": ("RAM", "%"),
@@ -81,14 +81,16 @@ def clean(text, limit=1800):
     )
 
 
-def metric_line(metric):
-    """Format one current reading with the same precision on both servers."""
+def metric_line(metric, player_limit=None):
+    """Format one current reading and show the server limit next to its online count."""
     key = metric["key"]
     label, unit = METRICS[key]
     number = metric["value"]
-    digits = {"game_players": 0, "game_tps": 2, "game_mspt": 2}.get(key, 1)
+    digits = 0 if key == "game_players" else 1
     if metric["state"] == "fresh" and number is not None:
         value = f"{number:.{digits}f}{unit}"
+        if key == "game_players" and player_limit is not None:
+            value += f" / {player_limit}"
     else:
         value = {
             "stale": "данные устарели",
@@ -117,7 +119,7 @@ def tps_lines(report):
             identifier = source.split(" ", 1)[0]
             title = names.get(source, names.get(identifier, source))
         target = overall if source is None else dimensions
-        target.append(f"{title} · {float(tps):.2f} TPS · {float(tick):.2f} мс")
+        target.append(f"{title} · {float(tps):.1f} TPS · {float(tick):.1f} мс")
     return "\n".join(overall + dimensions) or "Замеры по мирам недоступны."
 
 
@@ -389,9 +391,14 @@ class OwnerBot:
             return
         self.selected = value["selected_server"]
         lines = ["OmkalityCraft"]
+        limits = value.get("player_limits", {})
         for server in value["game_servers"]:
-            game = "  |  ".join(metric_line(metric) for metric in server["metrics"])
-            lines.extend(["", server["server_id"].upper(), game or "Нет показаний."])
+            server_id = server["server_id"]
+            game = "  |  ".join(
+                metric_line(metric, limits.get(server_id))
+                for metric in server["metrics"]
+            )
+            lines.extend(["", server_id.upper(), game or "Нет показаний."])
         host = [
             metric_line(metric)
             for metric in value["metrics"]
@@ -442,8 +449,9 @@ class OwnerBot:
             self.screen("Сервер недоступен.", self.back())
             return
         self.selected = server
+        limit = value.get("player_limits", {}).get(server)
         readings = [
-            metric_line(metric)
+            metric_line(metric, limit)
             for metric in value["metrics"]
             if metric["key"].startswith("game_")
         ]
@@ -563,9 +571,9 @@ class OwnerBot:
             for point in reversed(samples):
                 stamp = datetime.fromtimestamp(point["timestamp"], MOSCOW)
                 value = point["tps"]
-                label = "нет замера" if value is None else f"{value:.2f} TPS"
+                label = "нет замера" if value is None else f"{value:.1f} TPS"
                 rows.append(f"{stamp:%H:%M:%S} · {label}")
-            rows.extend(["", f"Минимум за период · {min(seen):.2f} TPS"])
+            rows.extend(["", f"Минимум за период · {min(seen):.1f} TPS"])
             body = "\n".join(rows)
         periods = {"5m": "5 мин", "15m": "15 мин", "1h": "1 ч", "3h": "3 ч"}
         self.screen(

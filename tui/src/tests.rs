@@ -57,6 +57,7 @@ fn project_overview_puts_a_space_between_pumpkin_and_tps() {
             .map(|cell| cell.symbol())
             .collect::<String>();
         let compact = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(compact.contains("TPS 20.0 / 20"));
         assert!(compact.contains(&format!("Игроки 0 / {count}")));
     }
 
