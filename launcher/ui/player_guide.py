@@ -2,8 +2,9 @@
 
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import override
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRect, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -12,19 +13,90 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLayout,
+    QLayoutItem,
     QPushButton,
     QScrollArea,
     QStackedWidget,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from launcher.pack.keybindings import saved_key_labels
-from launcher.pack.player_guides import PACK_GUIDES, RULES, PackGuide
+from launcher.pack.player_guides import CHUNK_CLAIM_GUIDE, PACK_GUIDES, RULES, PackGuide
 from launcher.releases import ReleaseError
 from launcher.ui.theme import ASSETS
 from omk.shared.profiles import ServerProfile
+
+RUST_GUIDE_NAMES = {"horizon": "Horizon", "pumpkin": "Pumpkin"}
+
+
+class _ScopeLayout(QLayout):
+    """Keep guide buttons whole and wrap them when the toolbar runs out of width."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._items: list[QLayoutItem] = []
+        self.setContentsMargins(0, 0, 0, 0)
+        self.setSpacing(6)
+
+    @override
+    def addItem(self, item: QLayoutItem) -> None:
+        self._items.append(item)
+
+    @override
+    def count(self) -> int:
+        return len(self._items)
+
+    @override
+    def itemAt(self, index: int) -> QLayoutItem | None:
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    @override
+    def takeAt(self, index: int) -> QLayoutItem | None:
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    @override
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    @override
+    def heightForWidth(self, width: int) -> int:
+        return self._arrange(QRect(0, 0, width, 0), False)
+
+    @override
+    def sizeHint(self) -> QSize:
+        return self.minimumSize()
+
+    @override
+    def minimumSize(self) -> QSize:
+        return QSize(
+            max((item.sizeHint().width() for item in self._items), default=0),
+            max((item.sizeHint().height() for item in self._items), default=0),
+        )
+
+    @override
+    def setGeometry(self, rectangle: QRect) -> None:
+        super().setGeometry(rectangle)
+        self._arrange(rectangle, True)
+
+    def _arrange(self, rectangle: QRect, apply: bool) -> int:
+        x, y = rectangle.x(), rectangle.y()
+        line_height = 0
+        for item in self._items:
+            size = item.sizeHint()
+            if (
+                x > rectangle.x()
+                and x + size.width() > rectangle.x() + rectangle.width()
+            ):
+                x = rectangle.x()
+                y += line_height + self.spacing()
+                line_height = 0
+            if apply:
+                item.setGeometry(QRect(x, y, size.width(), size.height()))
+            x += size.width() + self.spacing()
+            line_height = max(line_height, size.height())
+        return y + line_height - rectangle.y()
 
 
 def _text(text: str, *, muted: bool = False, size: int = 0) -> QLabel:
@@ -204,19 +276,7 @@ class PlayerGuideDialog(QDialog):
             _page(_text("Правила сервера", size=22), _rows("", RULES)),
         )
         self._add_topic("guideCommands", "Квесты и команды", self._commands())
-        for profile, guide in self._profiles:
-            self._navigation.addSpacing(13)
-            self._scope(profile.name)
-            if guide.claims:
-                self._add_topic(
-                    f"guideClaims_{profile.id}", "Приваты", self._claims(profile, guide)
-                )
-            if guide.worlds:
-                self._add_topic(
-                    f"guideWorlds_{profile.id}",
-                    "Миры",
-                    self._worlds(guide),
-                )
+        self._profile_topics()
         self._navigation.addStretch()
         self._buttons.button(0).setChecked(True)
         self._select_topic(0)
@@ -230,8 +290,35 @@ class PlayerGuideDialog(QDialog):
         footer.addWidget(close)
         layout.addLayout(footer)
 
+    def _profile_topics(self) -> None:
+        rust = [
+            profile for profile, _ in self._profiles if profile.id in RUST_GUIDE_NAMES
+        ]
+        for profile, guide in self._profiles:
+            if profile.id in RUST_GUIDE_NAMES:
+                continue
+            self._navigation.addSpacing(13)
+            self._scope(profile.name)
+            if guide.claims:
+                self._add_topic(
+                    f"guideClaims_{profile.id}", "Приваты", self._claims(profile, guide)
+                )
+            if guide.worlds:
+                self._add_topic(
+                    f"guideWorlds_{profile.id}",
+                    "Миры",
+                    self._worlds(guide),
+                )
+        if rust:
+            self._navigation.addSpacing(13)
+            self._scope(" и ".join(RUST_GUIDE_NAMES[profile.id] for profile in rust))
+            self._add_topic(
+                "guideClaims_rust", "Приваты", self._claims(rust[0], CHUNK_CLAIM_GUIDE)
+            )
+
     def _scope(self, name: str) -> None:
         label = _text(name, muted=True, size=14)
+        label.setWordWrap(False)
         label.setStyleSheet("font-size:14px;margin:4px 9px")
         self._navigation.addWidget(label)
 
@@ -273,9 +360,33 @@ class PlayerGuideDialog(QDialog):
                 saved = labels.get(binding)
                 label.setText(message.format(key=saved) if saved else fallback)
 
-    def _commands(self) -> QTabWidget:
-        scopes = QTabWidget()
-        scopes.addTab(
+    def _commands(self) -> QWidget:
+        section = QWidget()
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        tabs = _ScopeLayout()
+        layout.addLayout(tabs)
+        scopes = QStackedWidget()
+        scopes.setObjectName("guideCommandScopes")
+        layout.addWidget(scopes, 1)
+        choices = QButtonGroup(section)
+        choices.idClicked.connect(scopes.setCurrentIndex)
+
+        def add_tab(pack_id: str, caption: str, content: QWidget) -> None:
+            button = QPushButton(caption)
+            button.setObjectName(f"guideCommand_{pack_id}")
+            button.setProperty("guideScope", True)
+            button.setCheckable(True)
+            number = scopes.addWidget(content)
+            choices.addButton(button, number)
+            tabs.addWidget(button)
+            if number == 0:
+                button.setChecked(True)
+
+        add_tab(
+            "common",
+            "Общее",
             _page(
                 _rows(
                     "",
@@ -287,15 +398,18 @@ class PlayerGuideDialog(QDialog):
                     ),
                 )
             ),
-            "Общее",
         )
         for profile, guide in self._profiles:
             blocks = []
             if guide.quest_key:
                 blocks.extend(self._quests(profile.id, guide))
             blocks.extend(_rows(title, commands) for title, commands in guide.commands)
-            scopes.addTab(_page(*blocks), profile.name)
-        return scopes
+            add_tab(
+                profile.id,
+                RUST_GUIDE_NAMES.get(profile.id, profile.name),
+                _page(*blocks),
+            )
+        return section
 
     def _quests(self, pack_id: str, guide: PackGuide) -> tuple[QWidget, ...]:
         fallback = "В «Настройки → Управление» найдите действие «Открыть квесты»."

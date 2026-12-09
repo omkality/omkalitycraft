@@ -16,6 +16,10 @@
       "bytes": 84028751,
       "sha256": "1a0dd54a0746cdd0a5495f98ce4a5249e8b25e6e3fe67228a18b2ea8ae8cbde8"
     },
+    "horizon-linux-x86_64.tar.gz": {
+      "bytes": 76472687,
+      "sha256": "1d8ed6b5e11c9db0eba5d2e1473578f5f7b5f8bf10104fe4a332c0f4fad14ef5"
+    },
     "horizon-source.tar.gz": {
       "bytes": 62737009,
       "sha256": "61c6918fc79ef352d01ffd7b27157a8b866b7779e07aa1981d68de752ebab110"

@@ -20,6 +20,7 @@ from launcher.pack.player_guides import PACK_GUIDES
 from launcher.pumpkin_preview import PUMPKIN
 from launcher.skin_view import SkinView
 from launcher.ui.player_guide import PlayerGuideDialog
+from launcher.ui.requirements_dialog import RequirementsDialog
 from launcher.widgets import BusyButton, PackCard
 from omk.shared.profiles import ServerProfile, load_profiles
 
@@ -68,8 +69,16 @@ class Dashboard(QWidget):
         )
         self.guide_button.clicked.connect(self._show_guide)
         header.addWidget(self.guide_button)
+        self.requirements_button = QPushButton("Системные требования")
+        self.requirements_button.setObjectName("openSystemRequirements")
+        self.requirements_button.setVisible(
+            any(profile.requirements is not None for profile in self._profiles)
+        )
+        self.requirements_button.clicked.connect(self._show_requirements)
+        header.addWidget(self.requirements_button)
         packs.addLayout(header)
         self._guide_dialog: PlayerGuideDialog | None = None
+        self._requirements_dialog: RequirementsDialog | None = None
         self.cards: dict[str, PackCard] = {}
         for profile in self._profiles:
             card = PackCard(profile, machine, self.preferences.memory.get(profile.id))
@@ -101,6 +110,17 @@ class Dashboard(QWidget):
         self._guide_dialog.refresh_keys()
         # QDialog.open() turns a macOS popup into a window-modal sheet.
         self._guide_dialog.show()
+
+    def _show_requirements(self) -> None:
+        if self._requirements_dialog is None:
+            self._requirements_dialog = RequirementsDialog(self._profiles, self)
+        dialog = self._requirements_dialog
+        if not dialog.isVisible():
+            dialog.adjustSize()
+            dialog.move(self.window().frameGeometry().center() - dialog.rect().center())
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _save_memory(self, pack_id: str, value: int) -> None:
         try:

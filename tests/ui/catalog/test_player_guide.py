@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QLabel, QPushButton, QTabWidget, QWidget
+from PySide6.QtWidgets import QLabel, QPushButton, QStackedWidget, QToolButton, QWidget
 
 from launcher.dashboard import Dashboard
 from launcher.horizon_profile import HORIZON
@@ -36,7 +36,7 @@ def test_horizon_preview_has_a_claim_guide_and_copyable_commands(qtbot):
     window.show()
     qtbot.mouseClick(window.guide_button, Qt.MouseButton.LeftButton)
     dialog = window.findChild(PlayerGuideDialog, "playerGuide")
-    page = _select(qtbot, dialog, "guideClaims_horizon")
+    page = _select(qtbot, dialog, "guideClaims_rust")
     labels = {label.text(): label for label in page.findChildren(QLabel)}
     for command in ("/claim", "/claiminfo", "/unclaim", "/trust Alex", "/untrust Alex"):
         assert (
@@ -73,8 +73,7 @@ def test_commands_live_in_the_command_section_and_rules_have_no_commands(
             )
 
     page = _select(qtbot, dialog, "guideCommands")
-    scopes = dialog.findChild(QTabWidget, "guideCommandsPage")
-    assert page is scopes
+    scopes = page.findChild(QStackedWidget, "guideCommandScopes")
     assert scopes.count() == 3
     common = [label.text() for label in scopes.widget(0).findChildren(QLabel)]
     assert "/help" in common and "/rtp" not in common
@@ -140,8 +139,11 @@ def test_controls_refresh_and_arrows_bisect_the_step_gaps(qtbot, tmp_path):
     options.parent.mkdir()
     options.write_text("key_key.betterquesting.quests:41\nkey_key.inventory:18\n")
     window, dialog = _open_guide(qtbot, tmp_path)
-    scopes = _select(qtbot, dialog, "guideCommands")
-    scopes.setCurrentIndex(1)
+    page = _select(qtbot, dialog, "guideCommands")
+    scopes = page.findChild(QStackedWidget, "guideCommandScopes")
+    qtbot.mouseClick(
+        page.findChild(QPushButton, "guideCommand_dj2"), Qt.MouseButton.LeftButton
+    )
     hint = dialog.findChild(QLabel, "questBookControl")
     assert "Ё / `" in hint.text()
     qtbot.waitUntil(hint.isVisible)
@@ -168,4 +170,34 @@ def test_unknown_pack_gets_the_common_guide_without_ftb_pages(qtbot):
     dialog = PlayerGuideDialog(parent, [future])
     qtbot.addWidget(dialog)
     assert dialog.pages.count() == 2
-    assert dialog.findChild(QTabWidget, "guideCommandsPage").count() == 1
+    assert dialog.findChild(QStackedWidget, "guideCommandScopes").count() == 1
+
+
+def test_rust_packs_share_claims_and_command_buttons_wrap(qtbot):
+    window = Dashboard(include_horizon=True, include_pumpkin=True)
+    qtbot.addWidget(window)
+    window.resize(1060, 675)
+    window.show()
+    qtbot.mouseClick(window.guide_button, Qt.MouseButton.LeftButton)
+    dialog = window.findChild(PlayerGuideDialog, "playerGuide")
+    dialog.resize(725, 590)
+    claims = _select(qtbot, dialog, "guideClaims_rust")
+    assert sum(label.text() == "/claim" for label in claims.findChildren(QLabel)) == 1
+    title = next(
+        label
+        for label in dialog.findChildren(QLabel)
+        if label.text() == "Horizon и Pumpkin"
+    )
+    assert not title.wordWrap()
+    page = _select(qtbot, dialog, "guideCommands")
+    buttons = [
+        page.findChild(QPushButton, f"guideCommand_{pack}")
+        for pack in ("common", "dj2", "cte2", "horizon", "pumpkin")
+    ]
+    assert buttons[-1].y() > buttons[0].y()
+    assert all(page.rect().contains(button.geometry()) for button in buttons)
+    assert not page.findChildren(QToolButton)
+    scopes = page.findChild(QStackedWidget, "guideCommandScopes")
+    for index, button in enumerate(buttons):
+        qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+        assert scopes.currentIndex() == index and button.isChecked()

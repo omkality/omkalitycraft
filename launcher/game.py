@@ -3,6 +3,7 @@
 import contextlib
 import os
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -85,7 +86,7 @@ def _is_pack_process(arguments: list[str], release: Release) -> bool:
     )
 
 
-def _java_environment(root: Path) -> dict[str, str]:
+def _game_environment(root: Path) -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -99,6 +100,8 @@ def _java_environment(root: Path) -> dict[str, str]:
         # Crash Assistant 1.11.9 checks this before starting its companion app.
         DisableEntirelyCrashAssistantModOnSystem="true",
     )
+    if sys.platform.startswith("linux"):
+        environment["XDG_CACHE_HOME"] = str(root / "userdata/cache")
     return environment
 
 
@@ -339,9 +342,14 @@ class GameRunner:
         session: Session,
         native: bool,
     ) -> subprocess.Popen:
-        env = _java_environment(self.root)
+        env = _game_environment(self.root)
         if native:
             env = horizon_game.environment(env, session)
+            if sys.platform.startswith("linux"):
+                audio = inside(folder, "horizon/lib/alsa")
+                if (audio / "alsa.conf").is_file():
+                    env["ALSA_CONFIG_DIR"] = str(audio)
+                    env["ALSA_CONFIG_PATH"] = str(audio / "alsa.conf")
         try:
             return subprocess.Popen(
                 command,
