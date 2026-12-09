@@ -1,4 +1,4 @@
-name: Retry portable macOS startup
+name: Retry macOS checks without a runner
 
 on:
   workflow_run:
@@ -14,11 +14,11 @@ concurrency:
 
 jobs:
   retry:
-    name: Retry a startup check that never acquired a runner
+    name: Retry macOS checks that never acquired runners
     if: >-
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.run_attempt < 3 &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
