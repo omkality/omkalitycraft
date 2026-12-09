@@ -47,6 +47,30 @@ def test_only_exact_numeric_private_owner_opens_menu(chat, properties):
     assert "DJ2" in chat.text and "В игре · 0" in chat.text
 
 
+def test_dashboard_and_server_use_one_decimal_and_show_player_capacity(chat):
+    measurements = [
+        {"key": "game_tps", "state": "fresh", "value": 19.96},
+        {"key": "game_mspt", "state": "fresh", "value": 4.83},
+        {"key": "game_players", "state": "fresh", "value": 3.0},
+    ]
+    chat.backend.overview.side_effect = lambda server=None: {
+        "ok": True,
+        "server_ids": ["dj2", "cte2"],
+        "selected_server": server or "dj2",
+        "operations": [],
+        "metrics": measurements,
+        "player_limits": {"dj2": 20, "cte2": 50},
+    }
+
+    chat.text_from_owner("/menu")
+    assert "DJ2\nTPS · 20.0  |  4.8 мс  |  В игре · 3 / 20" in chat.text
+    assert "CTE2\nTPS · 20.0  |  4.8 мс  |  В игре · 3 / 50" in chat.text
+
+    chat.tap("Серверы")
+    chat.tap("CTE2")
+    assert "TPS · 20.0\n4.8 мс\nВ игре · 3 / 50" in chat.text
+
+
 def test_menu_command_is_removed_after_rendering(chat):
     chat.text_from_owner("/menu")
     assert chat.api.mock_calls[-1] == call.request(
@@ -358,8 +382,8 @@ def test_dimension_tps_formats_both_forge_response_styles(chat):
         chat.tap("Серверы")
         chat.tap(server)
         chat.tap("TPS по мирам")
-        assert "Весь сервер · 20.00 TPS · 5.00 мс" in chat.text
-        assert "Основной мир · 20.00 TPS · 4.50 мс" in chat.text
+        assert "Весь сервер · 20.0 TPS · 5.0 мс" in chat.text
+        assert "Основной мир · 20.0 TPS · 4.5 мс" in chat.text
         assert "Mean tick" not in chat.text
 
 
@@ -384,11 +408,11 @@ def test_tps_history_lists_clock_times_and_preserves_gaps_in_one_panel(chat):
     chat.tap("CTE2")
     chat.tap("История TPS")
     assert "03:02:00 · нет замера" in chat.text
-    assert "03:05:00 · 20.00 TPS" in chat.text
+    assert "03:05:00 · 20.0 TPS" in chat.text
     chat.tap("15 мин")
     assert "03:06:00 · нет замера" in chat.text
-    assert "03:15:00 · 20.00 TPS" in chat.text
-    assert "Минимум за период · 20.00 TPS" in chat.text
+    assert "03:15:00 · 20.0 TPS" in chat.text
+    assert "Минимум за период · 20.0 TPS" in chat.text
     chat.api.send.assert_called_once()
 
 
