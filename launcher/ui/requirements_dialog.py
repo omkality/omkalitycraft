@@ -111,43 +111,24 @@ class RequirementsDialog(QDialog):
         os_label.setObjectName("requirementsOS")
         layout.addWidget(os_label)
 
+        tier = requirements.minimum or requirements.recommended
+        if tier is None:
+            return panel
+
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(4)
-        grid.setColumnStretch(1, 3)
-        grid.setColumnStretch(2, 2)
-        grid.setColumnStretch(3, 3)
-        for column, heading_text in enumerate(
-            ("", "Процессор", "ОЗУ", "Графика", "Диск")
-        ):
-            if heading_text:
-                grid.addWidget(_text(heading_text, muted=True), 0, column)
-        for row, (caption, tier) in enumerate(
-            (
-                ("Минимум", requirements.minimum),
-                (
-                    "Ориентир" if requirements.minimum is None else "Рекомендуется",
-                    requirements.recommended,
-                ),
-            ),
-            1,
-        ):
-            if tier is not None:
-                for column, value in enumerate(
-                    (
-                        caption,
-                        tier.cpu,
-                        _ram(tier),
-                        tier.graphics,
-                        f"{tier.storage_gb} ГБ",
-                    )
-                ):
-                    grid.addWidget(
-                        _text(value, muted=column == 0),
-                        row,
-                        column,
-                        Qt.AlignmentFlag.AlignTop,
-                    )
-        if requirements.minimum is not None or requirements.recommended is not None:
-            layout.addLayout(grid)
+        grid.setColumnStretch(0, 3)
+        grid.setColumnStretch(1, 2)
+        grid.setColumnStretch(2, 3)
+        specifications = (
+            ("Процессор", tier.cpu),
+            ("ОЗУ", _ram(tier)),
+            ("Графика", tier.graphics),
+            ("Диск", f"{tier.storage_gb} ГБ"),
+        )
+        for column, (label, value) in enumerate(specifications):
+            grid.addWidget(_text(label, muted=True), 0, column)
+            grid.addWidget(_text(value), 1, column, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(grid)
         return panel

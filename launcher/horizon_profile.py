@@ -34,7 +34,7 @@ HORIZON = ServerProfile(
         platforms=PlatformRequirements(windows="10 и 11, x64", linux="x64"),
         note="Лаунчер установит Java 25 для первой подготовки ресурсов.",
         recommended=HardwareTier(
-            cpu="Core i7-7500U (пример)",
+            cpu="Core i7-7500U",
             ram_gb=8,
             graphics="Vulkan или DirectX 12",
             storage_gb=4,
