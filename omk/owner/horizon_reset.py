@@ -9,6 +9,7 @@ from omk.owner import forge120_landing, horizon_console, hourly_backups
 from omk.owner.admin import AdminError
 from omk.owner.admin_maintenance import game_credential
 from omk.owner.cold_world_reset import WorldResetTarget, directory, systemctl
+from omk.owner.horizon_claim_quota import without_dimension
 from omk.owner.reset_playerdata import OVERWORLD, compressed_nbt, player_edits
 from omk.shared.fs import regular
 from omk.worlds.forge112_regions import value
@@ -137,7 +138,11 @@ class HorizonResetAdapter:
         if target.key != OVERWORLD:
             world = _world(self.root)
             yield from player_edits(
-                world, "players/data", target.key, lambda: _landing(world)
+                world,
+                "players/data",
+                target.key,
+                lambda: _landing(world),
+                revise=without_dimension,
             )
 
     def ready(self, target, old_invocation):

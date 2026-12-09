@@ -1,8 +1,10 @@
 //! Spawn and chunk protection using typed server hooks and saved chunk attachments.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use mod_api::{
     AttachmentCodec, AttachmentError, AttachmentType, CommandArgumentValue, Compound, EntityRef,
-    Holder, Host, PlayerRef, ServerHost, Tag, serde_json,
+    Holder, Host, HostTransaction, PlayerRef, ServerHost, Tag, serde_json,
 };
 
 use super::{MOD_ID, Position, current_position};
@@ -10,6 +12,7 @@ use super::{MOD_ID, Position, current_position};
 pub const OVERWORLD: &str = "minecraft:overworld";
 const SPAWN_RADIUS: i32 = 96;
 const MAX_TRUSTED: usize = 16;
+const CLAIMS_PER_PLAYER: usize = 50;
 
 type Claim = (String, String, Vec<String>);
 
@@ -38,8 +41,59 @@ const CLAIM: AttachmentType<Claim> = AttachmentType {
     sync: false,
 };
 
-fn holder([x, _, z]: [i32; 3]) -> Holder {
-    Holder::Chunk([x.div_euclid(16), z.div_euclid(16)])
+type ClaimedChunks = BTreeMap<String, BTreeSet<[i32; 2]>>;
+
+const CLAIM_QUOTA: AttachmentType<ClaimedChunks> = AttachmentType {
+    namespace: MOD_ID,
+    name: "claim_quota",
+    default: ClaimedChunks::default,
+    codec: Some(AttachmentCodec {
+        encode: |data| {
+            let raw = serde_json::to_string(data).map_err(|_| AttachmentError::Encode)?;
+            Ok([("chunks".into(), Tag::String(raw.as_str().into()))].into())
+        },
+        decode: |data| {
+            let Some(Tag::String(raw)) = data.get(&"chunks".into()) else {
+                return Err(AttachmentError::Decode);
+            };
+            serde_json::from_str(&raw.to_string_lossy()).map_err(|_| AttachmentError::Decode)
+        },
+    }),
+    copy_on_death: true,
+    sync: false,
+};
+
+fn chunk([x, _, z]: [i32; 3]) -> [i32; 2] {
+    [x.div_euclid(16), z.div_euclid(16)]
+}
+
+fn add_to_quota(quota: &mut ClaimedChunks, dimension: &str, position: [i32; 2]) -> bool {
+    if quota.get(dimension).is_some_and(|chunks| chunks.contains(&position)) {
+        return true;
+    }
+    if quota.values().map(BTreeSet::len).sum::<usize>() >= CLAIMS_PER_PLAYER {
+        return false;
+    }
+    quota.entry(dimension.to_owned()).or_default().insert(position);
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quota_counts_across_dimensions() {
+        let mut quota = ClaimedChunks::new();
+        for index in 0..49 {
+            assert!(add_to_quota(&mut quota, OVERWORLD, [index, 0]));
+        }
+        assert!(add_to_quota(&mut quota, "minecraft:the_nether", [0, 0]));
+        assert!(!add_to_quota(&mut quota, OVERWORLD, [49, 0]));
+        assert!(add_to_quota(&mut quota, OVERWORLD, [0, 0]));
+        assert_ne!(quota.remove("minecraft:the_nether"), None);
+        assert!(add_to_quota(&mut quota, OVERWORLD, [49, 0]));
+    }
 }
 
 pub fn block(position: [f64; 3]) -> [i32; 3] {
@@ -71,7 +125,7 @@ pub fn permits(
     if in_spawn(host, dimension, pos) {
         return false;
     }
-    match CLAIM.get_existing(host, holder(pos)) {
+    match CLAIM.get_existing(host, Holder::Chunk(chunk(pos))) {
         Ok(None) => true,
         Ok(Some((owner, _, trusted))) => actor.is_some_and(|id| {
             let id = format!("{id:032x}");
@@ -105,7 +159,9 @@ pub fn command(
     if in_spawn(host, &dimension, position) {
         return "Это защищённая территория спавна.".into();
     }
-    let holder = holder(position);
+    let chunk = chunk(position);
+    let holder = Holder::Chunk(chunk);
+    let owner = Holder::Player(player.uuid());
     let identity = format!("{:032x}", player.uuid());
     let Ok(current) = CLAIM.get_existing(host, holder) else {
         return "Данные привата недоступны.".into();
@@ -120,8 +176,18 @@ pub fn command(
         if current.is_some() {
             return "На этот чанк уже оформлен приват.".into();
         }
+        let Ok(quota) = CLAIM_QUOTA.get_existing(host, owner) else {
+            return "Не удалось проверить лимит приватов.".into();
+        };
+        let mut quota = quota.unwrap_or_default();
+        if !add_to_quota(&mut quota, &dimension, chunk) {
+            return format!("Можно занять до {CLAIMS_PER_PLAYER} чанков на сервере.");
+        }
         let name = player.name(host).unwrap_or_default();
-        return match CLAIM.set(host, holder, (identity, name, Vec::new())) {
+        return match host.transaction(|host, _| {
+            CLAIM_QUOTA.set(host, owner, quota)?;
+            CLAIM.set(host, holder, (identity, name, Vec::new()))
+        }) {
             Ok(()) => "Чанк защищён.".into(),
             Err(_) => "Не удалось создать приват.".into(),
         };
@@ -133,7 +199,21 @@ pub fn command(
         return "Управлять приватом может его владелец.".into();
     }
     if root == "unclaim" {
-        return match CLAIM.remove(host, holder) {
+        let Ok(quota) = CLAIM_QUOTA.get_existing(host, owner) else {
+            return "Не удалось прочитать лимит приватов.".into();
+        };
+        return match host.transaction(|host, _| {
+            if let Some(mut quota) = quota
+                && let Some(chunks) = quota.get_mut(&dimension)
+                && chunks.remove(&chunk)
+            {
+                if chunks.is_empty() {
+                    quota.remove(&dimension);
+                }
+                CLAIM_QUOTA.set(host, owner, quota)?;
+            }
+            CLAIM.remove(host, holder)
+        }) {
             Ok(_) => "Приват снят.".into(),
             Err(_) => "Не удалось снять приват.".into(),
         };

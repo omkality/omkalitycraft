@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{OVERWORLD, error, get_world, player_name, register_public, write_json};
 
-const CLAIMS_PER_PLAYER: usize = 16;
+const CLAIMS_PER_PLAYER: usize = 50;
 const TRUST_LIMIT: usize = 16;
 const SPAWN_RADIUS: u32 = 24;
 const FORBIDDEN: &str = "У вас нет доступа к этому привату.";

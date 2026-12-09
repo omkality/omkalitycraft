@@ -74,7 +74,7 @@ def _changes(data, dimension, landing):
     return result
 
 
-def player_edits(world, relative, dimension, select_landing):
+def player_edits(world, relative, dimension, select_landing, *, revise=None):
     """Keep untouched files identical and return only the changed compressed payloads."""
     folder = world / relative
     if resolved(folder) != folder or (folder.exists() and not folder.is_dir()):
@@ -88,6 +88,8 @@ def player_edits(world, relative, dimension, select_landing):
             continue
         label, data = compressed_nbt(path, world)
         revised = _changes(data, dimension, landing)
+        if revise is not None:
+            revised = revise(revised, dimension)
         if revised == data:
             continue
         content = write_nbt(label, revised)
