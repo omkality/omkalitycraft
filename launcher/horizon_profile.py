@@ -25,7 +25,7 @@ HORIZON = ServerProfile(
     status="testing",
     description=(
         "Клиент и сервер написаны на Rust. "
-        "Профиль для проверки игры на слабых ПК, с русским интерфейсом."
+        "Профиль для проверки игры на слабых ПК."
     ),
     project_url="https://playhorizon.dev/",
     version_url="https://gitlab.com/horizon-rust/horizon/-/commit/11cd4438f756aa5ed1fb90802dfde0cf7a9e38be",
