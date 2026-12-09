@@ -38,6 +38,9 @@ def add_release_commands(subparsers) -> None:
     pack.add_argument("--pack-id", required=True)
     pack.add_argument("--minecraft", required=True)
     pack.add_argument(
+        "--loader", choices=("forge", "vanilla", "horizon"), default="forge"
+    )
+    pack.add_argument(
         "--snapshot-root",
         type=Path,
         default=os.environ.get("OMK_RELEASE_SNAPSHOT_ROOT"),
@@ -86,6 +89,7 @@ def prepare_release(args: argparse.Namespace) -> dict:
         key=key,
         minimum_launcher_version=getattr(args, "minimum_launcher_version", None),
         generation=getattr(args, "generation", None),
+        loader=getattr(args, "loader", "forge"),
     )
     snapshot = _snapshot(args, envelope, snapshot_root)
     _write_manifest(args.output, envelope)

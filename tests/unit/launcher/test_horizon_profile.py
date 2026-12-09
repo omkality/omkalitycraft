@@ -1,3 +1,4 @@
+import argparse
 import io
 import json
 from types import SimpleNamespace
@@ -5,8 +6,9 @@ from types import SimpleNamespace
 import pytest
 
 from launcher import horizon_game
-from launcher.releases import Release, ReleaseError
+from launcher.releases import Release, ReleaseError, read_release
 from launcher.session import Session
+from omk.distribution.release_cli import add_release_commands, prepare_release
 
 
 def _payload():
@@ -49,6 +51,59 @@ def test_native_manifest_requires_preparation_inputs():
     payload["files"].pop()
     with pytest.raises(ReleaseError):
         Release.parse(payload, {})
+
+
+def test_native_manifest_is_published_by_the_common_release_command(tmp_path):
+    parser = argparse.ArgumentParser()
+    add_release_commands(parser.add_subparsers(required=True))
+    payload = _payload()
+    files = tmp_path / "files"
+    for row in payload["files"]:
+        path = files / row["path"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+    profile, keys, manifest = (
+        tmp_path / name for name in ("profile.json", "keys.json", "manifest.json")
+    )
+    profile.write_text(json.dumps(payload["launch"]), encoding="utf-8")
+    args = parser.parse_args(
+        [
+            "release",
+            "pack",
+            "--loader",
+            "horizon",
+            "--files",
+            str(files),
+            "--launch-profile",
+            str(profile),
+            "--private-key",
+            str(tmp_path / "key.pem"),
+            "--public-keys",
+            str(keys),
+            "--output",
+            str(manifest),
+            "--pack-id",
+            "horizon",
+            "--minecraft",
+            payload["minecraft"],
+            "--platform",
+            payload["platform"],
+            "--generation",
+            "1",
+            "--minimum-launcher-version",
+            payload["minimum_launcher_version"],
+            "--version",
+            payload["version"],
+        ]
+    )
+    assert prepare_release(args)["ok"]
+    signed = read_release(manifest.read_bytes(), json.loads(keys.read_bytes()))
+    assert signed.launch == payload["launch"]
+    assert {file.path for file in signed.files if file.executable} == {
+        "horizon/horizon-client.exe",
+        "horizon/horizon-prepare.exe",
+        "horizon/java/bin/java.exe",
+    }
 
 
 def test_horizon_gets_only_the_project_game_session():

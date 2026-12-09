@@ -18,9 +18,9 @@ from packaging.version import Version
 
 from launcher.horizon_profile import (
     HORIZON,
-    HORIZON_BINARIES,
     HORIZON_MINIMUM,
     horizon_address,
+    horizon_programs,
 )
 from launcher.pack.client_policy import JOURNEYMAP_PREFERENCES_CONFIGS, ClientDefaults
 from launcher.pumpkin_preview import PREVIEW_MINIMUM, PUMPKIN, VANILLA_MAIN
@@ -292,11 +292,7 @@ def _validate_horizon(
     minimum: str | None,
     generation: int | None,
 ) -> None:
-    binary = HORIZON_BINARIES[payload["platform"]]
-    preparer = binary.replace("horizon-client", "horizon-prepare")
-    java = "horizon/java/bin/java" + (
-        ".exe" if payload["platform"] == "windows-x64" else ""
-    )
+    binary, preparer, java = horizon_programs(payload["platform"])
     if (
         payload["pack_id"] != HORIZON.id
         or payload["minecraft"] != HORIZON.minecraft

@@ -10,6 +10,7 @@ from typing import Any
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from launcher.horizon_profile import horizon_programs
 from launcher.releases import (
     ReleaseError,
     safe_path,
@@ -65,6 +66,7 @@ def build_release(
             raise ValueError("Invalid release generation")
         minimum_launcher_version = minimum_launcher_version or VERSION
     schema = 3 if generation is not None else 2 if minimum_launcher_version else 1
+    programs = horizon_programs(platform) if loader == "horizon" else (launch["java"],)
     files = []
     for path in sorted(files_root.rglob("*")):
         if not path.is_file():
@@ -80,7 +82,7 @@ def build_release(
                 "path": relative,
                 "size": path.stat().st_size,
                 "sha256": sha256_file(path),
-                "executable": relative == launch["java"]
+                "executable": relative in programs
                 or (platform != "windows-x64" and bool(path.stat().st_mode & 0o111)),
             }
         )

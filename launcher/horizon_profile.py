@@ -36,6 +36,14 @@ HORIZON = ServerProfile(
 )
 
 
+def horizon_programs(platform: str) -> tuple[str, str, str]:
+    """Return the signed paths of the client, resource preparer and bundled Java."""
+    client = HORIZON_BINARIES[platform]
+    preparer = client.replace("horizon-client", "horizon-prepare")
+    java = "horizon/java/bin/java" + (".exe" if platform == "windows-x64" else "")
+    return client, preparer, java
+
+
 def horizon_address(value: str) -> str:
     """Validate the signed address accepted by Horizon's multiplayer entry point."""
     if not isinstance(value, str) or not re.fullmatch(
