@@ -10,12 +10,13 @@ import time
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
 RETRY_DELAYS = (2, 5, 10)
 RETRY_WAIT_BUDGET = 30
+TIMEOUT_RETRY_DELAYS = (2, 5)
 
 
 def _retry_after(value):
@@ -93,14 +94,34 @@ def ensure_input(name, cache, pins, *, opener=urlopen, max_bytes=32 * 1024**2):
         if hashlib.sha256(target.read_bytes()).hexdigest() != pin["sha256"]:
             raise ValueError("Cached dependency hash mismatch: " + name)
         return target
+    for delay in (*TIMEOUT_RETRY_DELAYS, None):
+        try:
+            return _download_verified(name, target, pin, opener, max_bytes)
+        except (TimeoutError, URLError) as error:
+            if isinstance(error, URLError) and not isinstance(
+                error.reason, TimeoutError
+            ):
+                raise
+            error.add_note(f"Dependency: {filename}")
+            if delay is None:
+                raise
+        print(
+            f"{filename}: download timed out, retrying in {delay}s",
+            file=sys.stderr,
+            flush=True,
+        )
+        time.sleep(delay)
+
+
+def _download_verified(name, target, pin, opener, max_bytes):
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(
-            dir=cache, prefix=".download-", delete=False
+            dir=target.parent, prefix=".download-", delete=False
         ) as output:
             temporary = Path(output.name)
             digest, size = hashlib.sha256(), 0
-            with _download(pin, filename, opener) as response:
+            with _download(pin, target.name, opener) as response:
                 if not response.geturl().startswith("https://"):
                     raise ValueError("Insecure dependency redirect")
                 while block := response.read(64 * 1024):
