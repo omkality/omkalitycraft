@@ -6,6 +6,19 @@ on:
   pull_request:
     branches: [master, dev]
   workflow_dispatch:
+    inputs:
+      macos_release_version:
+        description: Version for the macOS ARM64 launcher candidate
+        type: string
+      release_origin:
+        description: HTTPS origin for game sessions, pack files and updates
+        type: string
+      tuf_root_sha256:
+        description: SHA-256 of the existing public TUF trust root
+        type: string
+      pumpkin_macos_fixture_sha256:
+        description: SHA-256 of the staged Pumpkin client archive for a real Mac game check
+        type: string
 
 permissions:
   contents: read
@@ -16,6 +29,7 @@ concurrency:
 
 jobs:
   owner_tui:
+    if: github.event_name != 'workflow_dispatch' || inputs.macos_release_version == ''
     name: Owner TUI (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -43,6 +57,7 @@ jobs:
           retention-days: 7
 
   python:
+    if: github.event_name != 'workflow_dispatch' || inputs.macos_release_version == ''
     name: Python tests and lint
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -74,6 +89,7 @@ jobs:
         run: uv run --no-sync python scripts/diagnose_api_shutdown.py --race --cycles 3
 
   api_integration:
+    if: github.event_name != 'workflow_dispatch' || inputs.macos_release_version == ''
     name: Compose API integration
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -93,6 +109,7 @@ jobs:
           path: integration.xml
 
   desktop:
+    if: github.event_name != 'workflow_dispatch' || inputs.macos_release_version == ''
     name: Desktop UI (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -128,6 +145,7 @@ jobs:
         run: uv run --no-sync omk lab launcher smoke
 
   forge_mods:
+    if: github.event_name != 'workflow_dispatch' || inputs.macos_release_version == ''
     name: Forge mods source boundary and reproducible build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -139,6 +157,7 @@ jobs:
       - run: python3 scripts/check_forge_mods.py
 
   drasl:
+    if: github.event_name != 'workflow_dispatch' || inputs.macos_release_version == ''
     name: Real Drasl authentication protocol
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -161,6 +180,7 @@ jobs:
       - run: uv run --no-sync omk lab admin smoke
 
   portable:
+    if: github.event_name != 'workflow_dispatch' || inputs.macos_release_version == ''
     name: Portable startup (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -189,3 +209,85 @@ jobs:
       - if: runner.os == 'macOS'
         run: uv run --no-sync python scripts/smoke_bundle.py --finder-archive .local/portable-ci
       - run: uv run --no-sync python scripts/smoke_bundle.py --archive .local/portable-ci
+
+  macos_release_candidate:
+    name: macOS ARM64 launcher candidate
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_release_version != ''
+    runs-on: macos-15
+    timeout-minutes: 18
+    env:
+      RELEASE_VERSION: ${{ inputs.macos_release_version }}
+      RELEASE_ORIGIN: ${{ inputs.release_origin }}
+      TUF_ROOT_SHA256: ${{ inputs.tuf_root_sha256 }}
+      QT_QPA_PLATFORM: cocoa
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca # v6.0.1
+        with:
+          version: "0.11.12"
+      - run: uv sync --locked --all-groups
+      - name: Verify the public root and build the standalone app
+        run: |
+          test "$(uname -m)" = arm64
+          mkdir -p .local
+          curl --proto '=https' --tlsv1.2 --max-time 30 --fail --silent --show-error \
+            --output .local/tuf-root.json "${RELEASE_ORIGIN%/}/updates/metadata/1.root.json"
+          printf '%s  %s\n' "$TUF_ROOT_SHA256" .local/tuf-root.json | shasum -a 256 -c
+          uv run --no-sync python scripts/build_launcher.py --output .local/mac-release \
+            --root-metadata .local/tuf-root.json --version "$RELEASE_VERSION" \
+            --api-url "$RELEASE_ORIGIN" --auth-url "$RELEASE_ORIGIN" \
+            --include-pumpkin --send-client-reports
+      - name: Open through Launch Services and exercise the updater handoff
+        run: |
+          uv run --no-sync python scripts/smoke_bundle.py --prepare
+          uv run --no-sync python scripts/smoke_bundle.py --finder-archive .local/mac-release --version "$RELEASE_VERSION"
+          uv run --no-sync python scripts/smoke_bundle.py --archive .local/mac-release --version "$RELEASE_VERSION"
+          uv run --no-sync python scripts/release_materials.py --archive .local/mac-release --version "$RELEASE_VERSION"
+      - name: Check that the runner exposes a Metal device
+        run: swift -e 'import Metal; print("Metal device:", MTLCreateSystemDefaultDevice()?.name ?? "unavailable")'
+      - name: Install Pumpkin and join a disposable Drasl world
+        if: inputs.pumpkin_macos_fixture_sha256 != ''
+        env:
+          PUMPKIN_FIXTURE_SHA256: ${{ inputs.pumpkin_macos_fixture_sha256 }}
+        run: |
+          mkdir -p .local/pumpkin-ci/drasl
+          curl --proto '=https' --retry 3 --max-time 180 --fail --silent --show-error \
+            --output .local/pumpkin-ci/client.tar.gz \
+            "${RELEASE_ORIGIN%/}/updates/targets/verification-tmp/pumpkin-macos-arm64.tar.gz"
+          printf '%s  %s\n' "$PUMPKIN_FIXTURE_SHA256" .local/pumpkin-ci/client.tar.gz | shasum -a 256 -c
+          curl --proto '=https' --retry 3 --max-time 120 --fail --silent --show-error --location \
+            --output .local/pumpkin-ci/pumpkin \
+            'https://github.com/Pumpkin-MC/Pumpkin/releases/download/0.2.2%2B26.3-26.60/pumpkin-ARM64-macOS'
+          printf '%s  %s\n' "$(jq -r '.assets["pumpkin-ARM64-macOS"]' deploy/game/pumpkin/upstream.json)" \
+            .local/pumpkin-ci/pumpkin | shasum -a 256 -c
+          chmod +x .local/pumpkin-ci/pumpkin
+          curl --proto '=https' --retry 3 --max-time 60 --fail --silent --show-error \
+            --output .local/pumpkin-ci/drasl.tar.gz \
+            https://codeload.github.com/unmojang/drasl/tar.gz/0fe488c087bbe792485e9c5dae751c6e5fbdc380
+          printf '%s  %s\n' cc6196dbd538e6e17d3d22d180697673b607f585603f4ee72cebeb4dff615493 \
+            .local/pumpkin-ci/drasl.tar.gz | shasum -a 256 -c
+          tar -xf .local/pumpkin-ci/drasl.tar.gz --strip-components 1 -C .local/pumpkin-ci/drasl
+          curl --proto '=https' --retry 3 --max-time 120 --fail --silent --show-error --location \
+            --output .local/pumpkin-ci/go.tar.gz https://go.dev/dl/go1.26.4.darwin-arm64.tar.gz
+          printf '%s  %s\n' b62ad2b6d7d2464f12a5bcad7ff47f19d08325773b5efd21610e445a05a9bf53 \
+            .local/pumpkin-ci/go.tar.gz | shasum -a 256 -c
+          tar -xf .local/pumpkin-ci/go.tar.gz -C .local/pumpkin-ci
+          cp deploy/drasl/{one-use-invites,session-revocation,texture-errors}.patch .local/pumpkin-ci/
+          (
+            cd .local/pumpkin-ci/drasl
+            git apply ../one-use-invites.patch ../session-revocation.patch ../texture-errors.patch
+            GOTOOLCHAIN=local CGO_ENABLED=1 ../go/bin/go build -mod=readonly \
+              -tags netgo,osusergo -trimpath -o ../omk-drasl .
+          )
+          uv run --no-sync python -m scripts.release.smoke_pumpkin_macos \
+            --archive .local/pumpkin-ci/client.tar.gz --pumpkin .local/pumpkin-ci/pumpkin \
+            --drasl .local/pumpkin-ci/omk-drasl --drasl-data .local/pumpkin-ci/drasl \
+            --launcher-version "$RELEASE_VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-arm64-launcher-${{ inputs.macos_release_version }}
+          path: .local/mac-release/
+          if-no-files-found: error
+          retention-days: 7

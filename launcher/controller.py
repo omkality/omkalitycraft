@@ -7,7 +7,7 @@ from PySide6.QtCore import QObject, QThreadPool, Signal, Slot
 
 from launcher import horizon_game
 from launcher.accounts import AccountService
-from launcher.game import GameProcess, GameRunner, _java_environment
+from launcher.game import GameProcess, GameRunner, _game_environment
 from launcher.horizon_profile import HORIZON
 from launcher.install import InstallCancelled, Installer, Progress
 from launcher.releases import Release
@@ -82,7 +82,7 @@ class InstallController(QObject):
                     self.installer.root,
                     release,
                     folder,
-                    _java_environment(self.installer.root),
+                    _game_environment(self.installer.root),
                     self.installer.cancel,
                     lambda stage, done, total: task.signals.progress.emit(
                         Progress(stage, done, total)

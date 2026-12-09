@@ -3,7 +3,12 @@
 import re
 from urllib.parse import urlsplit
 
-from omk.shared.profiles import PlatformRequirements, ServerProfile, SystemRequirements
+from omk.shared.profiles import (
+    HardwareTier,
+    PlatformRequirements,
+    ServerProfile,
+    SystemRequirements,
+)
 
 HORIZON_MINIMUM = "0.3.14.dev1"
 HORIZON_BINARIES = {
@@ -27,11 +32,16 @@ HORIZON = ServerProfile(
     author="Horizon contributors",
     artwork="branding/horizon.png",
     requirements=SystemRequirements(
-        state="pending",
-        scope="Для слабого ПК начните с дальности прорисовки 6 чанков.",
-        platforms=PlatformRequirements(windows="x64 · проверено на Windows 10 22H2"),
+        state="preliminary",
+        scope="Ориентир для 720p и 6 чанков.",
+        platforms=PlatformRequirements(windows="10 и 11, x64", linux="x64"),
         note="Лаунчер установит Java 25 для первой подготовки ресурсов.",
-        minimum_note="Графика с Vulkan или DirectX 12. Остальные параметры уточняются.",
+        recommended=HardwareTier(
+            cpu="4 потока, x86-64",
+            ram_gb=8,
+            graphics="Vulkan или DirectX 12",
+            storage_gb=4,
+        ),
     ),
 )
 

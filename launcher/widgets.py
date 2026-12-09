@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
 from launcher.install import Progress
 from launcher.memory import MemorySnapshot
 from launcher.ui.memory_widget import MemoryControl
-from launcher.ui.requirements_dialog import RequirementsDialog
 from launcher.ui.theme import ASSETS, BORDER, ICE, MUTED, SUCCESS, SURFACE, WARNING
 from omk.shared.profiles import ServerProfile
 
@@ -173,9 +172,6 @@ class PackCard(QFrame):
         )
         credits.addWidget(translation, 1)
         layout.addLayout(credits)
-        if profile.requirements is not None or profile.loader == "forge":
-            layout.addLayout(self._requirements_row(profile))
-        self._requirements_dialog: RequirementsDialog | None = None
         self.memory = MemoryControl(
             profile, machine or MemorySnapshot.read(), requested_mb
         )
@@ -220,39 +216,6 @@ class PackCard(QFrame):
         self.online_label.setVisible(profile.status != "planned")
         state_row.addWidget(self.online_label, 1)
         return state_row
-
-    def _requirements_row(self, profile: ServerProfile) -> QHBoxLayout:
-        row = QHBoxLayout()
-        requirements = profile.requirements
-        summary = (
-            f"Ориентир: {requirements.recommended.ram_gb} ГБ ОЗУ"
-            if requirements is not None and requirements.recommended is not None
-            else ""
-        )
-        summary_label = QLabel(summary)
-        summary_label.setProperty("muted", True)
-        summary_label.setStyleSheet("font-size:13px")
-        row.addWidget(summary_label, 1)
-        self.requirements_button = QPushButton("Системные требования")
-        self.requirements_button.setObjectName("requirementsButton_" + profile.id)
-        self.requirements_button.setProperty("quiet", True)
-        self.requirements_button.setStyleSheet("font-size:13px;padding:3px")
-        self.requirements_button.clicked.connect(self._show_requirements)
-        row.addWidget(self.requirements_button)
-        return row
-
-    def _show_requirements(self) -> None:
-        if self._requirements_dialog is None:
-            self._requirements_dialog = RequirementsDialog(self.profile, self)
-        if not self._requirements_dialog.isVisible():
-            self._requirements_dialog.adjustSize()
-            self._requirements_dialog.move(
-                self.window().frameGeometry().center()
-                - self._requirements_dialog.rect().center()
-            )
-            self._requirements_dialog.show()
-        self._requirements_dialog.raise_()
-        self._requirements_dialog.activateWindow()
 
     def set_server_status(self, value):
         """Display the current server state and player counts."""

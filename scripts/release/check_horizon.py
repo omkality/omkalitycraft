@@ -24,6 +24,7 @@ SHA256 = re.compile(r"[a-f0-9]{64}")
 ARTIFACTS = (
     "horizon-server-linux-x86_64.tar.gz",
     "horizon-windows-x64.zip",
+    "horizon-linux-x86_64.tar.gz",
     "horizon-source.tar.gz",
     "sdk.json",
 )
