@@ -1,0 +1,66 @@
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+index 9909a77..9944219 100644
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -1772,6 +1772,8 @@ struct Game<'a> {
+     attachment_indexes: attachment_index::Indexes,
+     /// Connected to a server: the world comes from the network (game/network/remote/mod.rs).
+     remote: Option<remote::Remote>,
++    discord_presence_server: Option<String>,
++    discord_presence_state: Option<&'static str>,
+     /// The current connection came from Realms (retained for reconnect).
+     realm_session: bool,
+     /// Replay playback (game/replay.rs), and Horizon Studio's editor on it (game/studio.rs).
+@@ -11577,6 +11579,8 @@ impl<'a> Game<'a> {
+             entity_initialization: Default::default(),
+             attachment_indexes: Default::default(),
+             remote: None,
++            discord_presence_server: std::env::var("HORIZON_OMKALITY_PRESENCE_SERVER").ok(),
++            discord_presence_state: None,
+             realm_session: false,
+             replay: Default::default(),
+             studio: Default::default(),
+diff --git a/crates/horizon-client/src/game/runtime/control.rs b/crates/horizon-client/src/game/runtime/control.rs
+index 9ee1614..f4b7f7f 100644
+--- a/crates/horizon-client/src/game/runtime/control.rs
++++ b/crates/horizon-client/src/game/runtime/control.rs
+@@ -7,6 +7,7 @@ use horizon_client::{Result, items::ItemStack};
+ use horizon_core::geometry::Vec3;
+ use serde_json::{Value, json};
+ use std::{
++    io::Write,
+     sync::mpsc::Sender,
+     time::{Duration, Instant},
+ };
+@@ -220,7 +221,31 @@ impl Game<'_> {
+             culler.reset_stats();
+         }
+     }
++    /// Report a fixed, address-free activity to the parent launcher when requested.
++    fn report_discord_presence(&mut self) {
++        let Some(expected_server) = &self.discord_presence_server else {
++            return;
++        };
++        let activity = match &self.remote {
++            Some(remote) if remote.external_server && remote.joined => {
++                if remote.session.address.eq_ignore_ascii_case(expected_server) {
++                    "project"
++                } else {
++                    "remote"
++                }
++            }
++            _ if self.remote_loading() => "connecting",
++            _ if self.integrated.is_some() && self.player.is_some() => "solo",
++            _ => "menu",
++        };
++        if self.discord_presence_state != Some(activity) {
++            self.discord_presence_state = Some(activity);
++            let _ = writeln!(std::io::stdout().lock(), "OmkalityCraft presence: {activity}");
++        }
++    }
++
+     pub(super) fn poll_control(&mut self, event_loop: &dyn EventLoopCtl) {
++        self.report_discord_presence();
+         if let Some((deadline, reply, raw)) = self.pending_bench.take() {
+             if Instant::now() >= deadline {
+                 let mut summary = self.summary_with_passes();
