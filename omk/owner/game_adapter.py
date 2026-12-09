@@ -28,6 +28,17 @@ def is_pumpkin(endpoint) -> bool:
     return getattr(endpoint, "adapter", None) == PUMPKIN
 
 
+def moderation_files(endpoint: ConsoleConfig) -> tuple[str, str]:
+    """Return the game-relative projection and receipt paths for UUID restrictions."""
+    if horizon_console.is_horizon(endpoint):
+        rules = "project-moderation.json"
+    elif is_pumpkin(endpoint):
+        rules = "plugins/data/omkality-utilities/project-moderation.json"
+    else:
+        rules = "kubejs/config/omk-project-moderation.json"
+    return rules, f"{rules.removesuffix('.json')}.applied.json"
+
+
 def _msmp(endpoint: ConsoleConfig, secret: str, method: str, params=None, *, timeout=4):
     if (
         not is_pumpkin(endpoint)

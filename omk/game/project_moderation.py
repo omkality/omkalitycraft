@@ -28,7 +28,7 @@ from omk.owner.admin import (
     revoke_invite_reference,
 )
 from omk.owner.admin_maintenance import credential, game_credential
-from omk.owner.game_adapter import is_pumpkin, player_roster
+from omk.owner.game_adapter import moderation_files, player_roster
 from omk.owner.panels.owner_moderation import duration_seconds
 from omk.shared.fs import resolved
 
@@ -43,10 +43,6 @@ MAX_SECONDS = 31536000
 NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
 TIMESTAMP = re.compile(r"[1-9][0-9]{0,11}")
 REVERSALS = {"unban": "ban", "unmute": "mute"}
-FORGE_RULES = "kubejs/config/omk-project-moderation.json"
-FORGE_RECEIPT = "kubejs/config/omk-project-moderation.applied.json"
-PUMPKIN_RULES = "plugins/data/omkality-utilities/project-moderation.json"
-PUMPKIN_RECEIPT = "plugins/data/omkality-utilities/project-moderation.applied.json"
 
 
 @dataclass(frozen=True)
@@ -374,11 +370,7 @@ def _sync_games(config, result):
     waiting = {}
     for server, endpoint in config.game_consoles.items():
         root = config.servers[server]
-        rules, applied = (
-            (PUMPKIN_RULES, PUMPKIN_RECEIPT)
-            if is_pumpkin(endpoint)
-            else (FORGE_RULES, FORGE_RECEIPT)
-        )
+        rules, applied = moderation_files(endpoint)
         try:
             _game_rule_file(root / rules, payload)
             waiting[server] = root / applied

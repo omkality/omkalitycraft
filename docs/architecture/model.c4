@@ -186,6 +186,7 @@ model {
   project.control.forge -> project.cte2 'Обращается к консоли Forge и адаптеру KubeJS'
   project.control.forge -> project.pumpkin 'Вызывает MSMP и запускает штатную остановку через systemd'
   project.control.forge -> project.horizon 'Вызывает API супервизора и управляет службой через systemd'
+  project.control.forge -> project.horizon 'Передаёт ограничения игроков по UUID и сверяет подтверждение'
   project.control.backup -> project.control.forge 'Запрашивает сохранение или штатную копию'
   project.control.backup -> project.worlds 'Снимает проверяемые копии Forge'
   project.control.backup -> project.pumpkinWorlds 'Снимает проверяемую копию и обновляет сохранение после вайпа'
