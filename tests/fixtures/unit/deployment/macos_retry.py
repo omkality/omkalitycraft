@@ -1,4 +1,4 @@
-"""Recorded GitHub Actions shapes for runner cancellation and copied results."""
+"""GitHub Actions attempt results, including delayed copies and cancellations."""
 
 import pytest
 
@@ -16,30 +16,22 @@ class RunnerRetry:
             "head_branch": "master",
             "head_repository": {"full_name": self.repository},
             "head_sha": "abc",
-            "check_suite_id": 42,
             "run_attempt": 1,
             "status": "completed",
             "conclusion": "failure",
         }
         self.latest = {}
         self.head = {"sha": "abc"}
-        self.checks = []
-        self.endpoints = {}
+        self.jobs = {}
+        self.annotations = {}
+        self.hidden_polls = {}
         self.mutations = []
+        self.pauses = []
 
-    def check(self, name, *, attempt=1, completed_at="first", conclusion="cancelled"):
-        """Add a GitHub job and its matching check result and runner annotation."""
-        job_id = 100 + len(self.checks)
+    def job(self, name, *, attempt=1, completed_at="first", conclusion="cancelled"):
+        """Add a job to an attempt and give its check the runner failure annotation."""
+        job_id = 100 + sum(len(results) for results in self.jobs.values())
         check_id = job_id + 100
-        check = {
-            "id": check_id,
-            "name": name,
-            "app": {"slug": "github-actions"},
-            "status": "completed",
-            "conclusion": conclusion,
-            "completed_at": completed_at,
-            "details_url": f"https://github.com/{self.repository}/actions/runs/41/job/{job_id}",
-        }
         job = {
             "id": job_id,
             "name": name,
@@ -49,6 +41,7 @@ class RunnerRetry:
             "check_run_url": f"https://api.github.com/repos/{self.repository}/check-runs/{check_id}",
             "status": "completed",
             "conclusion": conclusion,
+            "completed_at": completed_at,
             "runner_id": 0,
             "runner_name": "",
             "steps": [],
@@ -57,23 +50,29 @@ class RunnerRetry:
             "annotation_level": "failure",
             "message": "The job was not acquired by Runner of type hosted even after multiple attempts",
         }
-        self.checks.append(check)
-        self.endpoints[f"actions/jobs/{job_id}"] = job
-        self.endpoints[f"check-runs/{check_id}/annotations"] = [annotation]
-        return check, job, annotation
+        endpoint = f"actions/runs/41/attempts/{attempt}/jobs?per_page=100"
+        self.jobs.setdefault(endpoint, []).append(job)
+        self.annotations[f"check-runs/{check_id}/annotations"] = [annotation]
+        return job, annotation
 
     def api(self, method, endpoint):
         """Return synthetic API responses without touching live GitHub."""
         if method == "POST":
             self.mutations.append(endpoint)
             return None
-        if endpoint == "check-suites/42/check-runs?filter=all&per_page=100":
-            return {"total_count": len(self.checks), "check_runs": self.checks[::-1]}
+        if endpoint.startswith("actions/runs/41/attempts/"):
+            visible_jobs = []
+            for job in self.jobs.get(endpoint, []):
+                if self.hidden_polls.get(job["id"], 0):
+                    self.hidden_polls[job["id"]] -= 1
+                else:
+                    visible_jobs.append(job)
+            return {"total_count": len(visible_jobs), "jobs": visible_jobs}
         if endpoint == "actions/runs/41":
             return {**self.run, **self.latest}
         if endpoint == "git/ref/heads/master":
             return {"object": self.head}
-        return self.endpoints[endpoint]
+        return self.annotations[endpoint]
 
 
 @pytest.fixture(name="runner_retry")

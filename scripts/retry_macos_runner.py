@@ -3,75 +3,108 @@
 import json
 import os
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 JOB_NAMES = ("Portable startup (macos-15)", "Owner TUI (macos-15)")
 RUNNER_ERROR = "The job was not acquired by Runner of type hosted"
+RESULT_RECHECK_DELAYS = (2, 4, 8, 16, 30)
 
 
-def _unstarted_job(check, run, repository, api):
-    if (
-        check["app"]["slug"] != "github-actions"
-        or check["status"] != "completed"
-        or check["conclusion"] != "cancelled"
-    ):
+def _completed_jobs(run, attempt, api):
+    endpoint = f"actions/runs/{run['id']}/attempts/{attempt}/jobs?per_page=100"
+    records = [job for job in api("GET", endpoint)["jobs"] if job["name"] in JOB_NAMES]
+    jobs = {job["name"]: job for job in records}
+    if len(records) != len(JOB_NAMES) or jobs.keys() != set(JOB_NAMES):
         return None
-
-    job_link = f"https://github.com/{repository}/actions/runs/{run['id']}/job/"
-    details_url = check["details_url"]
-    job_number = details_url.removeprefix(job_link)
-    if not details_url.startswith(job_link) or not job_number.isdecimal():
-        return None
-
-    job = api("GET", f"actions/jobs/{job_number}")
-    if (
-        str(job["id"]) != job_number
-        or job["run_id"] != run["id"]
+    if any(
+        job["run_id"] != run["id"]
         or job["head_sha"] != run["head_sha"]
-        or job["name"] != check["name"]
-        or job["check_run_url"].rsplit("/", 1)[-1] != str(check["id"])
+        or job["run_attempt"] != attempt
         or job["status"] != "completed"
-        or job["conclusion"] != "cancelled"
-        or job["runner_id"]
-        or job["runner_name"]
-        or job["steps"]
+        or not job["conclusion"]
+        or not job["completed_at"]
+        for job in records
     ):
         return None
-    return job
+    return jobs
 
 
-def _retry_candidate(history, run, repository, api):
-    original, current = history[0], history[-1]
-    # GitHub copies the result and completion time for jobs left alone by a rerun.
-    if (
-        not original["completed_at"]
-        or current["completed_at"] != original["completed_at"]
-    ):
-        return None
-    first_job = _unstarted_job(original, run, repository, api)
-    if first_job is None or first_job["run_attempt"] != 1:
-        return None
-    annotations = api("GET", f"check-runs/{original['id']}/annotations")
-    if not any(
+def _wait_for_attempt_jobs(run, api, pause):
+    original = None
+    for delay in (0, *RESULT_RECHECK_DELAYS):
+        if delay:
+            pause(delay)
+        original = original or _completed_jobs(run, 1, api)
+        current = (
+            original
+            if run["run_attempt"] == 1
+            else _completed_jobs(run, run["run_attempt"], api)
+        )
+        if original is not None and current is not None:
+            return original, current
+    missing_attempt = 1 if original is None else run["run_attempt"]
+    raise TimeoutError(
+        f"GitHub has not published both macOS jobs for run {run['id']}, "
+        f"attempt {missing_attempt}"
+    )
+
+
+def _unstarted(job):
+    return (
+        job["conclusion"] == "cancelled"
+        and not job["runner_id"]
+        and not job["runner_name"]
+        and not job["steps"]
+    )
+
+
+def _runner_acquisition_failed(job, repository, api):
+    if not _unstarted(job):
+        return False
+    prefix = f"https://api.github.com/repos/{repository}/check-runs/"
+    check_url = job["check_run_url"]
+    check_id = check_url.removeprefix(prefix)
+    if not check_url.startswith(prefix) or not check_id.isdecimal():
+        return False
+    annotations = api("GET", f"check-runs/{check_id}/annotations")
+    return any(
         item["annotation_level"] == "failure"
         and item["message"].startswith(RUNNER_ERROR)
         for item in annotations
-    ):
-        return None
-    if current["id"] == original["id"]:
-        return first_job["id"]
-    latest_job = _unstarted_job(current, run, repository, api)
-    if latest_job is None or latest_job["run_attempt"] != run["run_attempt"]:
-        return None
-    return latest_job["id"]
+    )
+
+
+def _was_missing_runner(original, current, repository, api):
+    # A selective rerun copies the original completion time for jobs left alone.
+    return (
+        current["completed_at"] == original["completed_at"]
+        and _unstarted(current)
+        and _runner_acquisition_failed(original, repository, api)
+    )
+
+
+def _retry_finished(original, current, repository, api):
+    return (
+        current["completed_at"] != original["completed_at"]
+        and _runner_acquisition_failed(original, repository, api)
+        and (
+            current["conclusion"] == "success"
+            or _runner_acquisition_failed(current, repository, api)
+        )
+    )
 
 
 def retry_missing_runners(
-    event: dict, repository: str, api: Callable[[str, str], Any]
+    event: dict,
+    repository: str,
+    api: Callable[[str, str], Any],
+    *,
+    pause: Callable[[float], None] = time.sleep,
 ) -> dict[str, int]:
-    """Retry eligible macOS jobs on master at most once each."""
+    """Retry one eligible macOS job from the current attempt, at most once per job."""
     run = event["workflow_run"]
     if (
         event["action"] != "completed"
@@ -79,55 +112,45 @@ def retry_missing_runners(
         or run["event"] != "push"
         or run["head_branch"] != "master"
         or (run.get("head_repository") or {}).get("full_name") != repository
-        or run["conclusion"] != "failure"
+        or (
+            run["conclusion"] != "failure"
+            and (run["run_attempt"], run["conclusion"]) != (2, "cancelled")
+        )
         or run["run_attempt"] not in (1, 2)
     ):
         return {}
 
-    run_id = run["id"]
-    suite = api(
-        "GET",
-        f"check-suites/{run['check_suite_id']}/check-runs?filter=all&per_page=100",
+    original, current = _wait_for_attempt_jobs(run, api, pause)
+    name = next(
+        (
+            name
+            for name in JOB_NAMES
+            if _was_missing_runner(original[name], current[name], repository, api)
+        ),
+        None,
     )
-    histories = {}
-    for check in sorted(suite["check_runs"], key=lambda item: item["id"]):
-        histories.setdefault(check["name"], []).append(check)
-
-    eligible = {}
-    for name in JOB_NAMES:
-        if name in histories:
-            job_id = _retry_candidate(histories[name], run, repository, api)
-            if job_id is not None:
-                eligible[name] = job_id
-    if not eligible:
+    if name is None:
+        return {}
+    # A copied cancellation can set the entire attempt's conclusion to cancelled.
+    # Continue only when the other runner failure already received a real retry.
+    if run["conclusion"] == "cancelled" and not any(
+        _retry_finished(original[other], current[other], repository, api)
+        for other in JOB_NAMES
+        if other != name
+    ):
         return {}
 
-    latest = api("GET", f"actions/runs/{run_id}")
+    latest = api("GET", f"actions/runs/{run['id']}")
     if (
         latest["run_attempt"] != run["run_attempt"]
         or latest["status"] != "completed"
-        or latest["conclusion"] != "failure"
+        or latest["conclusion"] != run["conclusion"]
         or api("GET", "git/ref/heads/master")["object"]["sha"] != run["head_sha"]
     ):
         return {}
 
-    # A bulk rerun is safe only when every failed job is one of the eligible checks.
-    remaining = {
-        name
-        for name, checks in histories.items()
-        if checks[-1]["conclusion"] not in {"success", "skipped"}
-    }
-    if (
-        len(eligible) == 2
-        and suite["total_count"] == len(suite["check_runs"])
-        and remaining == eligible.keys()
-    ):
-        api("POST", f"actions/runs/{run_id}/rerun-failed-jobs")
-        return eligible
-
-    # If two eligible jobs coexist with another failure, the next completion handles
-    # the second job. GitHub only accepts rerun requests for a completed workflow.
-    name, job_id = next(iter(eligible.items()))
+    # The next completion can handle the other job without retrying unrelated jobs.
+    job_id = current[name]["id"]
     api("POST", f"actions/jobs/{job_id}/rerun")
     return {name: job_id}
 
