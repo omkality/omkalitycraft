@@ -32,7 +32,7 @@ class ServerStatusController(QObject):
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
         self.timer = QTimer(self)
-        self.timer.setInterval(30000)
+        self.timer.setInterval(15000)
         self.timer.timeout.connect(self.refresh)
         self.timer.start()
 

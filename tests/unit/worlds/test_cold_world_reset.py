@@ -1,14 +1,19 @@
 """Check shared player-recovery rules and the cold reset rollback boundary."""
 
 import gzip
+import json
 import os
+import struct
+from uuid import UUID
 
 import pytest
 
 from omk.owner.admin import AdminError
 from omk.owner.cold_world_reset import WorldResetTarget, install
+from omk.owner.horizon_claim_quota import rebuild_player_quotas, without_dimension
 from omk.owner.reset_playerdata import OVERWORLD, player_edits
 from omk.shared.nbt import Tag, read_nbt, write_nbt
+from omk.worlds.forge112_regions import SECTOR, encode_chunk
 
 TARGET = "pack:remote/dungeon"
 OLD_PLAYER = "b9e89caf-0c19-48f0-aaed-d0cf72263df4.dat_old"
@@ -70,6 +75,82 @@ def test_preparing_without_affected_players_does_not_require_a_landing(tmp_path)
         raise AssertionError("Only a player in this dimension needs a landing")
 
     assert list(player_edits(tmp_path, "playerdata", TARGET, unsupported)) == []
+
+
+def test_horizon_reset_releases_only_claims_in_the_selected_dimension(tmp_path):
+    players = tmp_path / "players/data"
+    players.mkdir(parents=True)
+    home = Tag(10, {"value": Tag(10, {"homes": Tag(8, "{}")})})
+    quotas = {OVERWORLD: [[0, 0]], TARGET: [[10, 4]]}
+    quota = Tag(
+        10,
+        {
+            "copy_on_death": Tag(1, 1),
+            "value": Tag(10, {"chunks": Tag(8, json.dumps(quotas))}),
+        },
+    )
+    data = {
+        "Dimension": Tag(8, OVERWORLD),
+        "horizon:attachments": Tag(
+            10, {"omk_utilities": Tag(10, {"claim_quota": quota, "home": home})}
+        ),
+    }
+    _save(players / PLAYER, data)
+    _save(players / OLD_PLAYER, data)
+
+    def unsupported():
+        raise AssertionError("Releasing a quota should not move an unaffected player")
+
+    edits = dict(
+        player_edits(
+            tmp_path,
+            "players/data",
+            TARGET,
+            unsupported,
+            revise=without_dimension,
+        )
+    )
+    assert edits.keys() == {players / PLAYER, players / OLD_PLAYER}
+    for payload in edits.values():
+        _, revised = read_nbt(gzip.decompress(payload))
+        assert revised["Dimension"] == data["Dimension"]
+        row = revised["horizon:attachments"].value["omk_utilities"].value
+        assert row["home"] == home
+        assert row["claim_quota"].value["copy_on_death"] == Tag(1, 1)
+        assert json.loads(row["claim_quota"].value["value"].value["chunks"].value) == {
+            OVERWORLD: [[0, 0]]
+        }
+
+
+def test_horizon_quota_reads_an_existing_saved_chunk(tmp_path):
+    players = tmp_path / "players/data"
+    players.mkdir(parents=True)
+    player = players / PLAYER
+    data = {"Dimension": Tag(8, OVERWORLD)}
+    _save(player, data)
+    owner = UUID(player.stem).hex
+    region = tmp_path / "dimensions/minecraft/overworld/region"
+    region.mkdir(parents=True)
+    payload = Tag(10, {"claim": Tag(8, json.dumps([owner, "Tester", []]))})
+    owned = Tag(10, {"claim": Tag(10, {"value": payload})})
+    chunk = {
+        "xPos": Tag(3, 0),
+        "zPos": Tag(3, 0),
+        "horizon:attachments": Tag(10, {"omk_utilities": owned}),
+    }
+    recorded = encode_chunk("", chunk)
+    assert len(recorded) <= SECTOR
+    header = struct.pack(">I", (2 << 8) | 1).ljust(2 * SECTOR, b"\0")
+    (region / "r.0.0.mca").write_bytes(header + recorded.ljust(SECTOR, b"\0"))
+
+    edits = dict(rebuild_player_quotas(tmp_path))
+    assert edits.keys() == {player}
+    _, migrated = read_nbt(gzip.decompress(edits[player]))
+    row = migrated["horizon:attachments"].value["omk_utilities"].value
+    counts = row["claim_quota"].value["value"].value["chunks"].value
+    assert json.loads(counts) == {OVERWORLD: [[0, 0]]}
+    assert migrated["Dimension"] == data["Dimension"]
+    assert read_nbt(gzip.decompress(player.read_bytes())) == ("", data)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="cold world installation runs on Linux")
