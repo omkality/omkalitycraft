@@ -118,6 +118,48 @@ CHUNK_CLAIM_GUIDE = PackGuide(
 )
 
 
+def _chunk_server_guide(*, home_limit: int, request_seconds: int) -> PackGuide:
+    return replace(
+        CHUNK_CLAIM_GUIDE,
+        commands=(
+            *CHUNK_CLAIM_GUIDE.commands,
+            (
+                "Дома",
+                (
+                    (
+                        "/sethome base",
+                        f"Сохранить текущую точку под именем base. Доступно до {home_limit} домов.",
+                    ),
+                    ("/home base", "Вернуться к сохранённой точке."),
+                    ("/homes", "Показать список домов."),
+                    ("/delhome base", "Удалить дом с именем base."),
+                ),
+            ),
+            (
+                "Перемещение",
+                (
+                    ("/spawn", "Вернуться на защищённый спавн Обычного мира."),
+                    (
+                        "/rtp",
+                        "Переместиться в случайную безопасную точку. Команда доступна в Обычном мире "
+                        "раз в минуту.",
+                    ),
+                    (
+                        "/tpa Alex",
+                        f"Попросить игрока Alex разрешить телепорт к нему. Запрос действует {request_seconds} секунд.",
+                    ),
+                    (
+                        "/tpaccept",
+                        "Принять запрос, чтобы игрок переместился к вам.",
+                    ),
+                    ("/tpdeny", "Отклонить запрос."),
+                    ("/back", "Вернуться к предыдущему месту, если оно доступно."),
+                ),
+            ),
+        ),
+    )
+
+
 PACK_GUIDES = {
     "dj2": PackGuide(
         quest_key="key.betterquesting.quests",
@@ -367,44 +409,6 @@ PACK_GUIDES = {
             ),
         ),
     ),
-    "horizon": replace(
-        CHUNK_CLAIM_GUIDE,
-        commands=(
-            *CHUNK_CLAIM_GUIDE.commands,
-            (
-                "Дома",
-                (
-                    ("/sethome base", "Сохранить текущую точку под именем base."),
-                    ("/home base", "Вернуться к сохранённой точке."),
-                    ("/homes", "Показать список домов."),
-                    (
-                        "/delhome base",
-                        "Удалить дом с именем base. Доступно до пяти домов.",
-                    ),
-                ),
-            ),
-            (
-                "Перемещение",
-                (
-                    ("/spawn", "Вернуться на защищённый спавн Верхнего мира."),
-                    (
-                        "/rtp",
-                        "Переместиться в случайную безопасную точку Верхнего мира. "
-                        "Пауза между телепортами составляет минуту.",
-                    ),
-                    (
-                        "/tpa Alex",
-                        "Попросить игрока Alex разрешить телепортацию к нему.",
-                    ),
-                    (
-                        "/tpaccept",
-                        "Принять последний запрос, чтобы игрок переместился к вам.",
-                    ),
-                    ("/tpdeny", "Отклонить последний запрос."),
-                    ("/back", "Вернуться к предыдущему месту, если оно доступно."),
-                ),
-            ),
-        ),
-    ),
-    "pumpkin": CHUNK_CLAIM_GUIDE,
+    "horizon": _chunk_server_guide(home_limit=5, request_seconds=60),
+    "pumpkin": _chunk_server_guide(home_limit=3, request_seconds=30),
 }

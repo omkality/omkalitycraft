@@ -1,6 +1,4 @@
-"""Display hardware and platform requirements for the launcher catalogue."""
-
-from collections.abc import Iterable
+"""Display hardware and platform requirements for a single pack."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -36,9 +34,9 @@ def _ram(tier: HardwareTier) -> str:
 
 
 class RequirementsDialog(QDialog):
-    """Show comparable machine specifications in one scrollable dialog."""
+    """Show one pack's specifications in the shared catalogue format."""
 
-    def __init__(self, profiles: Iterable[ServerProfile], parent: QWidget) -> None:
+    def __init__(self, profile: ServerProfile, parent: QWidget) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
         self.setObjectName("systemRequirements")
         self.setWindowTitle("Системные требования")
@@ -55,9 +53,7 @@ class RequirementsDialog(QDialog):
         body = QVBoxLayout(content)
         body.setContentsMargins(0, 0, 8, 0)
         body.setSpacing(9)
-        for profile in profiles:
-            if profile.requirements is not None:
-                body.addWidget(self._profile(profile))
+        body.addWidget(self._profile(profile))
 
         scroll = QScrollArea()
         scroll.setFrameShape(QFrame.Shape.NoFrame)

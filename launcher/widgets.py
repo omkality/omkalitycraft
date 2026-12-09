@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from launcher.install import Progress
 from launcher.memory import MemorySnapshot
 from launcher.ui.memory_widget import MemoryControl
+from launcher.ui.requirements_dialog import RequirementsDialog
 from launcher.ui.theme import ASSETS, BORDER, ICE, MUTED, SUCCESS, SURFACE, WARNING
 from omk.shared.profiles import ServerProfile
 
@@ -172,6 +173,11 @@ class PackCard(QFrame):
         )
         credits.addWidget(translation, 1)
         layout.addLayout(credits)
+        self._requirements_dialog: RequirementsDialog | None = None
+        if profile.requirements is not None:
+            layout.addWidget(
+                self._requirements_button(), 0, Qt.AlignmentFlag.AlignRight
+            )
         self.memory = MemoryControl(
             profile, machine or MemorySnapshot.read(), requested_mb
         )
@@ -198,6 +204,24 @@ class PackCard(QFrame):
         row.addWidget(self.cancel)
         layout.addLayout(row)
         self.installed = False
+
+    def _requirements_button(self) -> QPushButton:
+        button = QPushButton("Системные требования")
+        button.setObjectName("openSystemRequirements")
+        button.setProperty("quiet", True)
+        button.clicked.connect(self._show_requirements)
+        return button
+
+    def _show_requirements(self) -> None:
+        if self._requirements_dialog is None:
+            self._requirements_dialog = RequirementsDialog(self.profile, self)
+        dialog = self._requirements_dialog
+        if not dialog.isVisible():
+            dialog.adjustSize()
+            dialog.move(self.window().frameGeometry().center() - dialog.rect().center())
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _status_row(self, profile: ServerProfile) -> QHBoxLayout:
         self.state_label = QLabel(
