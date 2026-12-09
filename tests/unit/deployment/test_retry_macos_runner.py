@@ -34,6 +34,9 @@ def run(runner_retry):
             "run", {"head_repository": {"full_name": "fork/project"}}, False, id="fork"
         ),
         pytest.param("run", {"run_attempt": 3}, False, id="retry-limit"),
+        pytest.param(
+            "run", {"conclusion": "cancelled"}, False, id="cancelled-first-run"
+        ),
         pytest.param("job", {"conclusion": "failure"}, False, id="test-failure"),
         pytest.param("job", {"check_run_url": "100"}, False, id="unbound-check-link"),
         pytest.param(
@@ -85,10 +88,11 @@ def test_first_attempt_retries_only_one_job(runner_retry, other_conclusion):
 
 @pytest.mark.parametrize("portable_result", ["success", "cancelled"])
 @pytest.mark.parametrize("delay_polls", [0, 2])
+@pytest.mark.parametrize("run_result", ["failure", "cancelled"])
 def test_second_attempt_waits_for_current_owner_job(
-    runner_retry, portable_result, delay_polls
+    runner_retry, portable_result, delay_polls, run_result
 ):
-    runner_retry.run["run_attempt"] = 2
+    runner_retry.run.update(run_attempt=2, conclusion=run_result)
     runner_retry.job(PORTABLE)
     runner_retry.job(OWNER_TUI)
     runner_retry.job(
@@ -99,6 +103,20 @@ def test_second_attempt_waits_for_current_owner_job(
     assert run(runner_retry) == {OWNER_TUI: owner_copy["id"]}
     assert runner_retry.mutations == [f"actions/jobs/{owner_copy['id']}/rerun"]
     assert runner_retry.pauses == list(RESULT_RECHECK_DELAYS[:delay_polls])
+
+
+def test_manual_cancellation_of_retry_does_not_restart_other_job(runner_retry):
+    runner_retry.run.update(run_attempt=2, conclusion="cancelled")
+    runner_retry.job(PORTABLE)
+    runner_retry.job(OWNER_TUI)
+    portable_retry, annotation = runner_retry.job(
+        PORTABLE, attempt=2, completed_at="second"
+    )
+    portable_retry["runner_id"] = 123
+    annotation["message"] = "The workflow was cancelled."
+    runner_retry.job(OWNER_TUI, attempt=2)
+    assert run(runner_retry) == {}
+    assert runner_retry.mutations == []
 
 
 def test_first_attempt_waits_for_both_results(runner_retry):

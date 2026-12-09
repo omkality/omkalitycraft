@@ -61,16 +61,11 @@ def _unstarted(job):
     )
 
 
-def _was_missing_runner(original, current, repository, api):
-    # A selective rerun copies the original completion time for jobs left alone.
-    if (
-        current["completed_at"] != original["completed_at"]
-        or not _unstarted(original)
-        or not _unstarted(current)
-    ):
+def _runner_acquisition_failed(job, repository, api):
+    if not _unstarted(job):
         return False
     prefix = f"https://api.github.com/repos/{repository}/check-runs/"
-    check_url = original["check_run_url"]
+    check_url = job["check_run_url"]
     check_id = check_url.removeprefix(prefix)
     if not check_url.startswith(prefix) or not check_id.isdecimal():
         return False
@@ -79,6 +74,26 @@ def _was_missing_runner(original, current, repository, api):
         item["annotation_level"] == "failure"
         and item["message"].startswith(RUNNER_ERROR)
         for item in annotations
+    )
+
+
+def _was_missing_runner(original, current, repository, api):
+    # A selective rerun copies the original completion time for jobs left alone.
+    return (
+        current["completed_at"] == original["completed_at"]
+        and _unstarted(current)
+        and _runner_acquisition_failed(original, repository, api)
+    )
+
+
+def _retry_finished(original, current, repository, api):
+    return (
+        current["completed_at"] != original["completed_at"]
+        and _runner_acquisition_failed(original, repository, api)
+        and (
+            current["conclusion"] == "success"
+            or _runner_acquisition_failed(current, repository, api)
+        )
     )
 
 
@@ -97,7 +112,10 @@ def retry_missing_runners(
         or run["event"] != "push"
         or run["head_branch"] != "master"
         or (run.get("head_repository") or {}).get("full_name") != repository
-        or run["conclusion"] != "failure"
+        or (
+            run["conclusion"] != "failure"
+            and (run["run_attempt"], run["conclusion"]) != (2, "cancelled")
+        )
         or run["run_attempt"] not in (1, 2)
     ):
         return {}
@@ -113,12 +131,20 @@ def retry_missing_runners(
     )
     if name is None:
         return {}
+    # A copied cancellation can set the entire attempt's conclusion to cancelled.
+    # Continue only when the other runner failure already received a real retry.
+    if run["conclusion"] == "cancelled" and not any(
+        _retry_finished(original[other], current[other], repository, api)
+        for other in JOB_NAMES
+        if other != name
+    ):
+        return {}
 
     latest = api("GET", f"actions/runs/{run['id']}")
     if (
         latest["run_attempt"] != run["run_attempt"]
         or latest["status"] != "completed"
-        or latest["conclusion"] != "failure"
+        or latest["conclusion"] != run["conclusion"]
         or api("GET", "git/ref/heads/master")["object"]["sha"] != run["head_sha"]
     ):
         return {}
