@@ -262,11 +262,17 @@ jobs:
           printf '%s  %s\n' cc6196dbd538e6e17d3d22d180697673b607f585603f4ee72cebeb4dff615493 \
             .local/pumpkin-ci/drasl.tar.gz | shasum -a 256 -c
           tar -xf .local/pumpkin-ci/drasl.tar.gz --strip-components 1 -C .local/pumpkin-ci/drasl
+          curl --proto '=https' --retry 3 --max-time 120 --fail --silent --show-error --location \
+            --output .local/pumpkin-ci/go.tar.gz https://go.dev/dl/go1.26.4.darwin-arm64.tar.gz
+          printf '%s  %s\n' b62ad2b6d7d2464f12a5bcad7ff47f19d08325773b5efd21610e445a05a9bf53 \
+            .local/pumpkin-ci/go.tar.gz | shasum -a 256 -c
+          tar -xf .local/pumpkin-ci/go.tar.gz -C .local/pumpkin-ci
           cp deploy/drasl/{one-use-invites,session-revocation,texture-errors}.patch .local/pumpkin-ci/
           (
             cd .local/pumpkin-ci/drasl
             git apply ../one-use-invites.patch ../session-revocation.patch ../texture-errors.patch
-            CGO_ENABLED=1 go build -mod=readonly -tags netgo,osusergo -trimpath -o ../omk-drasl .
+            GOTOOLCHAIN=local CGO_ENABLED=1 ../go/bin/go build -mod=readonly \
+              -tags netgo,osusergo -trimpath -o ../omk-drasl .
           )
           uv run --no-sync python -m scripts.release.smoke_pumpkin_macos \
             --archive .local/pumpkin-ci/client.tar.gz --pumpkin .local/pumpkin-ci/pumpkin \
