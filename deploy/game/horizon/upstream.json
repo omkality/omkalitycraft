@@ -1,0 +1,28 @@
+{
+  "tag": "nightly-2026-12-06-11cd443",
+  "revision": "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be",
+  "java": "26.3",
+  "catalog": {
+    "url": "https://dl.playhorizon.dev/dist/releases.json",
+    "epoch": 1,
+    "sequence": 1796699329
+  },
+  "assets": {
+    "horizon-server-linux-x86_64.tar.gz": {
+      "bytes": 75093734,
+      "sha256": "3fe839f9dee13a41651b389acd3bd4ed0e361fea8377f09517f560417043e100"
+    },
+    "horizon-windows-x64.zip": {
+      "bytes": 84028751,
+      "sha256": "1a0dd54a0746cdd0a5495f98ce4a5249e8b25e6e3fe67228a18b2ea8ae8cbde8"
+    },
+    "horizon-source.tar.gz": {
+      "bytes": 62737009,
+      "sha256": "61c6918fc79ef352d01ffd7b27157a8b866b7779e07aa1981d68de752ebab110"
+    },
+    "sdk.json": {
+      "bytes": 5407,
+      "sha256": "6667c0cf727dc13950513dfb473ecb5c3b4fc82522fcb21114426a13692ec673"
+    }
+  }
+}

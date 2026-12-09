@@ -22,9 +22,13 @@ memory_max_mb = 16384
 
 [servers.requirements]
 state = "preliminary"
-scope = "Без шейдеров"
-platforms = "Windows 10/11 или Ubuntu 24.04 (x64)"
-note = "Свободное место указано с запасом для обновлений."
+scope = "Ориентиры для игры без шейдеров. Место на диске указано с запасом на обновления."
+note = "Лаунчер установит Java 8."
+
+[servers.requirements.platforms]
+windows = "10 и 11 · x64"
+linux = "x64 · Ubuntu 24.04"
+macos = "Apple Silicon · требуется Rosetta 2"
 
 [servers.requirements.minimum]
 cpu = "Core i5-4460 / Ryzen 3 1200"
@@ -60,9 +64,13 @@ memory_max_mb = 16384
 
 [servers.requirements]
 state = "preliminary"
-scope = "Без шейдеров"
-platforms = "Windows 10/11 x64, Linux x64 или macOS на Apple Silicon"
-note = "Ориентиры для игры в 1080p. Для Minecraft выделите 6–8 ГБ ОЗУ. Место на диске указано с запасом на обновления."
+scope = "Ориентиры для 1080p без шейдеров. Место на диске указано с запасом на обновления."
+note = "Лаунчер установит Java 17."
+
+[servers.requirements.platforms]
+windows = "10 и 11 · x64"
+linux = "x64"
+macos = "Apple Silicon"
 
 [servers.requirements.minimum]
 cpu = "Core i5-8400 / Ryzen 5 2600"

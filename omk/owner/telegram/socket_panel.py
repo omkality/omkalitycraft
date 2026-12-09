@@ -142,7 +142,11 @@ class SocketPanel:
             conn.settimeout(
                 3600
                 if operation == "reset"
-                or (operation == "console" and args[1:2] == ("backup-create",))
+                or (
+                    operation == "console"
+                    and args[1:2]
+                    in {("backup-create",), ("server-start",), ("server-stop",)}
+                )
                 else 900
                 if operation == "download"
                 else 330

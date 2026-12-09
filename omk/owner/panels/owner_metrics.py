@@ -147,6 +147,7 @@ def forge_tps_reading(report):
 
 
 def _game_readings(config, server):
+    from omk.owner import horizon_console  # noqa: PLC0415
     from omk.owner.game_adapter import (  # noqa: PLC0415
         is_pumpkin,
         player_roster,
@@ -154,6 +155,8 @@ def _game_readings(config, server):
     )
 
     endpoint, password = game_credential(config, server)
+    if horizon_console.is_horizon(endpoint):
+        return horizon_console.metrics(endpoint, password)
     if is_pumpkin(endpoint):
         readings = {
             "game_players": float(len(player_roster(endpoint, password, command)))

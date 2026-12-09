@@ -13,6 +13,7 @@ from omk.labs.recovery.recovery_console import ConsoleError, RecoveryConsole
 from omk.observability.diagnostics import regular
 from omk.owner import admin_backups as backups
 from omk.owner.admin import AdminError, _private_path, _read_json, _write_private
+from omk.owner.horizon_console import is_horizon, read_token
 from omk.owner.maintenance import journal_history
 from omk.owner.maintenance.maintenance_console import stop as console_stop
 from omk.owner.operation_windows import record_window
@@ -101,6 +102,8 @@ def game_credential(config, server):
     endpoint = config.game_consoles.get(server)
     if endpoint is None:
         return credential(config, server)
+    if is_horizon(endpoint):
+        return endpoint, read_token(config.servers[server], endpoint)
     value = _read_json(
         _private_path(config.private, endpoint.credential_file), config.private
     )

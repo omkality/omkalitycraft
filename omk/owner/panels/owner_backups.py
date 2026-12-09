@@ -19,6 +19,7 @@ from omk.owner.backup_integrity import (
     open_archive,
 )
 from omk.owner.game_adapter import is_pumpkin
+from omk.owner.horizon_console import is_horizon
 from omk.owner.hourly_backup_schedule import MOSCOW
 
 NATIVE_BACKUP_TIMEOUT = 15 * 60
@@ -81,7 +82,8 @@ def _complete_native_archive(path, entry):
 
 def inventory(config, server):
     """List completed archives in descending time order."""
-    if server in config.game_consoles and not is_pumpkin(config.game_consoles[server]):
+    endpoint = config.game_consoles.get(server)
+    if endpoint is not None and not is_pumpkin(endpoint) and not is_horizon(endpoint):
         rows = [
             BackupEntry(time=int(entry.st_mtime), bytes=entry.st_size, path=str(path))
             for path, entry in _native_files(config.servers[server]).items()
@@ -156,7 +158,12 @@ def _create_native(config, server):
 
 def create(config, server):
     """Request one snapshot and return only after an archive has been verified."""
-    if is_pumpkin(config.game_consoles.get(server)):
+    endpoint = config.game_consoles.get(server)
+    if is_horizon(endpoint):
+        from omk.owner.horizon_backups import create as create_horizon  # noqa: PLC0415
+
+        row = create_horizon(config, server)
+    elif is_pumpkin(endpoint):
         from omk.owner.pumpkin_backup import create as create_pumpkin  # noqa: PLC0415
 
         row = create_pumpkin(config, server)

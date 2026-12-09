@@ -22,12 +22,21 @@ const STATS_ERROR_DURATION: Duration = Duration::from_secs(5);
 pub const ROSTER_UNAVAILABLE: &str = "Игроки проекта\n\nСписок игроков временно недоступен.";
 const MAIN_MENU: &str = "1  Игроки проекта\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\ni  Выдать приглашение\nl  Активные приглашения\n\n←/→  Выбрать сервер   Enter  Открыть";
 
-const SERVER_MENU: &str = "2  TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\nt  Период истории TPS\n\nEsc  К проекту";
-const PUMPKIN_MENU: &str = "2  TPS сервера\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\nt  Период истории TPS\n\nEsc  К проекту";
+const SERVER_MENU: &str = "2  TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\na  Запустить сервер\nx  Остановить с бэкапом\nt  Период истории TPS\n\nEsc  К проекту";
+const NATIVE_MENU: &str = "2  TPS сервера\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\na  Запустить сервер\nx  Остановить с бэкапом\nt  Период истории TPS\n\nEsc  К проекту";
 
 pub enum Confirmation {
-    Invitation { approved: bool },
-    Exit { approved: bool },
+    Invitation {
+        approved: bool,
+    },
+    Exit {
+        approved: bool,
+    },
+    Power {
+        server: String,
+        start: bool,
+        approved: bool,
+    },
 }
 
 pub struct CommandPage {
@@ -320,8 +329,8 @@ impl App {
     }
 
     pub fn refresh_server_menu(&mut self) {
-        let menu = if self.server() == Some("pumpkin") {
-            PUMPKIN_MENU
+        let menu = if matches!(self.server(), Some("pumpkin" | "horizon")) {
+            NATIVE_MENU
         } else {
             SERVER_MENU
         };
@@ -630,6 +639,26 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 ),
             ),
             Confirmation::Exit { approved } => (" Выход из TUI ", exit_prompt(*approved)),
+            Confirmation::Power {
+                server,
+                start,
+                approved,
+            } => (
+                " Управление сервером ",
+                format!(
+                    "{} {server}?\n\n{}\n\n←/→ выбор · Enter подтвердить · Esc отменить",
+                    if *start {
+                        "Запустить"
+                    } else {
+                        "Создать копию и остановить"
+                    },
+                    if *approved {
+                        "  Нет      › Да"
+                    } else {
+                        "› Нет        Да"
+                    },
+                ),
+            ),
         };
         frame.render_widget(
             Paragraph::new(text)

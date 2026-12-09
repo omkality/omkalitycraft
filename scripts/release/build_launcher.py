@@ -16,6 +16,7 @@ from packaging.version import Version
 from PIL import Image
 from tuf.api.metadata import Metadata, Root
 
+from launcher.horizon_profile import HORIZON_MINIMUM
 from launcher.install import current_platform
 from launcher.paths import MACOS_APP, MACOS_RUNTIME, bundle_entrypoint
 from launcher.pumpkin_preview import PREVIEW_MINIMUM, check_preview
@@ -93,7 +94,22 @@ def _preview_keys(
     version: str,
     port: int | None,
     keys: Path | None,
+    horizon: bool = False,
 ) -> Path:
+    if horizon:
+        auth = urlsplit(auth_url)
+        if (
+            port is not None
+            or auth_url != api_url
+            or auth.scheme != "http"
+            or auth.hostname != "127.0.0.1"
+            or keys is None
+            or Version(version) < Version(HORIZON_MINIMUM)
+        ):
+            raise ValueError(
+                "Horizon preview requires loopback and separate public keys"
+            )
+        return keys
     if port is None:
         if keys is not None:
             raise ValueError("Preview signing keys belong to a loopback preview build")
@@ -104,6 +120,22 @@ def _preview_keys(
             "Provide the preview signing public key and increase the preview launcher version"
         )
     return keys
+
+
+def _check_live_profiles(auth_url, api_url, version, preview, *, pumpkin, horizon):
+    for enabled, profile, minimum in (
+        (pumpkin, "Pumpkin", PREVIEW_MINIMUM),
+        (horizon, "Horizon", HORIZON_MINIMUM),
+    ):
+        if enabled and (
+            preview
+            or urlsplit(api_url).scheme != "https"
+            or urlsplit(auth_url).scheme != "https"
+            or Version(version) < Version(minimum)
+        ):
+            raise ValueError(
+                f"The live {profile} profile requires HTTPS and a supported launcher"
+            )
 
 
 def build(
@@ -118,21 +150,22 @@ def build(
     pumpkin_preview_port: int | None = None,
     preview_pack_keys: Path | None = None,
     include_pumpkin: bool = False,
+    include_horizon: bool = False,
+    horizon_preview: bool = False,
 ) -> Path:
     Version(version)
     floors = generation_floors(minimum_pack_generations or {})
     if not isinstance(Metadata.from_file(str(root_metadata)).signed, Root):
         raise ValueError("Expected public TUF root metadata")
     auth_url, api_url = DraslClient(auth_url).base_url, DraslClient(api_url).base_url
-    if include_pumpkin and (
-        pumpkin_preview_port is not None
-        or urlsplit(api_url).scheme != "https"
-        or urlsplit(auth_url).scheme != "https"
-        or Version(version) < Version(PREVIEW_MINIMUM)
-    ):
-        raise ValueError(
-            "The live Pumpkin profile requires HTTPS and a supported launcher"
-        )
+    _check_live_profiles(
+        auth_url,
+        api_url,
+        version,
+        pumpkin_preview_port is not None or horizon_preview,
+        pumpkin=include_pumpkin,
+        horizon=include_horizon,
+    )
     stage = PROJECT_ROOT / ".local/build" / uuid4().hex[:10]
     stage.mkdir(parents=True)
     for package, names in {
@@ -195,6 +228,11 @@ def build(
             if include_pumpkin or pumpkin_preview_port is not None
             else []
         ),
+        *(
+            ["branding/horizon.png", "branding/horizon-provenance.json"]
+            if include_horizon or horizon_preview
+            else []
+        ),
         "branding/provenance.json",
         "guides/cte2-quest-invite.png",
         "guides/cte2-quest-team.png",
@@ -213,7 +251,12 @@ def build(
     shutil.copyfile(root_metadata, assets / "tuf-root.json")
     shutil.copyfile(
         _preview_keys(
-            auth_url, api_url, version, pumpkin_preview_port, preview_pack_keys
+            auth_url,
+            api_url,
+            version,
+            pumpkin_preview_port,
+            preview_pack_keys,
+            horizon_preview,
         ),
         assets / "release-keys.json",
     )
@@ -227,6 +270,8 @@ def build(
                 "send_client_reports": send_client_reports,
                 "pumpkin_preview_port": pumpkin_preview_port,
                 "include_pumpkin": include_pumpkin,
+                "include_horizon": include_horizon,
+                "horizon_preview": horizon_preview,
             }
         ),
         encoding="utf-8",
@@ -347,6 +392,8 @@ def main() -> None:
     parser.add_argument("--pumpkin-preview-port", type=int)
     parser.add_argument("--preview-pack-keys", type=Path)
     parser.add_argument("--include-pumpkin", action="store_true")
+    parser.add_argument("--include-horizon", action="store_true")
+    parser.add_argument("--horizon-preview", action="store_true")
     parser.add_argument(
         "--minimum-pack-generations",
         type=json.loads,
@@ -366,6 +413,8 @@ def main() -> None:
             pumpkin_preview_port=args.pumpkin_preview_port,
             preview_pack_keys=args.preview_pack_keys,
             include_pumpkin=args.include_pumpkin,
+            include_horizon=args.include_horizon,
+            horizon_preview=args.horizon_preview,
         )
     )
 

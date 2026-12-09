@@ -1,0 +1,9 @@
+id = "omk_utilities"
+name = "OmkalityCraft"
+version = "0.1.0"
+description = "Дома, телепорты, приваты чанков и защита спавна."
+authors = ["OmkalityCraft"]
+api = "0.2"
+side = "server"
+
+capabilities = ["registries"]

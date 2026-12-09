@@ -13,6 +13,8 @@ from uuid import UUID, uuid4
 
 import psutil
 
+from launcher import horizon_game
+from launcher.horizon_profile import HORIZON, HORIZON_BINARIES
 from launcher.pack.client_defaults import prepare_client_defaults
 from launcher.pack.client_policy import ClientDefaults
 from launcher.pack.log_policy import prepare_logging, prune_game_logs
@@ -45,6 +47,17 @@ from omk.shared.fs import resolved
 
 
 def _is_pack_process(arguments: list[str], release: Release) -> bool:
+    if release.pack_id == HORIZON.id:
+        if not arguments or "--game-dir" not in arguments:
+            return False
+        try:
+            folder = Path(arguments[arguments.index("--game-dir") + 1])
+            expected = folder / HORIZON_BINARIES[release.platform]
+            return folder.is_absolute() and resolved(Path(arguments[0])) == resolved(
+                expected
+            )
+        except IndexError, OSError:
+            return False
     try:
         classpath = arguments.index("-cp")
     except ValueError:
@@ -127,7 +140,7 @@ class GameProcess:
     crash_report_received: bool = False
 
     def poll(self) -> int | None:
-        """Return the Java exit code when the child has stopped."""
+        """Return the game exit code when the child has stopped."""
         return self.process.poll()
 
 
@@ -144,7 +157,7 @@ def _signed_pumpkin_server(release: Release) -> tuple[str, int] | None:
 
 
 class GameRunner:
-    """Prepare a verified game instance and supervise its Java process."""
+    """Prepare a verified game instance and supervise its process."""
 
     def __init__(
         self,
@@ -165,13 +178,21 @@ class GameRunner:
         """Detect a surviving client from any portable copy under the current account."""
         owner = psutil.Process().username()
         java_names = {"java", "javaw", "java.exe", "javaw.exe"}
+        horizon_name = (
+            Path(HORIZON_BINARIES[release.platform]).name
+            if release.pack_id == HORIZON.id
+            else None
+        )
         for process in psutil.process_iter(["name", "username"]):
             if process.info["username"] != owner:
                 continue
             with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
                 name = (process.info["name"] or "").casefold()
                 # AppKit can give the JVM an application name instead of "java".
-                if name not in java_names and (
+                if horizon_name is not None:
+                    if name != horizon_name:
+                        continue
+                elif name not in java_names and (
                     not release.platform.startswith("macos-")
                     or Path(process.exe()).name.casefold() not in java_names
                 ):
@@ -197,13 +218,25 @@ class GameRunner:
         memory_mb: int | None = None,
         server: tuple[str, int] | None = None,
     ) -> list[str]:
-        """Build the Java arguments for the selected release and session."""
+        """Build the arguments for the selected release and session."""
         release.require_launcher()
+        if not resolved(folder).is_relative_to(self.root):
+            raise ReleaseError("Папка игры находится вне лаунчера.")
+        if release.pack_id == HORIZON.id:
+            return horizon_game.command(release, folder)
+        return self._java_command(release, folder, session, memory_mb, server)
+
+    def _java_command(
+        self,
+        release: Release,
+        folder: Path,
+        session: Session,
+        memory_mb: int | None,
+        server: tuple[str, int] | None,
+    ) -> list[str]:
         memory_mb = self.memory_mb if memory_mb is None else memory_mb
         if type(memory_mb) is not int or not 1024 <= memory_mb <= 16384:
             raise ReleaseError("Недопустимое количество памяти для игры.")
-        if not resolved(folder).is_relative_to(self.root):
-            raise ReleaseError("Папка игры находится вне лаунчера.")
         launch = release.launch
         private = self.root / "userdata"
         for name in ["tmp", "java-home", "logs"]:
@@ -299,6 +332,31 @@ class GameRunner:
                 command.extend(["--server", host, "--port", str(port)])
         return command
 
+    def _spawn(
+        self,
+        command: list[str],
+        folder: Path,
+        session: Session,
+        native: bool,
+    ) -> subprocess.Popen:
+        env = _java_environment(self.root)
+        if native:
+            env = horizon_game.environment(env, session)
+        try:
+            return subprocess.Popen(
+                command,
+                cwd=folder,
+                env=env,
+                shell=False,
+                stdin=subprocess.PIPE if native else None,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except OSError as error:
+            failure(self.root, "horizon_start" if native else "java_start", error)
+            raise
+
     def start(
         self,
         release: Release,
@@ -308,32 +366,22 @@ class GameRunner:
         server: tuple[str, int] | None = None,
         memory_mb: int | None = None,
     ) -> GameProcess:
-        """Prepare writable instance settings, launch Java and collect game output."""
+        """Prepare the instance, launch the game and collect its output."""
+        self.ensure_stopped(release)
         command = self.command(
             release, folder, session, memory_mb=memory_mb, server=server
         )
-        self.ensure_stopped(release)
-        clean_extra_mods(release, folder)
-        verify_mods(release, folder)
-        prepare_client_defaults(release, folder)
+        native = release.pack_id == HORIZON.id
+        if not native:
+            clean_extra_mods(release, folder)
+            verify_mods(release, folder)
+            prepare_client_defaults(release, folder)
         log = self.root / "userdata" / "logs" / f"{release.pack_id}-game.log"
         writer = BoundedLog(log)
         prune_game_logs(self.root, folder)
         started_at = time.time()
         baseline = crash_fingerprints(self.root, folder)
-        try:
-            process = subprocess.Popen(
-                command,
-                cwd=folder,
-                env=_java_environment(self.root),
-                shell=False,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
-        except OSError as error:
-            failure(self.root, "java_start", error)
-            raise
+        process = self._spawn(command, folder, session, native)
         result = GameProcess(process, log, folder)
         run_id = uuid4().hex
         watcher = RunningCrashWatcher(
@@ -369,6 +417,8 @@ class GameRunner:
             except OSError:
                 result.logging_failed.set()
             try:
+                if native:
+                    horizon_game.write_session(process, session)
                 collect_output(
                     process.stdout,
                     writer,

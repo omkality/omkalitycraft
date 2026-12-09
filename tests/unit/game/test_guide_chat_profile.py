@@ -15,21 +15,24 @@ def test_guide_color_profile_is_shared_and_preserves_the_accepted_plain_text():
     client_lines = client.read_text(encoding="utf-8").splitlines()
     text = raw.decode("utf-8")
     # Installed client builds still match the legacy RTP line for chat timing.
-    assert [line for line in client_lines if not line.startswith("line.4=")] == [
-        line for line in text.splitlines() if not line.startswith("line.4=")
-    ]
     fields = dict(line.split("=", 1) for line in text.splitlines())
+    for line in client_lines:
+        key, value = line.split("=", 1)
+        if key != "line.4":
+            assert value in fields.values()
     assert fields.pop("schema") == "1"
     plain = [
         re.sub("§[0-9a-fk-or]", "", value, flags=re.I) for value in fields.values()
     ]
-    assert list(fields) == [f"line.{i}" for i in range(1, 7)]
+    assert list(fields) == [f"line.{i}" for i in range(1, 9)]
     assert plain == [
         "OmkalityCraft · Короткая памятка",
         "/sethome <имя> — сохранить дом; /home <имя> — вернуться домой.",
         "/spawn — спавн; /resource — ресурсный мир.",
         "/rtp — случайная точка в основном мире.",
         "На игрока: 3 дома и 50 чанков привата. Приваты — через карту FTB.",
+        "В инвентаре нажмите «Занятые чанки» слева сверху. ЛКМ занимает чанк, ПКМ снимает приват.",
+        "Подробности в лаунчере, раздел «Памятка игрока» → «Приваты».",
         "/guide — показать эту памятку снова.",
     ]
     assert set(re.findall("§(.)", text)) == {"3", "7", "8", "f"}

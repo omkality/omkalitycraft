@@ -1,3 +1,5 @@
+from functools import partial
+
 from litestar import Litestar
 from litestar.datastructures import State
 from litestar.middleware.rate_limit import RateLimitConfig
@@ -6,6 +8,7 @@ from litestar.openapi import OpenAPIConfig
 from api.core.project import get_project_info
 from api.lifecycle import report_retention
 from api.routes.download import download_instance_file, download_launcher_file
+from api.routes.horizon import horizon_discovery
 from api.routes.instances import (
     get_instance_config,
     get_instance_manifest,
@@ -20,6 +23,7 @@ from api.routes.server_status import server_status
 from api.routes.updates import update_metadata, update_target
 from api.settings.config import settings
 from omk.game.minecraft_status import ServerStatusCache
+from omk.shared.server_state import deliberately_stopped
 
 project_info = get_project_info()
 
@@ -32,6 +36,9 @@ def create_app(requests_per_second: int | None = None) -> Litestar:
                     settings.server_status_targets,
                     ttl=settings.server_status_cache_seconds,
                     timeout=settings.server_status_timeout_seconds,
+                    is_stopped=partial(
+                        deliberately_stopped, settings.server_status_state_dir
+                    ),
                 )
             }
         ),
@@ -51,6 +58,7 @@ def create_app(requests_per_second: int | None = None) -> Litestar:
         route_handlers=[
             upload_client_report,
             server_status,
+            horizon_discovery,
             docs_redirect,
             version,
             health,

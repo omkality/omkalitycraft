@@ -143,6 +143,30 @@ def test_api_has_no_player_supplied_probe_target(monkeypatch):
         assert response.headers["cache-control"] == "no-store"
 
 
+def test_api_respects_a_confirmed_stop_without_probing_that_server(
+    monkeypatch, tmp_path
+):
+    (tmp_path / "pumpkin.state").write_bytes(b"stopped\n")
+    monkeypatch.setattr(settings, "server_status_state_dir", tmp_path.resolve())
+    monkeypatch.setattr(
+        settings,
+        "server_status_targets",
+        {
+            "pumpkin": ServerStatusTarget(host="127.0.0.1", port=25567),
+            "horizon": ServerStatusTarget(host="127.0.0.1", port=25575),
+        },
+    )
+    probe = AsyncMock(return_value={"state": "online", "online": 0, "max": 50})
+    monkeypatch.setattr("omk.game.minecraft_status.query_players", probe)
+    with TestClient(create_app()) as client:
+        servers = client.get("/servers/status").json()["servers"]
+    assert servers["pumpkin"]["state"] == "stopped"
+    assert servers["horizon"]["max"] == 50
+    probe.assert_awaited_once_with(
+        "127.0.0.1", 25575, timeout=settings.server_status_timeout_seconds
+    )
+
+
 @pytest.mark.parametrize(
     "host",
     ["http://example.invalid", "user:password@example.invalid", "example.invalid/path"],

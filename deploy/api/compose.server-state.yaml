@@ -1,0 +1,13 @@
+# Optional owner operation state from a dedicated directory containing only status markers.
+services:
+  api:
+    environment:
+      SERVER_STATUS_STATE_DIR: /data/server-state
+      HORIZON_AUTH_ORIGIN: "${HORIZON_AUTH_ORIGIN:-}"
+    volumes:
+      - type: bind
+        source: ${OMK_PUBLIC_SERVER_STATE_DIR:?Set the existing host server state directory}
+        target: /data/server-state
+        read_only: true
+        bind:
+          create_host_path: false

@@ -41,6 +41,8 @@ def test_requirements_are_serializable_and_include_both_tiers():
     [
         (("state",), []),
         (("scope",), ""),
+        (("platforms", "windows"), False),
+        (("platforms",), {"beos": "x64"}),
         (("recommended", "ram_gb"), True),
         (("recommended", "storage_gb"), 0),
         (("recommended", "cpu"), "x" * 241),
@@ -68,3 +70,17 @@ def test_minimum_cannot_exceed_recommendation():
     data["minimum"]["ram_gb"] = 32
     with pytest.raises(ValueError):
         _requirements(data)
+
+
+def test_requirements_can_read_the_previous_platform_description():
+    requirements = _requirements(
+        {
+            "state": "preliminary",
+            "scope": "Без шейдеров",
+            "platforms": "Windows 10/11 или Ubuntu 24.04 (x64)",
+            "macos": "Apple Silicon",
+            "note": "Лаунчер установит Java.",
+        }
+    )
+    assert requirements.platforms == "Windows 10/11 или Ubuntu 24.04 (x64)"
+    assert requirements.macos == "Apple Silicon"

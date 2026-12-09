@@ -13,6 +13,13 @@ PUMPKIN_SOURCES = {
     "mods/pumpkin/utilities/src/lib.rs",
     "mods/pumpkin/utilities/src/moderation.rs",
 }
+HORIZON_SOURCES = {
+    "mods/horizon/utilities/Cargo.toml",
+    "mods/horizon/utilities/horizon-mod.toml",
+    "mods/horizon/utilities/src/lib.rs",
+    "mods/horizon/utilities/src/protection.rs",
+    "mods/horizon/utilities/src/travel.rs",
+}
 
 
 def _verify_tracked_source(name, *, binary=False):
@@ -30,9 +37,16 @@ def main():
         .split("\0")
     )
     outside = {name for name in names if name and not name.startswith(PREFIX)}
-    if outside != {"mods/README.md", "mods/AGENTS.md", *PUMPKIN_SOURCES}:
+    expected_top_level = {
+        "mods/README.md",
+        "mods/AGENTS.md",
+        *PUMPKIN_SOURCES,
+        *HORIZON_SOURCES,
+    }
+    if outside != expected_top_level:
         raise ValueError(
-            "Unreviewed top-level mod source paths: " + str(sorted(outside))
+            f"Top-level mod source boundary differs: missing={sorted(expected_top_level - outside)}, "
+            f"extra={sorted(outside - expected_top_level)}"
         )
     actual = {name.removeprefix(PREFIX) for name in names if name.startswith(PREFIX)}
     expected = set(
@@ -58,10 +72,11 @@ def main():
         }:
             raise ValueError("Non-source payload is tracked: " + name)
         _verify_tracked_source(PREFIX + name, binary=path.suffix == ".png")
-    for name in sorted(PUMPKIN_SOURCES):
+    for name in sorted(PUMPKIN_SOURCES | HORIZON_SOURCES):
         _verify_tracked_source(name)
     print(
-        f"Public mod source boundary: {len(actual)} Forge and {len(PUMPKIN_SOURCES)} Pumpkin files"
+        f"Public mod source boundary: {len(actual)} Forge, {len(PUMPKIN_SOURCES)} Pumpkin "
+        f"and {len(HORIZON_SOURCES)} Horizon files"
     )
 
 

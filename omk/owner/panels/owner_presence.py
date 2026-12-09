@@ -8,6 +8,7 @@ from itertools import islice
 
 from omk.observability.diagnostics import regular
 from omk.owner.game_adapter import is_pumpkin, player_roster
+from omk.owner.horizon_console import is_horizon
 from omk.owner.hourly_backup_schedule import MINECRAFT_STYLE, MOSCOW
 
 _TIME = re.compile(
@@ -28,6 +29,10 @@ _LOGIN = re.compile(
 _PUMPKIN_EVENT = re.compile(
     r"(?:(\d{4}-\d{2}-\d{2}) )?(\d{2}:\d{2}:\d{2})\s+INFO\s+"
     r"([A-Za-z0-9_]{1,16}) (?:joined|left) the game$"
+)
+_HORIZON_EVENT = re.compile(
+    r" \[Server thread/INFO\]: System chat: ([A-Za-z0-9_]{1,16})"
+    r" (?:joined|left) the game$"
 )
 _ROTATED = re.compile(r"(\d{4}-\d{2}-\d{2})-([1-9]\d*)\.log\.gz")
 _ROLLING = re.compile(r"latest-([1-9]\d*)\.log\.gz")
@@ -82,7 +87,7 @@ def _sources(root):
         yield path, day
 
 
-def _events(root, names, now, *, pumpkin=False):
+def _events(root, names, now, *, pumpkin=False, horizon=False):
     latest = {}
     oldest = datetime.min.replace(tzinfo=UTC)
     for path, file_date in _sources(root):
@@ -122,6 +127,8 @@ def _events(root, names, now, *, pumpkin=False):
             event = _EVENT.fullmatch(line, clock.end()) or _LOGIN.fullmatch(
                 line, clock.end()
             )
+            if horizon and event is None:
+                event = _HORIZON_EVENT.fullmatch(line, clock.end())
             player = (
                 pumpkin_event[3].casefold()
                 if pumpkin_event
@@ -153,6 +160,7 @@ def snapshot(config, names, *, credential, command, selected):
                 normalized,
                 now,
                 pumpkin=is_pumpkin(config.game_consoles.get(server)),
+                horizon=is_horizon(config.game_consoles.get(server)),
             )
         except OSError, EOFError, ValueError:
             continue

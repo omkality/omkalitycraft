@@ -20,6 +20,7 @@ from omk.owner import (
     admin_reset_staging as staging,
     cold_world_reset,
     cte2_reset,
+    horizon_reset,
     pumpkin_reset,
 )
 from omk.owner.admin import (
@@ -30,6 +31,7 @@ from omk.owner.admin import (
 )
 from omk.owner.admin_resource_reset import discover_saved_worlds
 from omk.owner.game_adapter import FORGE120, PUMPKIN
+from omk.owner.horizon_console import ADAPTER as HORIZON
 from omk.owner.operation_windows import record_window
 from omk.owner.panels import owner_moderation, owner_volumes
 from omk.worlds import world_cutover as cutover
@@ -47,6 +49,7 @@ _progress = ContextVar("world_reset_progress", default=None)
 COLD_ADAPTERS = {
     FORGE120: cte2_reset.Forge120ResetAdapter,
     PUMPKIN: pumpkin_reset.PumpkinResetAdapter,
+    HORIZON: horizon_reset.HorizonResetAdapter,
 }
 
 

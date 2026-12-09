@@ -1,0 +1,56 @@
+"""Metadata and fixed executable paths for the native Horizon profile."""
+
+import re
+from urllib.parse import urlsplit
+
+from omk.shared.profiles import PlatformRequirements, ServerProfile, SystemRequirements
+
+HORIZON_MINIMUM = "0.3.14.dev1"
+HORIZON_BINARIES = {
+    "windows-x64": "horizon/horizon-client.exe",
+    "linux-x64": "horizon/horizon-client",
+}
+HORIZON = ServerProfile(
+    id="horizon",
+    name="Minecraft на Rust · Horizon",
+    minecraft="26.3",
+    pack_version="nightly-2026-12-06-11cd443",
+    loader="horizon",
+    utilities_adapter="horizon",
+    status="testing",
+    description=(
+        "Клиент и сервер написаны на Rust. "
+        "Профиль для проверки игры на слабых ПК, с русским интерфейсом."
+    ),
+    project_url="https://playhorizon.dev/",
+    version_url="https://gitlab.com/horizon-rust/horizon/-/commit/11cd4438f756aa5ed1fb90802dfde0cf7a9e38be",
+    author="Horizon contributors",
+    artwork="branding/horizon.png",
+    requirements=SystemRequirements(
+        state="pending",
+        scope="Для слабого ПК начните с дальности прорисовки 6 чанков.",
+        platforms=PlatformRequirements(windows="x64 · проверено на Windows 10 22H2"),
+        note="Лаунчер установит Java 25 для первой подготовки ресурсов.",
+        minimum_note="Графика с Vulkan или DirectX 12. Остальные параметры уточняются.",
+    ),
+)
+
+
+def horizon_programs(platform: str) -> tuple[str, str, str]:
+    """Return the signed paths of the client, resource preparer and bundled Java."""
+    client = HORIZON_BINARIES[platform]
+    preparer = client.replace("horizon-client", "horizon-prepare")
+    java = "horizon/java/bin/java" + (".exe" if platform == "windows-x64" else "")
+    return client, preparer, java
+
+
+def horizon_address(value: str) -> str:
+    """Validate the signed address accepted by Horizon's multiplayer entry point."""
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[a-zA-Z0-9.\[\]:-]{1,253}", value
+    ):
+        raise ValueError("Invalid Horizon address")
+    address = urlsplit("//" + value)
+    if address.hostname is None or address.port is None or address.port == 0:
+        raise ValueError("Expected Horizon host and port")
+    return value
