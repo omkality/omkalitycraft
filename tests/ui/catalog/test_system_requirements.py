@@ -35,7 +35,10 @@ def test_each_card_opens_its_requirements_without_touching_installation(qtbot):
         panel = dialog.findChild(QFrame, "requirements_" + pack)
         assert len(dialog.findChildren(QLabel, "requirementsOS")) == 1
         platforms[pack] = panel.findChild(QLabel, "requirementsOS").text()
-        labels[pack] = {label.text() for label in panel.findChildren(QLabel)}
+        specification_labels = panel.findChildren(QLabel)
+        assert len(specification_labels) == 10
+        labels[pack] = {label.text() for label in specification_labels}
+        assert not {"Минимум", "Рекомендуется", "Ориентир"} & labels[pack]
         assert {"Процессор", "ОЗУ", "Графика", "Диск"} <= labels[pack]
         assert all("Java" not in label for label in labels[pack])
         dialogs[pack] = dialog
@@ -46,7 +49,7 @@ def test_each_card_opens_its_requirements_without_touching_installation(qtbot):
     assert "Apple M1" in platforms["cte2"] and "Rosetta" not in platforms["cte2"]
     assert "Linux x64" in platforms["horizon"] and "macOS" not in platforms["horizon"]
     assert "macOS 12" in platforms["pumpkin"]
-    assert "Ориентир" in labels["horizon"]
+    assert "Core i7-7500U" in labels["horizon"]
     assert "8 ГБ / 12 ГБ со встроенной графикой" in labels["pumpkin"]
 
     button = card.findChild(QPushButton, "openSystemRequirements")
