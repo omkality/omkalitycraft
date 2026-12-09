@@ -16,7 +16,8 @@ from launcher.app import LauncherLocks, LauncherWindow
 from launcher.branding import install_branding
 from launcher.discord_presence import APPLICATION_ID
 from launcher.game import GameRunner
-from launcher.install import Installer, ReleaseClient
+from launcher.horizon_profile import HORIZON, HORIZON_BINARIES
+from launcher.install import Installer, ReleaseClient, current_platform
 from launcher.paths import default_data_dir
 from launcher.pumpkin_preview import PUMPKIN, check_preview
 from launcher.storage import FileSessionStore
@@ -120,6 +121,7 @@ def _update_before_window(app: QApplication, updater: LauncherUpdater, lock):
 
 def _create_window(root: Path, config: dict, update_warning: str) -> LauncherWindow:
     preview_port = config.get("pumpkin_preview_port")
+    horizon_preview = config.get("horizon_preview") is True
     if preview_port is not None:
         check_preview(config["auth_url"], config["api_url"], preview_port)
     keys = json.loads((ASSETS / "release-keys.json").read_text(encoding="utf-8"))
@@ -150,9 +152,19 @@ def _create_window(root: Path, config: dict, update_warning: str) -> LauncherWin
         ),
         status_origin=config["api_url"],
         update_warning=update_warning,
-        discord_application_id=APPLICATION_ID if preview_port is None else None,
-        preview=PUMPKIN if preview_port is not None else None,
+        discord_application_id=APPLICATION_ID
+        if preview_port is None and not horizon_preview
+        else None,
+        preview=HORIZON
+        if horizon_preview
+        else PUMPKIN
+        if preview_port is not None
+        else None,
         include_pumpkin=config.get("include_pumpkin") is True,
+        include_horizon=(
+            config.get("include_horizon") is True
+            and current_platform() in HORIZON_BINARIES
+        ),
     )
 
 

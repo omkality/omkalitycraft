@@ -1,4 +1,4 @@
-"""Common game operations over the private Forge RCON and Pumpkin MSMP adapters."""
+"""Common game operations over the private management endpoints."""
 
 import json
 import re
@@ -14,6 +14,7 @@ from omk.labs.recovery.recovery_console import (
     ConsoleError,
     online_players,
 )
+from omk.owner import horizon_console
 from omk.shared.fs import regular
 
 PUMPKIN = "pumpkin-msmp-v1"
@@ -73,23 +74,23 @@ def _msmp(endpoint: ConsoleConfig, secret: str, method: str, params=None, *, tim
     raise ConsoleError("Pumpkin management operation did not return a valid result")
 
 
-def _players(rows) -> dict[str, str]:
+def _players(rows, id_key="id") -> dict[str, str]:
     if not isinstance(rows, list) or len(rows) > 1000:
-        raise ConsoleError("Invalid Pumpkin roster")
+        raise ConsoleError("Invalid native game roster")
     result = {}
     names = set()
     for row in rows:
         try:
-            uid, name = str(UUID(row["id"])), row["name"]
+            uid, name = str(UUID(row[id_key])), row["name"]
         except KeyError, TypeError, ValueError, AttributeError:
-            raise ConsoleError("Invalid Pumpkin roster entry") from None
+            raise ConsoleError("Invalid native game roster entry") from None
         if (
             not isinstance(name, str)
             or not _NAME.fullmatch(name)
             or uid in result
             or name.casefold() in names
         ):
-            raise ConsoleError("Invalid Pumpkin roster entry")
+            raise ConsoleError("Invalid native game roster entry")
         result[uid] = name
         names.add(name.casefold())
     return result
@@ -99,6 +100,8 @@ def player_roster(endpoint, credential, rcon) -> dict[str, str]:
     """Get the online identity map for the selected game."""
     if is_pumpkin(endpoint):
         return _players(_msmp(endpoint, credential, "minecraft:players"))
+    if horizon_console.is_horizon(endpoint):
+        return _players(horizon_console.player_rows(endpoint, credential), "uuid")
     return online_players(rcon(endpoint, credential, FORGE_ACTIONS["players"]))
 
 
@@ -130,7 +133,8 @@ def pumpkin_ticks(root: Path) -> tuple[float, float]:
 
 def menu_action(endpoint, credential, action, root: Path, rcon) -> str:
     """Dispatch one named owner menu action without relaying free-form commands."""
-    if not is_pumpkin(endpoint):
+    horizon = horizon_console.is_horizon(endpoint)
+    if not horizon and not is_pumpkin(endpoint):
         return rcon(endpoint, credential, FORGE_ACTIONS[action])
     if action == "players":
         rows = player_roster(endpoint, credential, rcon)
@@ -139,9 +143,14 @@ def menu_action(endpoint, credential, action, root: Path, rcon) -> str:
             or "В игре никого нет."
         )
     if action == "tps":
+        if horizon:
+            return horizon_console.tps_report(endpoint, credential)
         mspt, tps = pumpkin_ticks(root)
         return f"Overall: Mean tick time: {mspt:.2f} ms. Mean TPS: {tps:.2f}"
     if action == "save":
+        if horizon:
+            horizon_console.save(endpoint, credential)
+            return "Horizon завершил сохранение мира."
         if (
             _msmp(endpoint, credential, "minecraft:server/save", [True], timeout=30)
             is True
@@ -166,5 +175,7 @@ def kick_player(endpoint, credential, identity, reason, rcon) -> bool:
         )
     players = player_roster(endpoint, credential, rcon)
     if name := players.get(identity):
+        if horizon_console.is_horizon(endpoint):
+            return horizon_console.kick(endpoint, credential, name, reason)
         rcon(endpoint, credential, f"kick {name} {reason}")
     return identity not in player_roster(endpoint, credential, rcon)

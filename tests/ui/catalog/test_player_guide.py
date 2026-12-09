@@ -4,6 +4,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QLabel, QPushButton, QTabWidget, QWidget
 
 from launcher.dashboard import Dashboard
+from launcher.horizon_profile import HORIZON
 from launcher.memory import MemorySnapshot
 from launcher.ui.player_guide import PlayerGuideDialog
 from omk.shared.profiles import load_profiles
@@ -26,6 +27,23 @@ def _select(qtbot, dialog, name):
     page = dialog.pages.currentWidget()
     assert page.objectName() == name + "Page"
     return page
+
+
+def test_horizon_preview_has_a_claim_guide_and_copyable_commands(qtbot):
+    window = Dashboard(machine=MemorySnapshot(4096, 3000), preview=HORIZON)
+    qtbot.addWidget(window)
+    window.resize(1060, 675)
+    window.show()
+    qtbot.mouseClick(window.guide_button, Qt.MouseButton.LeftButton)
+    dialog = window.findChild(PlayerGuideDialog, "playerGuide")
+    page = _select(qtbot, dialog, "guideClaims_horizon")
+    labels = {label.text(): label for label in page.findChildren(QLabel)}
+    for command in ("/claim", "/claiminfo", "/unclaim", "/trust Alex", "/untrust Alex"):
+        assert (
+            labels[command].textInteractionFlags()
+            & Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+    assert any("16 × 16" in caption for caption in labels)
 
 
 def test_commands_live_in_the_command_section_and_rules_have_no_commands(

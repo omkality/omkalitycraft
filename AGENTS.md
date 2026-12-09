@@ -53,6 +53,8 @@ Read `docs/DEVELOPMENT.md` and `CHANGELOG.md` before changing the architecture.
     commands and permissions. Verify homes across restart, both outcomes of teleport requests,
     and a safe random teleport. Confirm ordinary play outside spawn and denied player damage,
     mob block damage and unauthorized edits in the protected areas.
+  - Check first join, respawn without a bed or anchor, and the spawn command on dry ground
+    in a non-ocean Overworld biome inside the protected area. Repeat after a full wipe.
   - Run the shared owner actions through TUI and Telegram, including player presence, TPS,
     invitations, moderation, saving, crash-report delivery and archive downloads. Check loaders
     and the final outcome for actions that take time.

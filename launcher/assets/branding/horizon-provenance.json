@@ -1,0 +1,8 @@
+{
+  "name": "Horizon project icon",
+  "author": "Horizon contributors",
+  "source": "https://gitlab.com/horizon-rust/horizon/-/blob/11cd4438f756aa5ed1fb90802dfde0cf7a9e38be/packaging/icons/hicolor/256x256/apps/horizon.png",
+  "asset_sha256": "a7621db90a417d8e3dc3ebae1e5bcfaa142fb0c1f09e1f646a8baef4eca06777",
+  "license": "LGPL-3.0-or-later",
+  "size": [256, 256]
+}

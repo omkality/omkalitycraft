@@ -211,6 +211,7 @@ class LauncherWindow(QMainWindow):
         discord_application_id: str | None = None,
         preview: ServerProfile | None = None,
         include_pumpkin: bool = False,
+        include_horizon: bool = False,
     ) -> None:
         super().__init__()
         self._painted = False
@@ -251,7 +252,9 @@ class LauncherWindow(QMainWindow):
         layout.addLayout(title_header())
         self.pages = QStackedWidget()
         self.auth_page = self._auth_page()
-        self.home_page = self._home_page(installer, preview, include_pumpkin)
+        self.home_page = self._home_page(
+            installer, preview, include_pumpkin, include_horizon
+        )
         for page in [self.auth_page, self.home_page]:
             self.pages.addWidget(page)
         layout.addWidget(self.pages, 1)
@@ -400,12 +403,14 @@ class LauncherWindow(QMainWindow):
         installer: Installer | None,
         preview: ServerProfile | None,
         include_pumpkin: bool,
+        include_horizon: bool,
     ) -> Dashboard:
         page = Dashboard(
             self.preferences,
             instance_directory=getattr(installer, "directory", None),
             preview=preview,
             include_pumpkin=include_pumpkin,
+            include_horizon=include_horizon,
         )
         page.message.connect(self.status_message)
         self.greeting = page.greeting
@@ -435,8 +440,12 @@ class LauncherWindow(QMainWindow):
             return
         self.status.clear()
         pack_card = self.home_page.cards[pack_id]
-        memory_mb = pack_card.memory.selected_mb
-        if memory_mb < MIN_MB:
+        memory_mb = (
+            pack_card.memory.selected_mb
+            if pack_card.profile.loader != "horizon"
+            else None
+        )
+        if memory_mb is not None and memory_mb < MIN_MB:
             self.status.setText("Недостаточно памяти для запуска этой сборки.")
             return
         self.home_page.upload_button.setEnabled(False)

@@ -19,17 +19,39 @@ class HardwareTier:
 
 
 @dataclass(frozen=True)
+class PlatformRequirements:
+    """List the supported builds of an OmkalityCraft client by operating system."""
+
+    windows: str = ""
+    linux: str = ""
+    macos: str = ""
+
+
+@dataclass(frozen=True)
 class SystemRequirements:
     """Editorial client guidance, separate from launch permission and heap policy."""
 
     state: str
     scope: str
-    platforms: str
+    platforms: PlatformRequirements | str
     note: str
     minimum_note: str = ""
     macos: str = ""
     minimum: HardwareTier | None = None
     recommended: HardwareTier | None = None
+
+
+def _client_platforms(value: object) -> PlatformRequirements | str:
+    if isinstance(value, str) and 0 < len(value) <= 1000:
+        return value
+    if not isinstance(value, dict) or not all(
+        isinstance(text, str) and len(text) <= 240 for text in value.values()
+    ):
+        raise ValueError("Invalid client platforms")
+    try:
+        return PlatformRequirements(**value)
+    except TypeError as error:
+        raise ValueError("Invalid client platforms") from error
 
 
 def _requirements(value: object) -> SystemRequirements | None:
@@ -38,6 +60,7 @@ def _requirements(value: object) -> SystemRequirements | None:
     if not isinstance(value, dict):
         raise ValueError("Invalid system requirements")
     data = dict(value)
+    data["platforms"] = _client_platforms(data.get("platforms"))
     for name in ("minimum", "recommended"):
         tier = data.get(name)
         if tier is None:
@@ -71,7 +94,6 @@ def _requirements(value: object) -> SystemRequirements | None:
             isinstance(text, str) and 0 < len(text) <= 1000
             for text in (
                 requirements.scope,
-                requirements.platforms,
                 requirements.note,
             )
         )

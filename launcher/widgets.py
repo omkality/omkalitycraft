@@ -158,12 +158,11 @@ class PackCard(QFrame):
         description.setProperty("muted", True)
         layout.addWidget(description)
         credits = QHBoxLayout()
-        credits.addWidget(
-            external_label(
-                "Авторы сборки" if profile.loader == "forge" else "Авторы сервера",
-                profile.project_url,
-            )
-        )
+        credit_label = {
+            "forge": "Авторы сборки",
+            "horizon": "Авторы Horizon",
+        }.get(profile.loader, "Авторы сервера")
+        credits.addWidget(external_label(credit_label, profile.project_url))
         translation = (
             external_label(profile.translation_label, profile.translation_url)
             if profile.translation_url
@@ -181,6 +180,7 @@ class PackCard(QFrame):
             profile, machine or MemorySnapshot.read(), requested_mb
         )
         layout.addWidget(self.memory)
+        self.memory.setVisible(profile.loader != "horizon")
         layout.addLayout(self._status_row(profile))
         self.progress = QProgressBar()
         self.progress.setObjectName("progress_" + profile.id)
@@ -260,6 +260,8 @@ class PackCard(QFrame):
             text = "Онлайн недоступен"
         elif not isinstance(value, dict):
             text = "Сервер готовится"
+        elif value.get("state") == "stopped":
+            text = "Сервер выключен"
         elif value.get("state") == "offline":
             text = "Сервер недоступен"
         elif value.get("state") == "checking":
@@ -298,6 +300,8 @@ class PackCard(QFrame):
         self.version_link = external_label(version, profile.version_url)
         heading.addWidget(self.version_link)
         version_detail = f"Minecraft Java {profile.minecraft}"
+        if profile.loader == "horizon":
+            version_detail = f"Minecraft {profile.minecraft}  ·  Нативный клиент"
         if profile.loader == "forge":
             version_detail = f"Minecraft {profile.minecraft}  ·  Forge"
             if profile.forge_version:

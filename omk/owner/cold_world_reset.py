@@ -162,7 +162,7 @@ def _execute(config, server, adapter, target, binding, invocation, result, annou
         if archive.get("verified") is not True or not re.fullmatch(
             r"snapshot-[0-9a-f]{32}", snapshot
         ):
-            raise AdminError("Pumpkin or Forge backup was not verified")
+            raise AdminError("The world backup was not verified")
         result["backup_snapshot"] = snapshot
         announce("installing")
         edits = list(adapter.edits(target, invocation))

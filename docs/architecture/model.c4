@@ -81,11 +81,18 @@ model {
       technology 'Minecraft 26.3 / Rust'
       description 'Отдельный сервер Pumpkin. WASM-плагин обслуживает дома, телепорты, приваты и защиту спавна.'
     }
+    horizon = container 'Horizon' {
+      technology 'Minecraft 26.3 / Rust'
+      description 'Отдельный профиль с нативным клиентом и сервером. Вход проверяет Drasl. На стенде используется выделенное сохранение.'
+    }
     worlds = storage 'Миры и журналы Forge' {
       description 'Раздельные тома DJ2 и CTE2. Время последней игры определяется по записям входа и выхода.'
     }
     pumpkinWorlds = storage 'Миры Pumpkin' {
       description 'Сохранение Minecraft, данные игроков, дома и приваты.'
+    }
+    horizonWorlds = storage 'Миры Horizon' {
+      description 'Раздельные измерения, инвентари и данные WASM-мода в сохранении Horizon.'
     }
     archives = storage 'Архивы миров на VPS' {
       description 'DJ2 хранит проверенные снимки, CTE2 хранит отдельные архивы Simple Backups.'
@@ -112,10 +119,10 @@ model {
         description 'Drasl выпускает приглашения и управляет блокировками учётных записей. Временные ограничения применяют адаптеры серверов.'
       }
       forge = component 'Игровые адаптеры' {
-        description 'Обращаются к консолям по loopback. DJ2 использует OmkalityCore, CTE2 использует Forge и KubeJS, стенд Pumpkin использует MSMP и WASM.'
+        description 'Обращаются к консолям по loopback. DJ2 использует OmkalityCore, CTE2 использует Forge и KubeJS, Pumpkin использует MSMP, а Horizon обращается к API супервизора.'
       }
       backup = component 'Копирование миров' {
-        description 'Проверяет и публикует архив. Перед вайпом общего или отдельного измерения проверяет полную копию. Игровые адаптеры подготавливают безопасный перенос, устанавливают сохранение и проверяют запуск.'
+        description 'Проверяет и публикует архив. Подтверждённая остановка начинается после полной проверенной копии. Для вайпа адаптер готовит безопасный перенос, устанавливает сохранение и проверяет запуск.'
       }
       exports = component 'Выгрузка файлов владельца' {
         description 'Читает приватные краш-отчёты и проверяет SHA-256 завершённых ZIP из списка выбранного сервера. Для CTE2 сохраняет эталон после проверки содержимого ZIP.'
@@ -137,6 +144,7 @@ model {
   project.launcher -> project.edge 'HTTPS. Вход, статус, файлы и отчёты'
   project.launcher -> project.dj2 'Запускает клиент DJ2'
   project.launcher -> project.cte2 'Запускает клиент CTE2'
+  project.launcher -> project.horizon 'Запускает нативный клиент и передаёт сессию через stdin'
   project.edge -> project.content 'Раздаёт подписанные файлы'
   project.edge -> project.auth 'Проксирует игровые запросы'
   project.edge -> project.status 'Запрашивает статус'
@@ -149,6 +157,8 @@ model {
   project.cte2 -> project.auth 'Проверяет вход Yggdrasil'
   project.pumpkin -> project.auth 'Проверяет вход Yggdrasil'
   project.pumpkin -> project.pumpkinWorlds 'Сохраняет миры и данные игроков'
+  project.horizon -> project.auth 'Проверяет вход Yggdrasil'
+  project.horizon -> project.horizonWorlds 'Записывает миры, данные игроков и изменения WASM-мода'
   project.dj2 -> project.worlds 'Сохраняет мир DJ2'
   project.cte2 -> project.worlds 'Сохраняет мир CTE2'
   project.cte2 -> project.archives 'Создаёт архив Simple Backups'
@@ -175,9 +185,11 @@ model {
   project.control.forge -> project.dj2 'Обращается к адаптеру OmkalityCore'
   project.control.forge -> project.cte2 'Обращается к консоли Forge и адаптеру KubeJS'
   project.control.forge -> project.pumpkin 'Вызывает MSMP и запускает штатную остановку через systemd'
+  project.control.forge -> project.horizon 'Вызывает API супервизора и управляет службой через systemd'
   project.control.backup -> project.control.forge 'Запрашивает сохранение или штатную копию'
   project.control.backup -> project.worlds 'Снимает проверяемые копии Forge'
   project.control.backup -> project.pumpkinWorlds 'Снимает проверяемую копию и обновляет сохранение после вайпа'
+  project.control.backup -> project.horizonWorlds 'Копирует только мир и меняет сохранения через общий вайп'
   project.control.backup -> project.archives 'Проверяет и публикует завершённый архив'
   project.control.exports -> project.incidents 'Читает и выгружает выбранный отчёт'
   project.control.exports -> project.archives 'Проверяет целостность выбранного архива перед потоковой выдачей'

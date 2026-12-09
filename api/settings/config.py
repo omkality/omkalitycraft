@@ -1,6 +1,8 @@
 import json
 from ipaddress import ip_address
+from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -29,6 +31,8 @@ class Settings(BaseSettings):
     content_root: str = "data/content"
     client_reports_root: str | None = None
     client_reports_auth_url: str | None = None
+    server_status_state_dir: Path | None = None
+    horizon_auth_origin: str | None = None
     server_status_cache_seconds: int = Field(default=15, ge=1, le=300)
     server_status_timeout_seconds: float = Field(default=2, ge=0.1, le=5)
     server_status_targets: Annotated[
@@ -58,6 +62,28 @@ class Settings(BaseSettings):
     def valid_bind_address(cls, value: str) -> str:
         """Normalize the IP address used for the native API listener."""
         return str(ip_address(value))
+
+    @field_validator("horizon_auth_origin")
+    @classmethod
+    def valid_horizon_origin(cls, origin: str | None) -> str | None:
+        """Bind discovery to the configured Yggdrasil origin."""
+        if not origin:
+            return None
+        url = urlsplit(origin)
+        if (
+            not url.hostname
+            or url.username is not None
+            or url.password is not None
+            or url.path not in {"", "/"}
+            or url.query
+            or url.fragment
+            or not (
+                url.scheme == "https"
+                or (url.scheme == "http" and url.hostname == "127.0.0.1")
+            )
+        ):
+            raise ValueError("Invalid Horizon authentication origin")
+        return origin.rstrip("/")
 
     model_config = SettingsConfigDict(
         env_file=".env",

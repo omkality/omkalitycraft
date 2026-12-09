@@ -146,6 +146,7 @@ def answer_text(result):
         "state_changed": "Состояние изменилось. Открой раздел заново.",
         "player_offline": "Игрок сейчас вне сервера.",
         "backup_integrity": "Целостность копии не подтверждена. Выбери другой архив.",
+        "backup_failed": "Создать проверенную копию не удалось. Команда остановки не отправлена.",
     }.get(error, f"Операция недоступна ({clean(error or 'нет ответа', 160)}).")
 
 
@@ -451,7 +452,9 @@ class OwnerBot:
             [
                 [
                     button(
-                        "TPS сервера" if server == "pumpkin" else "TPS по мирам",
+                        "TPS сервера"
+                        if server in {"pumpkin", "horizon"}
+                        else "TPS по мирам",
                         self.world_tps,
                         server,
                     ),
@@ -467,11 +470,30 @@ class OwnerBot:
                     button("Вайп мира", self.worlds),
                 ],
                 [
+                    button(
+                        "Запустить", self.power_confirmation, server, "server-start"
+                    ),
+                    button(
+                        "Остановить", self.power_confirmation, server, "server-stop"
+                    ),
+                ],
+                [
                     button("К серверам", self.servers),
                     button("Обновить", self.server_menu, server),
                 ],
                 *self.back(),
             ],
+        )
+
+    def power_confirmation(self, server, command):
+        """Confirm the exact server power action inside the existing panel."""
+        question = (
+            f"Запустить {server.upper()}?"
+            if command == "server-start"
+            else f"Создать и проверить полную копию, затем остановить {server.upper()}?"
+        )
+        self.confirm(
+            question, partial(self.backend.console, server, command, confirmed=True)
         )
 
     def servers(self, page=0):
@@ -515,7 +537,7 @@ class OwnerBot:
     def world_tps(self, server):
         """Show loaded dimensions and the whole server's tick time."""
         result = self.backend.console(server, "tps")
-        title = "TPS сервера" if server == "pumpkin" else "TPS по мирам"
+        title = "TPS сервера" if server in {"pumpkin", "horizon"} else "TPS по мирам"
         self.text_pages(
             f"{title} · {server.upper()}",
             tps_lines(result["output"]) if result["ok"] else answer_text(result),
@@ -976,7 +998,8 @@ class OwnerBot:
         stage = result["stage"]
         description = WORLD_STAGE.get(stage, WORLD_PREPARE[dimension == 0])
         if (
-            result.get("mode") in {"pumpkin-dimension", "forge120-dimension"}
+            result.get("mode")
+            in {"pumpkin-dimension", "forge120-dimension", "horizon-dimension"}
             and stage == "prepare"
         ):
             description = world["description"]

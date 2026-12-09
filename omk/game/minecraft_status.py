@@ -6,6 +6,7 @@ import json
 import struct
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 
@@ -102,10 +103,18 @@ async def query_players(host, port, *, timeout=2):
 class ServerStatusCache:
     """Share a bounded cache of Java status queries across API requests."""
 
-    def __init__(self, targets, *, ttl=15, timeout=2):
+    def __init__(
+        self,
+        targets,
+        *,
+        ttl=15,
+        timeout=2,
+        is_stopped: Callable[[str], bool] | None = None,
+    ):
         self.targets = dict(targets)
         self.ttl = ttl
         self.timeout = timeout
+        self.is_stopped = is_stopped
         self.guard = threading.Lock()
         self.inflight = False
         self.expires = 0
@@ -120,6 +129,11 @@ class ServerStatusCache:
         try:
 
             async def check(key, target):
+                if self.is_stopped is not None and self.is_stopped(key):
+                    return key, {
+                        "state": "stopped",
+                        "checked_at": datetime.now(UTC).isoformat(),
+                    }
                 try:
                     result = await query_players(
                         target.host, target.port, timeout=self.timeout

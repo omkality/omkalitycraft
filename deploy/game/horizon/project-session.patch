@@ -1,0 +1,232 @@
+diff --git a/crates/horizon-client-render/src/auth.rs b/crates/horizon-client-render/src/auth.rs
+index d4f8154..ba21864 100644
+--- a/crates/horizon-client-render/src/auth.rs
++++ b/crates/horizon-client-render/src/auth.rs
+@@ -20,6 +20,7 @@ pub struct AuthSession {
+     pub uuid: u128,
+     pub xuid: Option<String>,
+     access_token: String,
++    project_token: Option<String>,
+ }
+ impl std::fmt::Debug for AuthSession {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+@@ -47,6 +48,7 @@ impl AuthSession {
+             uuid,
+             xuid: None,
+             access_token: access_token.to_owned(),
++            project_token: None,
+         }
+     }
+
+@@ -68,14 +70,30 @@ impl AuthSession {
+         let access_token = field("access_token")
+             .filter(|t| !t.is_empty())
+             .ok_or("the session has no access token")?;
+-        if field("user_type").is_some_and(|t| t != "msa") {
+-            return Err("the session is not a Microsoft account session".into());
+-        }
++        let project = match field("user_type") {
++            Some("drasl") => {
++                if project_origin(&discovery_url()).is_none() {
++                    return Err("invalid discovery endpoint for the project session".into());
++                }
++                true
++            }
++            None | Some("msa") => false,
++            _ => return Err("unsupported account session".into()),
++        };
+         Ok(Self {
+             name: name.to_owned(),
+             uuid,
+-            xuid: field("xuid").map(str::to_owned),
+-            access_token: access_token.to_owned(),
++            xuid: if project {
++                None
++            } else {
++                field("xuid").map(str::to_owned)
++            },
++            access_token: if project {
++                String::new()
++            } else {
++                access_token.to_owned()
++            },
++            project_token: project.then(|| access_token.to_owned()),
+         })
+     }
+     /// Read the session file the launcher wrote and delete it at once. It
+@@ -110,7 +128,9 @@ impl AuthSession {
+     /// says.
+     pub fn expired(&self) -> bool {
+         let exp = self
+-            .access_token
++            .project_token
++            .as_deref()
++            .unwrap_or(&self.access_token)
+             .split('.')
+             .nth(1)
+             .and_then(|p| crate::skins::base64_decode(&p.replace('-', "+").replace('_', "/")))
+@@ -199,6 +219,28 @@ pub fn discovery_url() -> String {
+         .unwrap_or_else(|| DEFAULT_DISCOVERY.to_owned())
+ }
+
++// Project sessions use the OmkalityCraft discovery document and one Yggdrasil
++// join endpoint on its origin. Other upstream account consumers cannot read this token.
++fn project_origin(discovery: &str) -> Option<&str> {
++    let origin = discovery.strip_suffix("/launcher/horizon/discovery")?;
++    let (scheme, address) = origin.split_once("://")?;
++    let host = address.split(':').next()?;
++    if address.is_empty()
++        || host.is_empty()
++        || !address
++            .bytes()
++            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b':'))
++        || address.matches(':').count() > 1
++        || address
++            .split_once(':')
++            .is_some_and(|(_, port)| port.parse::<u16>().ok().filter(|n| *n > 0).is_none())
++        || !(scheme == "https" || (scheme == "http" && host == "127.0.0.1"))
++    {
++        return None;
++    }
++    Some(origin)
++}
++
+ pub(crate) fn agent() -> ureq::Agent {
+     ureq::AgentBuilder::new()
+         .timeout(Duration::from_secs(15))
+@@ -244,6 +286,9 @@ pub fn endpoint(doc: &serde_json::Value, service: &str, name: &str) -> Option<St
+ /// to no actions, as vanilla does. Blocks: call it off the main thread.
+ pub fn fetch_account_status(session: &AuthSession) -> crate::ban_notice::AccountStatus {
+     use crate::ban_notice::{AccountStatus, parse_profile_actions, parse_properties};
++    if session.project_token.is_some() {
++        return AccountStatus::default();
++    }
+     let Ok(doc) = discovery() else {
+         return AccountStatus::default();
+     };
+@@ -280,7 +325,7 @@ pub fn fetch_account_status(session: &AuthSession) -> crate::ban_notice::Account
+ /// The JoinMinecraftServerRequest body; `selectedProfile` is the undashed UUID.
+ pub fn join_request(session: &AuthSession, server_hash: &str) -> String {
+     serde_json::json!({
+-        "accessToken": session.access_token,
++        "accessToken": session.project_token.as_deref().unwrap_or(&session.access_token),
+         "selectedProfile": format!("{:032x}", session.uuid),
+         "serverId": server_hash,
+     })
+@@ -316,12 +361,26 @@ pub fn join_server(session: &AuthSession, server_hash: &str) -> Result<(), JoinE
+ fn join_server_once(session: &AuthSession, server_hash: &str) -> Result<(), JoinError> {
+     let doc = discovery()?;
+     let url = endpoint(&doc, "session", "join").ok_or(JoinError::Unavailable)?;
+-    match agent()
++    let http = if session.project_token.is_some() {
++        let discovery = discovery_url();
++        let origin = project_origin(&discovery).ok_or(JoinError::Unavailable)?;
++        if url != format!("{origin}/session/minecraft/join") {
++            return Err(JoinError::Unavailable);
++        }
++        ureq::AgentBuilder::new()
++            .timeout(Duration::from_secs(15))
++            .redirects(0)
++            .build()
++    } else {
++        agent()
++    };
++    match http
+         .post(&url)
+         .set("Content-Type", "application/json; charset=utf-8")
+         .send_string(&join_request(session, server_hash))
+     {
+-        Ok(_) => Ok(()),
++        Ok(response) if (200..300).contains(&response.status()) => Ok(()),
++        Ok(_) => Err(JoinError::Unavailable),
+         Err(ureq::Error::Status(status, response)) => {
+             if status >= 500 {
+                 log::warn!("The session service's join answered {status}");
+@@ -484,6 +543,9 @@ pub fn prepare_chat_keys(now: bool) {
+
+ /// Prepare keys for this player, independently of the other local accounts.
+ pub fn prepare_chat_keys_for(session: Arc<AuthSession>, now: bool) {
++    if session.project_token.is_some() {
++        return;
++    }
+     let uuid = session.uuid;
+     let mut accounts = CHAT_KEYS.lock().unwrap();
+     let keys = accounts.entry(uuid).or_default();
+@@ -540,6 +602,10 @@ const MINECRAFT_PROFILE: &str = "https://api.minecraftservices.com/minecraft/pro
+ /// Single-player and integrated servers often send no `textures` property, or
+ /// one without the equipped cape; the client asks the profile endpoint once.
+ pub fn own_textures(session: &AuthSession) -> Option<crate::skins::Textures> {
++    if session.project_token.is_some() {
++        // The authenticated server already supplies the project's textures property.
++        return None;
++    }
+     let response = agent()
+         .get(MINECRAFT_PROFILE)
+         .set("Authorization", &format!("Bearer {}", session.access_token))
+@@ -948,6 +1014,22 @@ mod tests {
+         out
+     }
+
++    #[test]
++    fn project_session_origin_excludes_alternate_authorities() {
++        assert_eq!(
++            project_origin("https://play.example.test/launcher/horizon/discovery"),
++            Some("https://play.example.test")
++        );
++        for unsafe_origin in [
++            "http://play.example.test/launcher/horizon/discovery",
++            "https://play.example.test@elsewhere.test/launcher/horizon/discovery",
++            "https://play.example.test/other/launcher/horizon/discovery",
++            "https://play.example.test:65536/launcher/horizon/discovery",
++        ] {
++            assert_eq!(project_origin(unsafe_origin), None);
++        }
++    }
++
+     #[test]
+     fn discovery_endpoints() {
+         let doc = serde_json::json!({"discovery": {"session": {"endpoints": {"join": {"uri": "https://s/join"}}}}});
+diff --git a/crates/horizon-client/assets/horizon/lang/en_us.json b/crates/horizon-client/assets/horizon/lang/en_us.json
+index 67c9ff2..ed3e237 100644
+--- a/crates/horizon-client/assets/horizon/lang/en_us.json
++++ b/crates/horizon-client/assets/horizon/lang/en_us.json
+@@ -476,6 +476,7 @@
+   "Mesh data sent to the GPU per frame. Lower is smoother while loading.": "Mesh data sent to the GPU per frame. Lower is smoother while loading.",
+   "Frame rate and frame times over the game, with a graph.": "Frame rate and frame times over the game, with a graph.",
+   "horizon.multiplayer.finding_friend": "Finding your friend's world...",
++  "omkalitycraft.multiplayer.sign_in": "Sign in to OmkalityCraft and start the game again from its launcher.",
+   "horizon.multiplayer.not_signed_in": "This server is in online mode. Sign in with your Microsoft account in the Horizon launcher to join it.",
+   "horizon.realms.not_signed_in": "Sign in with your Microsoft account in the Horizon launcher to play on Realms.",
+   "horizon.multiplayer.incoming_too_large": "The server sent more at once than the game can hold (%s bytes)",
+diff --git a/crates/horizon-client/assets/horizon/lang/ru_ru.json b/crates/horizon-client/assets/horizon/lang/ru_ru.json
+index c9c1589..e796672 100644
+--- a/crates/horizon-client/assets/horizon/lang/ru_ru.json
++++ b/crates/horizon-client/assets/horizon/lang/ru_ru.json
+@@ -561,6 +561,7 @@
+   "Mesh data sent to the GPU per frame. Lower is smoother while loading.": "Данных меша в видеокарту за кадр. Меньше — плавнее во время загрузки.",
+   "Frame rate and frame times over the game, with a graph.": "Частота кадров и их время поверх игры, с графиком.",
+   "horizon.multiplayer.finding_friend": "Ищем мир друга…",
++  "omkalitycraft.multiplayer.sign_in": "Войдите в OmkalityCraft и запустите игру заново из лаунчера.",
+   "horizon.multiplayer.not_signed_in": "Этот сервер работает в онлайн-режиме. Войдите с помощью аккаунта Microsoft в лаунчере Horizon, чтобы присоединиться.",
+   "horizon.plain.official": "Официальный Horizon с лаунчером, модами и обновлениями: playhorizon.dev",
+   "horizon.realms.not_signed_in": "Войдите в лаунчере Horizon с учётной записью Microsoft, чтобы играть в Realms.",
+diff --git a/crates/horizon-client/src/net.rs b/crates/horizon-client/src/net.rs
+index 86fab1f..99081ea 100644
+--- a/crates/horizon-client/src/net.rs
++++ b/crates/horizon-client/src/net.rs
+@@ -1188,7 +1188,14 @@ fn run(
+                 if hello.should_authenticate {
+                     let signed_in = auth.is_some();
+                     let authenticated = auth
+-                        .ok_or_else(|| Reason::keyed("horizon.multiplayer.not_signed_in", lang))
++                        .ok_or_else(|| {
++                            let key = if crate::auth::discovery_overridden() {
++                                "omkalitycraft.multiplayer.sign_in"
++                            } else {
++                                "horizon.multiplayer.not_signed_in"
++                            };
++                            Reason::keyed(key, lang)
++                        })
+                         .and_then(|account| {
+                             let hash = server_hash(&hello.server_id, &secret, &hello.public_key);
+                             crate::auth::join_server(account, &hash)

@@ -2,7 +2,12 @@
 
 from urllib.parse import urlsplit
 
-from omk.shared.profiles import HardwareTier, ServerProfile, SystemRequirements
+from omk.shared.profiles import (
+    HardwareTier,
+    PlatformRequirements,
+    ServerProfile,
+    SystemRequirements,
+)
 
 PUMPKIN = ServerProfile(
     id="pumpkin",
@@ -26,8 +31,8 @@ PUMPKIN = ServerProfile(
             "с быстрой графикой, рекомендуемые требования на 60 FPS "
             "с красивой графикой. При встроенной графике нужно от 12 ГБ ОЗУ."
         ),
-        platforms="Профиль OmkalityCraft для Windows 10 и 11 (x64).",
-        note="Лаунчер установит Java 25 автоматически.",
+        platforms=PlatformRequirements(windows="10 и 11 · x64"),
+        note="Лаунчер установит Java 25.",
         minimum=HardwareTier(
             cpu="Core i3-10100 / Ryzen 3 3100",
             ram_gb=8,
@@ -37,7 +42,7 @@ PUMPKIN = ServerProfile(
         recommended=HardwareTier(
             cpu="Core i5-12400 / Ryzen 5 5600",
             ram_gb=16,
-            graphics="RTX 2060 / RX 5600 XT, 6 ГБ",
+            graphics="RTX 2060 / RX 5600 XT / Arc A580, 6 ГБ",
             storage_gb=4,
         ),
     ),

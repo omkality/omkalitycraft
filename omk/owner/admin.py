@@ -56,7 +56,8 @@ def _server_console(entry, private, adapter):
     console = ConsoleConfig(**entry)
     if console.adapter not in adapter:
         raise AdminError("Unsupported console adapter")
-    _private_path(private, console.credential_file)
+    if console.credential_file is not None:
+        _private_path(private, console.credential_file)
     return console
 
 
@@ -93,7 +94,11 @@ def load_operator_config(path: Path) -> OperatorConfig:
         servers[name] = resolved(folder if folder.is_absolute() else private / folder)
         for field_name, adapter, consoles in (
             ("recovery", {"omk-core112-rcon-v1"}, recovery_consoles),
-            ("console", {"forge120-rcon-v1", "pumpkin-msmp-v1"}, game_consoles),
+            (
+                "console",
+                {"forge120-rcon-v1", "pumpkin-msmp-v1", "horizon-http-v1"},
+                game_consoles,
+            ),
         ):
             if field_name in entry:
                 consoles[name] = _server_console(entry[field_name], private, adapter)
@@ -490,10 +495,13 @@ def _add_console_parsers(actions):
             "backup-status",
             "backups",
             "backup-create",
+            "server-start",
+            "server-stop",
         ],
     )
     console.add_argument("--confirm-save", action="store_true")
     console.add_argument("--confirm-backup", action="store_true")
+    console.add_argument("--confirm-power", action="store_true")
 
 
 def add_admin_commands(sub):
@@ -706,11 +714,12 @@ def _run_tui_action(args):
     if args.admin_action == "console":
         from omk.owner.panels.owner_console import run  # noqa: PLC0415
 
-        confirmed = (
-            getattr(args, "confirm_backup", False)
-            if args.console_command == "backup-create"
-            else args.confirm_save
-        )
+        flag = {
+            "backup-create": "confirm_backup",
+            "server-start": "confirm_power",
+            "server-stop": "confirm_power",
+        }.get(args.console_command, "confirm_save")
+        confirmed = getattr(args, flag, False)
         return run(args.config, args.server, args.console_command, confirmed=confirmed)
     if args.admin_action == "overview":
         from omk.owner.panels.owner_overview import run  # noqa: PLC0415

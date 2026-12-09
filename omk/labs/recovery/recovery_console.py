@@ -35,7 +35,7 @@ class ConsoleConfig:
     """Describe the console connection and timing used by the recovery fixture."""
 
     port: int
-    credential_file: str
+    credential_file: str | None = None
     host: str = "127.0.0.1"
     adapter: str = "omk-core112-rcon-v1"
 
@@ -43,11 +43,20 @@ class ConsoleConfig:
         if (
             self.host != "127.0.0.1"
             or self.adapter
-            not in {"omk-core112-rcon-v1", "forge120-rcon-v1", "pumpkin-msmp-v1"}
+            not in {
+                "omk-core112-rcon-v1",
+                "forge120-rcon-v1",
+                "pumpkin-msmp-v1",
+                "horizon-http-v1",
+            }
             or type(self.port) is not int
             or not 1024 <= self.port <= 65535
-            or not isinstance(self.credential_file, str)
-            or not self.credential_file
+            or (
+                self.credential_file is not None
+                if self.adapter == "horizon-http-v1"
+                else not isinstance(self.credential_file, str)
+                or not self.credential_file
+            )
         ):
             raise ConsoleError("Invalid loopback recovery console configuration")
 

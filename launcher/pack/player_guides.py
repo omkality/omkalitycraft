@@ -1,6 +1,6 @@
 """Rules, commands and pack-specific reference material for the player guide."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 RULES = (
     (
@@ -82,6 +82,37 @@ class PackGuide:
     quest_team_screens: tuple[GuideScreenshot, ...] = ()
     quest_team_accept: str = ""
     quest_team_progress: str = ""
+    claims_title: str = "Приваты и прогрузка чанков"
+    claims_actions_title: str = "Лимиты и доступ"
+
+
+CHUNK_CLAIM_COMMANDS = (
+    ("/claim", "Занять чанк, в котором вы стоите."),
+    ("/claiminfo", "Узнать, свободен ли текущий чанк и кому он принадлежит."),
+    ("/trust Alex", "Дать игроку Alex доступ к этому чанку. Друг должен быть в игре."),
+    ("/untrust Alex", "Отозвать доступ к этому чанку у игрока Alex, пока он в игре."),
+    ("/unclaim", "Снять свой приват с текущего чанка."),
+)
+
+CHUNK_CLAIM_GUIDE = PackGuide(
+    quest_key="",
+    inventory_key="",
+    claims=CHUNK_CLAIM_COMMANDS,
+    commands=(("Приваты", CHUNK_CLAIM_COMMANDS),),
+    worlds=(),
+    claims_title="Приваты",
+    claims_actions_title="Команды и доступ",
+    claims_intro=(
+        "Приват защищает один чанк размером 16 × 16 блоков по всей высоте. "
+        "Для большой постройки займите каждый чанк, на который она заходит. "
+        "Защита спавна действует отдельно."
+    ),
+    claim_steps=(
+        ("Выберите место", "Встаньте внутри будущего участка за пределами спавна."),
+        ("Займите чанк", "/claim\nВ игровом чате"),
+        ("Проверьте владельца", "/claiminfo\nСверьте свой ник в ответе"),
+    ),
+)
 
 
 PACK_GUIDES = {
@@ -333,4 +364,44 @@ PACK_GUIDES = {
             ),
         ),
     ),
+    "horizon": replace(
+        CHUNK_CLAIM_GUIDE,
+        commands=(
+            *CHUNK_CLAIM_GUIDE.commands,
+            (
+                "Дома",
+                (
+                    ("/sethome base", "Сохранить текущую точку под именем base."),
+                    ("/home base", "Вернуться к сохранённой точке."),
+                    ("/homes", "Показать список домов."),
+                    (
+                        "/delhome base",
+                        "Удалить дом с именем base. Доступно до пяти домов.",
+                    ),
+                ),
+            ),
+            (
+                "Перемещение",
+                (
+                    ("/spawn", "Вернуться на защищённый спавн Верхнего мира."),
+                    (
+                        "/rtp",
+                        "Переместиться в случайную безопасную точку Верхнего мира. "
+                        "Пауза между телепортами составляет минуту.",
+                    ),
+                    (
+                        "/tpa Alex",
+                        "Попросить игрока Alex разрешить телепортацию к нему.",
+                    ),
+                    (
+                        "/tpaccept",
+                        "Принять последний запрос, чтобы игрок переместился к вам.",
+                    ),
+                    ("/tpdeny", "Отклонить последний запрос."),
+                    ("/back", "Вернуться к предыдущему месту, если оно доступно."),
+                ),
+            ),
+        ),
+    ),
+    "pumpkin": CHUNK_CLAIM_GUIDE,
 }

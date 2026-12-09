@@ -14,7 +14,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from launcher.horizon_profile import HORIZON
 from launcher.memory import MemorySnapshot, Preferences
+from launcher.pack.player_guides import PACK_GUIDES
 from launcher.pumpkin_preview import PUMPKIN
 from launcher.skin_view import SkinView
 from launcher.ui.player_guide import PlayerGuideDialog
@@ -37,11 +39,14 @@ class Dashboard(QWidget):
         instance_directory: Callable[[str], Path] | None = None,
         preview: ServerProfile | None = None,
         include_pumpkin: bool = False,
+        include_horizon: bool = False,
     ) -> None:
         super().__init__()
         self.preferences = preferences or Preferences()
         self._instance_directory = instance_directory
         self._profiles = (preview,) if preview is not None else tuple(load_profiles())
+        if include_horizon and preview is None:
+            self._profiles += (HORIZON,)
         if include_pumpkin and preview is None:
             self._profiles += (PUMPKIN,)
         machine = machine or MemorySnapshot.read()
@@ -58,7 +63,9 @@ class Dashboard(QWidget):
         header.addStretch()
         self.guide_button = QPushButton("Памятка игрока")
         self.guide_button.setObjectName("openPlayerGuide")
-        self.guide_button.setVisible(preview is None)
+        self.guide_button.setVisible(
+            any(profile.id in PACK_GUIDES for profile in self._profiles)
+        )
         self.guide_button.clicked.connect(self._show_guide)
         header.addWidget(self.guide_button)
         packs.addLayout(header)
