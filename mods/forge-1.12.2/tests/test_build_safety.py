@@ -10,7 +10,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import Mock, call, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from archive_format import entry, ordered
 from fetch_inputs import ensure_input
@@ -92,6 +92,30 @@ class BuildSafetyTests(unittest.TestCase):
         )
         self.assertEqual(result.read_bytes(), self.data)
         self.assertEqual([p.name for p in self.root.iterdir()], ["input.jar"])
+
+    def test_interrupted_download_retries_from_an_empty_file(self):
+        partial = Mock(wraps=Response(), spec=Response)
+        partial.__enter__ = Mock(return_value=partial)
+        partial.__exit__ = Mock(return_value=False)
+        partial.read.side_effect = [b"partial input", TimeoutError()]
+        opener = Mock(side_effect=[partial, Response(self.data)])
+        with patch("fetch_inputs.time.sleep") as sleep:
+            result = ensure_input("compiler", self.root, self.pins, opener=opener)
+        self.assertEqual(result.read_bytes(), self.data)
+        self.assertEqual(list(self.root.iterdir()), [result])
+        sleep.assert_called_once_with(2)
+
+    def test_connection_timeout_retries_are_bounded(self):
+        opener = Mock(side_effect=URLError(TimeoutError()))
+        with (
+            patch("fetch_inputs.time.sleep") as sleep,
+            self.assertRaises(URLError) as failure,
+        ):
+            ensure_input("compiler", self.root, self.pins, opener=opener)
+        self.assertEqual(opener.call_count, 3)
+        self.assertIn("Dependency: input.jar", failure.exception.__notes__)
+        self.assertEqual(sleep.call_args_list, [call(2), call(5)])
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def _download_error(self, status, retry_after):
         headers = {} if retry_after is None else {"Retry-After": retry_after}
