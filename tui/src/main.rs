@@ -172,12 +172,14 @@ impl Pending {
                 "invites" => "Загружаем приглашения",
                 "backup-status" | "backups" => "Читаем резервные копии",
                 "backup-create" => "Создаём и проверяем резервную копию",
+                "server-start" => "Запускаем сервер и ждём игровое подключение",
+                "server-stop" => "Создаём и проверяем копию перед остановкой",
                 _ => "Обновляем список игроков",
             },
         };
         let overview = matches!(&request, Request::Overview(..));
         let mutating = matches!(&request, Request::WorldReset(a) if a.mutating())
-            || matches!(&request, Request::Console { command, .. } if matches!(command.as_str(), "save" | "backup-create"))
+            || matches!(&request, Request::Console { command, .. } if matches!(command.as_str(), "save" | "backup-create" | "server-start" | "server-stop"))
             || matches!(&request, Request::Moderation(..) | Request::Invite);
         let cancel = Arc::new(AtomicBool::new(false));
         let c = cancel.clone();
@@ -496,6 +498,20 @@ fn interactive(
                                 });
                             }
                         }
+                        Ok(Reply::Console(v))
+                            if matches!(v.command.as_str(), "server-start" | "server-stop") =>
+                        {
+                            app.failed = !v.ok;
+                            let message = if v.ok {
+                                v.output
+                            } else if v.error.as_deref() == Some("backup_failed") {
+                                "Создать проверенную копию не удалось. Команда остановки не отправлена.".into()
+                            } else {
+                                "Состояние сервера не подтверждено. Обновите обзор.".into()
+                            };
+                            next_refresh = Instant::now();
+                            app.show_detail(format!("{} · {message}", v.server_id.to_uppercase()));
+                        }
                         Ok(Reply::Console(v)) => {
                             app.failed = !v.ok;
                             if matches!(v.command.as_str(), "roster" | "backup-status") {
@@ -751,7 +767,9 @@ fn interactive(
                     _ => {}
                 }
             } else if let Some(
-                Confirmation::Invitation { approved } | Confirmation::Exit { approved },
+                Confirmation::Invitation { approved }
+                | Confirmation::Exit { approved }
+                | Confirmation::Power { approved, .. },
             ) = app.confirm.as_mut()
             {
                 match key.code {
@@ -761,14 +779,24 @@ fn interactive(
                     KeyCode::Enter => {
                         let approved = *approved;
                         let confirmation = app.confirm.take();
-                        if approved && matches!(confirmation, Some(Confirmation::Exit { .. })) {
-                            return Ok(());
-                        }
                         if approved {
                             drop(pending.take());
                             app.failed = false;
-                            app.show_detail("Создаётся приглашение…".into());
-                            request = Some(Request::Invite);
+                            match confirmation {
+                                Some(Confirmation::Exit { .. }) => return Ok(()),
+                                Some(Confirmation::Power { server, start, .. }) => {
+                                    request = Some(Request::Console {
+                                        server,
+                                        command: if start { "server-start" } else { "server-stop" }
+                                            .into(),
+                                    });
+                                }
+                                Some(Confirmation::Invitation { .. }) => {
+                                    app.show_detail("Создаётся приглашение…".into());
+                                    request = Some(Request::Invite);
+                                }
+                                None => {}
+                            }
                         }
                     }
                     _ => {}
@@ -903,6 +931,19 @@ fn interactive(
                             && !app.demo =>
                     {
                         app.confirm = Some(Confirmation::Invitation { approved: false });
+                    }
+                    KeyCode::Char(key @ ('a' | 'x'))
+                        if app.server_view
+                            && pending.as_ref().is_none_or(|work| !work.mutating)
+                            && !app.demo =>
+                    {
+                        if let Some(server) = app.server() {
+                            app.confirm = Some(Confirmation::Power {
+                                server: server.into(),
+                                start: key == 'a',
+                                approved: false,
+                            });
+                        }
                     }
                     KeyCode::Char('w')
                         if app.server_view

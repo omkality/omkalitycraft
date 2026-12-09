@@ -1,3 +1,4 @@
+import json
 import os
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -6,12 +7,43 @@ import pytest
 
 from omk.accounts.drasl import DraslClient, DraslError
 from omk.game import project_moderation as moderation
+from omk.labs.recovery.recovery_console import ConsoleConfig
+from omk.owner.horizon_console import ADAPTER as HORIZON
 from omk.owner.panels import owner_restrictions
 from tests.fixtures.unit.game.project_moderation import UUID, project
 
 __all__ = ["UUID", "project"]
 
 OTHER = "32345678-1234-4234-8234-123456789abc"
+
+
+def test_horizon_receives_project_restrictions_and_confirms_its_revision(
+    project, tmp_path, monkeypatch
+):
+    endpoint = ConsoleConfig(25876, adapter=HORIZON)
+    config = SimpleNamespace(
+        private=project.root,
+        servers={"horizon": tmp_path},
+        game_consoles={"horizon": endpoint},
+    )
+    expiry = 1_800_000_600
+    store, _ = moderation._read(project.root)
+    entry = moderation.Restriction(
+        "mute", UUID, "FirstJoin", expiry - 600, expiry, "Test"
+    )
+    monkeypatch.setattr(moderation, "_read", lambda _: (store, {("mute", UUID): entry}))
+    expected_receipt = tmp_path / "project-moderation.applied.json"
+
+    def game_confirms(path, expected):
+        assert path == expected_receipt
+        projection = json.loads((tmp_path / "project-moderation.json").read_bytes())
+        assert projection == {**expected, "bans": {}, "mutes": {UUID: expiry}}
+        return True
+
+    monkeypatch.setattr(moderation, "_game_has_revision", game_confirms)
+    result = SimpleNamespace(unreachable=[])
+    moderation._sync_games(config, result)
+    assert result.unreachable == []
 
 
 def test_one_record_covers_player_absent_from_other_server_and_unban(project):

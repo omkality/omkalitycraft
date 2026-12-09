@@ -1,4 +1,4 @@
-"""Cold archives for the explicitly managed Pumpkin service."""
+"""Verified world archives for the explicitly managed Pumpkin service."""
 
 import hashlib
 import re
@@ -10,7 +10,9 @@ from omk.backups.stopped_world_backup import inventory
 from omk.deployment.ingress import operations_clear
 from omk.owner import admin_backups, hourly_backups
 from omk.owner.admin import AdminError
+from omk.owner.admin_maintenance import game_credential
 from omk.owner.cold_world_reset import systemctl as _systemctl
+from omk.owner.game_adapter import menu_action
 from omk.shared.fs import resolved
 
 DATA = "plugins/data/omkality-utilities"
@@ -108,6 +110,34 @@ def create_stopped(config, server, verify_stopped):
         lambda _phase: None,
         verify_stopped,
         read_input=_input,
+    )
+
+
+def create_live(config, server, service, invocation, progress):
+    """Verify a new save and archive without requesting a shutdown."""
+    root = config.servers[server]
+    world = root / "world"
+    level = world / "level.dat"
+
+    def verify_running():
+        if active_invocation(service, root) != invocation:
+            raise AdminError("Pumpkin перезапустился во время копирования.")
+
+    verify_running()
+    endpoint, token = game_credential(config, server)
+    regular_file(level)
+    previous_write = level.stat().st_mtime_ns
+    previous_log = invocation_log(invocation).splitlines()
+    menu_action(endpoint, token, "save", root, None)
+    latest_log = invocation_log(invocation)
+    if previous_log:
+        latest_log = latest_log.rpartition(previous_log[-1])[-1]
+    if level.stat().st_mtime_ns <= previous_write or "ERROR" in latest_log:
+        raise AdminError("Pumpkin не подтвердил сохранение мира.")
+    folder = hourly_backups._path(config, server)
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    return hourly_backups._package(
+        world, folder, progress, verify_running, read_input=_input
     )
 
 

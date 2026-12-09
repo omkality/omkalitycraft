@@ -1,0 +1,20 @@
+--- a/crates/horizon-mod-vocab/src/wire/wire_types.rs
++++ b/crates/horizon-mod-vocab/src/wire/wire_types.rs
+@@ -737,6 +737,16 @@
+         out.put(&self.slot());
+     }
+     fn take(input: &mut Reader<'_>) -> Result<Self, WireError> {
+-        Self::from_slot(input.take()?).ok_or(WireError::Invalid("unknown ticket controller"))
++        let slot = input.take()?;
++        #[cfg(target_arch = "wasm32")]
++        {
++            // The guest carries the opaque registration result. The host checks
++            // both the registered slot and calling mod whenever it is used.
++            Ok(Self { slot })
++        }
++        #[cfg(not(target_arch = "wasm32"))]
++        {
++            Self::from_slot(slot).ok_or(WireError::Invalid("unknown ticket controller"))
++        }
+     }
+ }

@@ -467,6 +467,8 @@ impl Backend {
                             | "backup-status"
                             | "backups"
                             | "backup-create"
+                            | "server-start"
+                            | "server-stop"
                     )
                 {
                     return Err("Неверная команда".into());
@@ -476,11 +478,20 @@ impl Backend {
                     command.arg("--confirm-save");
                 } else if action == "backup-create" {
                     command.arg("--confirm-backup");
+                } else if matches!(action.as_str(), "server-start" | "server-stop") {
+                    command.arg("--confirm-power");
                 }
             }
         }
         let timeout = match &request {
-            Request::Console { command, .. } if command == "backup-create" => 3600,
+            Request::Console { command, .. }
+                if matches!(
+                    command.as_str(),
+                    "backup-create" | "server-start" | "server-stop"
+                ) =>
+            {
+                3600
+            }
             Request::WorldReset(a) if a.mutating() => 24 * 60 * 60,
             Request::Moderation(action, _) if action.permanent_ban() => 120,
             Request::Moderation(..) => 25,

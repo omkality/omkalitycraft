@@ -9,7 +9,7 @@ COPY omk/__init__.py omk/
 COPY omk/accounts/__init__.py omk/accounts/drasl.py omk/accounts/
 COPY omk/game/__init__.py omk/game/minecraft_status.py omk/game/
 COPY omk/observability/__init__.py omk/observability/diagnostics.py omk/observability/incidents.py omk/observability/report_store.py omk/observability/
-COPY omk/shared/__init__.py omk/shared/content_policy.py omk/shared/fs.py omk/shared/
+COPY omk/shared/__init__.py omk/shared/content_policy.py omk/shared/fs.py omk/shared/server_state.py omk/shared/
 ENV PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001
 CMD [".venv/bin/python", "-m", "api"]

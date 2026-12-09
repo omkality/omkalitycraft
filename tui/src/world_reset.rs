@@ -134,7 +134,7 @@ impl Receipt {
         let value: Self = serde_json::from_slice(raw).map_err(|_| "Неверный ответ вайпа")?;
         let cold = matches!(
             value.mode.as_deref(),
-            Some("pumpkin-dimension" | "forge120-dimension")
+            Some("pumpkin-dimension" | "forge120-dimension" | "horizon-dimension")
         );
         if value.schema_version != 1
             || value.action != "owner.world-reset"

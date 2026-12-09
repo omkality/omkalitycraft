@@ -416,9 +416,14 @@ impl ConsoleResult {
                     | "backup-status"
                     | "backups"
                     | "backup-create"
+                    | "server-start"
+                    | "server-stop"
             )
             || !matches!(v.effect.as_str(), "none" | "unknown")
-            || (!matches!(command, "save" | "backup-create") && v.effect != "none")
+            || (!matches!(
+                command,
+                "save" | "backup-create" | "server-start" | "server-stop"
+            ) && v.effect != "none")
             || if matches!(command, "backups" | "backup-create") && v.ok {
                 !v.backups.as_ref().is_some_and(|rows| {
                     rows.len() <= 6
@@ -450,7 +455,10 @@ impl ConsoleResult {
             } else {
                 !v.output.is_empty()
                     || !v.error.as_deref().is_some_and(|e| {
-                        matches!(e, "invalid_configuration" | "console_unavailable")
+                        matches!(
+                            e,
+                            "invalid_configuration" | "console_unavailable" | "backup_failed"
+                        )
                     })
             }
         {

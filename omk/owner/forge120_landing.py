@@ -28,6 +28,22 @@ FLOOR = {
 }
 
 
+def _palette(states):
+    kind, entries = value(states, "palette", 9)
+    if kind == 8:
+        return [entry.value for entry in entries]
+    if kind == 10:
+        return [
+            value(
+                entry.value,
+                next((key for key in ("Name", "id", "") if key in entry.value), ""),
+                8,
+            )
+            for entry in entries
+        ]
+    raise ValueError("Invalid modern Anvil block palette")
+
+
 def _chunk(world, cx, cz):
     path = world / "region" / f"r.{cx // 32}.{cz // 32}.mca"
     if not path.exists() and not path.is_symlink():
@@ -50,7 +66,7 @@ def _chunk(world, cx, cz):
         if "block_states" not in section:
             continue
         states = value(section, "block_states", 10)
-        palette = [value(block, "Name", 8) for block in compounds(states, "palette")]
+        palette = _palette(states)
         if not palette or len(palette) > 4096:
             raise ValueError("Invalid Forge block palette")
         words = value(states, "data", 12) if len(palette) > 1 else ()
@@ -80,15 +96,23 @@ def _select(world):
     bx, bz, width = [
         value(data, key, 6) for key in ("BorderCenterX", "BorderCenterZ", "BorderSize")
     ]
+    if value(data, "BorderSizeLerpTime", 4) != 0:
+        raise ValueError("The world border is moving")
+    return find_surface(world, (sx, sy, sz), (bx, bz, width))
+
+
+def find_surface(terrain, spawn, border):
+    """Read a dry, solid and unobstructed landing from modern Anvil terrain."""
+    sx, sy, sz = spawn
+    bx, bz, width = border
     if (
         max(abs(sx), abs(sz)) > 29_999_900
         or not -64 <= sy <= 319
         or not all(math.isfinite(x) for x in (bx, bz, width))
         or not 1 <= width <= 60_000_000
-        or value(data, "BorderSizeLerpTime", 4) != 0
     ):
-        raise ValueError("Unsupported Forge world spawn or border")
-    chunk = cache(lambda cx, cz: _chunk(world, cx, cz))
+        raise ValueError("Unsupported world spawn or border")
+    chunk = cache(lambda cx, cz: _chunk(terrain, cx, cz))
     heights = sorted(range(-63, 319), key=lambda y: abs(y - sy))
     for distance in range(13):
         for dx in range(-distance, distance + 1):

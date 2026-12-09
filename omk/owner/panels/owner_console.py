@@ -14,6 +14,7 @@ from omk.game.project_permanent_bans import (
     USERS,
     load as load_permanent_bans,
 )
+from omk.owner import server_power
 from omk.owner.admin import (
     _client,
     _credential,
@@ -22,6 +23,7 @@ from omk.owner.admin import (
 )
 from omk.owner.admin_maintenance import game_credential
 from omk.owner.game_adapter import FORGE_ACTIONS, is_pumpkin, menu_action, player_roster
+from omk.owner.horizon_console import is_horizon
 from omk.owner.owner_result import ServerId
 from omk.owner.panels import owner_backups
 
@@ -58,11 +60,15 @@ class ConsoleResult(BaseModel):
         "backup-status",
         "backups",
         "backup-create",
+        "server-start",
+        "server-stop",
     ]
     ok: bool
     effect: Literal["none", "unknown"]
     output: str = Field(default="", max_length=MAX_ROSTER_LENGTH)
-    error: Literal["invalid_configuration", "console_unavailable"] | None = None
+    error: (
+        Literal["invalid_configuration", "console_unavailable", "backup_failed"] | None
+    ) = None
     invitations: list[InvitationEntry] | None = Field(
         default=None, exclude_if=lambda rows: rows is None
     )
@@ -153,7 +159,8 @@ def _simple_backups(config, server):
 
 def _view(config, action, server):
     if action == "backup-status":
-        if is_pumpkin(config.game_consoles.get(server)):
+        endpoint = config.game_consoles.get(server)
+        if is_pumpkin(endpoint) or is_horizon(endpoint):
             entries = owner_backups.inventory(config, server)
             return (
                 "\n".join(
@@ -194,8 +201,32 @@ def _nickname_list(names: set[str]) -> str:
     return "\n".join(sorted(names, key=lambda name: (name.casefold(), name)))
 
 
+def _power(path, server, action, confirmed):
+    reply = {"server_id": server, "command": action, "ok": False, "effect": "none"}
+    try:
+        config = load_operator_config(path)
+        if confirmed is not True or server not in config.servers:
+            raise ValueError
+    except Exception:
+        reply["error"] = "invalid_configuration"
+    else:
+        try:
+            output = server_power.change(config, server, action)
+            reply.update(ok=True, output=output)
+        except server_power.BackupFailed:
+            reply["error"] = "backup_failed"
+        except Exception:
+            reply.update(error="console_unavailable", effect="unknown")
+    return ConsoleResult(**reply).model_dump(mode="json")
+
+
 def run(path, server, action, *, confirmed=False):
     """Return fixed private owner console output or a project account view."""
+    handler = _power if action in server_power.ACTIONS else _console
+    return handler(path, server, action, confirmed)
+
+
+def _console(path, server, action, confirmed):
     effect = "none"
     try:
         config = load_operator_config(path)

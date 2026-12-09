@@ -138,6 +138,7 @@ def _error_tail(log):
         and "GuiNewChat" not in line
         and (
             re.match(r"\s*(at |Caused by: |Suppressed: )", line)
+            or "panicked at" in line
             or re.search(
                 r"\b(?:[A-Za-z0-9_.]*(?:Exception|Error)|FATAL|OutOfMemory)\b", line
             )
@@ -145,12 +146,23 @@ def _error_tail(log):
     )[-32768:]
 
 
-def crash_fingerprints(root, folder):
-    paths = _files(
+def _game_crashes(root, folder):
+    def is_report(name):
+        return bool(re.fullmatch(r"crash-[\w.-]+\.txt", name))
+
+    return _files(
         folder / "crash-reports",
         root,
-        lambda n: bool(re.fullmatch(r"crash-[\w.-]+\.txt", n)),
+        is_report,
+    ) + _files(
+        folder / "horizon-home" / "crash-reports",
+        root,
+        is_report,
     )
+
+
+def crash_fingerprints(root, folder):
+    paths = _game_crashes(root, folder)
     paths += _files(
         folder, root, lambda n: bool(re.fullmatch(r"hs_err_pid\d+\.log", n))
     )
@@ -176,11 +188,7 @@ def capture_incident(
     process_running=False,
     incident_id=None,
 ):
-    crashes = _files(
-        folder / "crash-reports",
-        root,
-        lambda n: bool(re.fullmatch(r"crash-[\w.-]+\.txt", n)),
-    )
+    crashes = _game_crashes(root, folder)
     native = _files(
         folder, root, lambda n: bool(re.fullmatch(r"hs_err_pid\d+\.log", n))
     )

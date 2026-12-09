@@ -19,3 +19,4 @@
 !omk/shared/__init__.py
 !omk/shared/content_policy.py
 !omk/shared/fs.py
+!omk/shared/server_state.py

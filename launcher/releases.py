@@ -16,6 +16,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from packaging.version import Version
 
+from launcher.horizon_profile import (
+    HORIZON,
+    HORIZON_MINIMUM,
+    horizon_address,
+    horizon_programs,
+)
 from launcher.pack.client_policy import JOURNEYMAP_PREFERENCES_CONFIGS, ClientDefaults
 from launcher.pumpkin_preview import PREVIEW_MINIMUM, PUMPKIN, VANILLA_MAIN
 from launcher.version import VERSION
@@ -229,8 +235,9 @@ class Release:
             generation = _pack_generation(payload)
             loader = payload["loader"]
             if (
-                loader not in ("forge", "vanilla")
+                loader not in ("forge", "vanilla", "horizon")
                 or payload["platform"] not in PLATFORMS
+                or (payload["pack_id"] == HORIZON.id) != (loader == "horizon")
             ):
                 raise ValueError
             if loader == "vanilla" and (
@@ -256,20 +263,10 @@ class Release:
             files = tuple(Artifact(**file) for file in payload["files"])
             names = _validate_artifacts(files)
             launch = payload["launch"]
-            _validate_jvm_args(launch.get("jvm_args", []))
-            defaults = ClientDefaults.parse(launch.get("client_defaults", {}))
-            _require_default_capabilities(launch.get("client_defaults", {}), minimum)
-            for name in defaults.resourcepacks:
-                path = (
-                    "resourcepacks/"
-                    + name
-                    + ("" if name.endswith(".zip") else "/pack.mcmeta")
-                )
-                if path.casefold() not in names:
-                    raise ValueError
-            _validate_launch_paths(launch, names, minimum, loader)
-            safe_path(launch["natives"])
-            safe_path(launch["assets"])
+            if loader == "horizon":
+                _validate_horizon(payload, launch, names, minimum, generation)
+            else:
+                _validate_java(launch, names, minimum, loader)
             return cls(
                 payload["pack_id"],
                 payload["version"],
@@ -286,6 +283,54 @@ class Release:
             raise ReleaseError(
                 "Описание сборки повреждено или не поддерживается."
             ) from None
+
+
+def _validate_horizon(
+    payload: dict[str, Any],
+    launch: dict[str, Any],
+    names: set[str],
+    minimum: str | None,
+    generation: int | None,
+) -> None:
+    binary, preparer, java = horizon_programs(payload["platform"])
+    if (
+        payload["pack_id"] != HORIZON.id
+        or payload["minecraft"] != HORIZON.minecraft
+        or generation is None
+        or minimum is None
+        or Version(minimum) < Version(HORIZON_MINIMUM)
+        or set(launch) != {"server"}
+        or not {
+            binary,
+            preparer,
+            java,
+            "horizon/version.json",
+            "horizon/research-lock.json",
+        }
+        <= names
+    ):
+        raise ValueError("Invalid signed Horizon release")
+    horizon_address(launch["server"])
+
+
+def _validate_java(
+    launch: dict[str, Any],
+    names: set[str],
+    minimum: str | None,
+    loader: str,
+) -> None:
+    _validate_jvm_args(launch.get("jvm_args", []))
+    defaults = ClientDefaults.parse(launch.get("client_defaults", {}))
+    _require_default_capabilities(launch.get("client_defaults", {}), minimum)
+    for name in defaults.resourcepacks:
+        path = (
+            "resourcepacks/" + name + ("" if name.endswith(".zip") else "/pack.mcmeta")
+        )
+        if path.casefold() not in names:
+            raise ValueError("Missing signed resource pack")
+    _validate_launch_paths(launch, names, minimum, loader)
+    safe_path(launch["natives"])
+    safe_path(launch["assets"])
 
 
 def _validate_launch_paths(

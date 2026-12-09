@@ -1,0 +1,28 @@
+[Unit]
+Description=OmkalityCraft Horizon (%i)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=15min
+StartLimitBurst=2
+
+[Service]
+Type=exec
+User=omk-horizon
+Group=omk-horizon
+WorkingDirectory=/srv/omkalitycraft-games/%i
+Environment=TZ=UTC
+EnvironmentFile=/etc/omkalitycraft/horizon/%i.env
+ExecStart=/opt/omkalitycraft-horizon/current/horizon-server --dir /srv/omkalitycraft-games/%i run
+KillMode=mixed
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/omkalitycraft-games/%i
+
+[Install]
+WantedBy=multi-user.target

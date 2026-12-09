@@ -163,6 +163,26 @@ class BuildSafetyTests(unittest.TestCase):
         self.assertEqual(opener.call_count, 2)
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_pinned_fallback_keeps_the_same_digest_after_rate_limit(self):
+        fallback = "https://alternate.invalid/input.jar"
+        self.pins["compiler"]["download_fallback"] = fallback
+        for data in (self.data, b"wrong artifact"):
+            opener = Mock(side_effect=[self._download_error(429, "31"), Response(data)])
+            with (
+                self.subTest(data=data),
+                tempfile.TemporaryDirectory(dir=self.root) as cache,
+            ):
+                if data == self.data:
+                    path = ensure_input("compiler", cache, self.pins, opener=opener)
+                    self.assertEqual(path.read_bytes(), self.data)
+                else:
+                    with self.assertRaisesRegex(
+                        ValueError, "Downloaded dependency hash mismatch"
+                    ):
+                        ensure_input("compiler", cache, self.pins, opener=opener)
+                    self.assertEqual(list(Path(cache).iterdir()), [])
+                self.assertEqual(opener.call_args_list[-1].args[0].full_url, fallback)
+
     @unittest.skipUnless(os.name == "posix", "POSIX bind-mount permission contract")
     def test_public_compile_input_is_readable_across_container_users(self):
         result = ensure_input(

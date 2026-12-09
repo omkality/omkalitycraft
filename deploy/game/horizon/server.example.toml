@@ -1,0 +1,26 @@
+[server]
+motd = "OmkalityCraft | Horizon"
+bind = "127.0.0.1"
+port = 25575
+max_players = 50
+online_mode = true
+# Drasl verifies the project account, which is created only through invitations.
+whitelist = false
+view_distance = 24
+simulation_distance = 10
+
+[world]
+name = "world"
+game_mode = "survival"
+difficulty = "hard"
+
+[backups]
+every = "24h"
+keep = 6
+
+[api]
+bind = "127.0.0.1:8131"
+allow_public = false
+
+[updates]
+keep = 2

@@ -5,8 +5,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QThreadPool, Signal, Slot
 
+from launcher import horizon_game
 from launcher.accounts import AccountService
-from launcher.game import GameProcess, GameRunner
+from launcher.game import GameProcess, GameRunner, _java_environment
+from launcher.horizon_profile import HORIZON
 from launcher.install import InstallCancelled, Installer, Progress
 from launcher.releases import Release
 from launcher.tasks import Task
@@ -72,8 +74,20 @@ class InstallController(QObject):
                 raise InstallCancelled("Загрузка приостановлена")
             self.runner.ensure_stopped(release)
             release, folder = self.installer.install_current(
-                release, task.signals.progress.emit, clean_mods=True
+                release, task.signals.progress.emit, clean_mods=pack_id != HORIZON.id
             )
+            if pack_id == HORIZON.id:
+                task.signals.progress.emit(Progress("Готовим ресурсы Horizon", 0, 0))
+                horizon_game.prepare(
+                    self.installer.root,
+                    release,
+                    folder,
+                    _java_environment(self.installer.root),
+                    self.installer.cancel,
+                    lambda stage, done, total: task.signals.progress.emit(
+                        Progress(stage, done, total)
+                    ),
+                )
             game = None
             if play:
                 task.signals.progress.emit(Progress("Проверяем игровой вход", 0, 0))

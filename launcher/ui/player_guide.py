@@ -358,7 +358,7 @@ class PlayerGuideDialog(QDialog):
         return _page(*blocks)
 
     def _claims(self, profile: ServerProfile, guide: PackGuide) -> QScrollArea:
-        blocks: list[QWidget] = [_text("Приваты и прогрузка чанков", size=22)]
+        blocks: list[QWidget] = [_text(guide.claims_title, size=22)]
         if guide.claim_steps:
             return _page(
                 *blocks,
@@ -369,7 +369,7 @@ class PlayerGuideDialog(QDialog):
                         for title, detail in guide.claim_steps
                     )
                 ),
-                _rows("Лимиты и доступ", guide.claims),
+                _rows(guide.claims_actions_title, guide.claims),
             )
         button = _guide_picture(
             f"{profile.id}-inventory.png",

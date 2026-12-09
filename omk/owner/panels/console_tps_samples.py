@@ -12,7 +12,8 @@ from omk.owner.admin import (
     _write_private,
     load_operator_config,
 )
-from omk.owner.game_adapter import is_pumpkin, pumpkin_ticks
+from omk.owner.game_adapter import is_pumpkin, menu_action, pumpkin_ticks
+from omk.owner.horizon_console import is_horizon
 from omk.owner.panels.owner_console import game_credential
 from omk.owner.panels.owner_metrics import forge_tps_reading
 
@@ -57,11 +58,14 @@ def sample(config, server):
     """Append a fresh game measurement and atomically retire old values."""
     path = _file(config, server)
     endpoint, password = game_credential(config, server)
-    reading = (
-        pumpkin_ticks(config.servers[server])
-        if is_pumpkin(endpoint)
-        else forge_tps_reading(command(endpoint, password, "forge tps", timeout=2))
-    )
+    if is_pumpkin(endpoint):
+        reading = pumpkin_ticks(config.servers[server])
+    elif is_horizon(endpoint):
+        reading = forge_tps_reading(
+            menu_action(endpoint, password, "tps", config.servers[server], command)
+        )
+    else:
+        reading = forge_tps_reading(command(endpoint, password, "forge tps", timeout=2))
     if reading is None:
         raise ValueError("Game returned no overall TPS")
     stamp = int(time.time()) // 5 * 5

@@ -55,6 +55,18 @@ def _open_input(request, filename, opener):
         time.sleep(delay)
 
 
+def _download(pin, filename, opener):
+    headers = {"User-Agent": "OmkalityCraft-ModBuilder/1.0"}
+    try:
+        return _open_input(Request(pin["download"], headers=headers), filename, opener)
+    except HTTPError as error:
+        fallback = pin.get("download_fallback")
+        if error.code != 429 or fallback is None:
+            raise
+        error.close()
+        return _open_input(Request(fallback, headers=headers), filename, opener)
+
+
 def ensure_input(name, cache, pins, *, opener=urlopen, max_bytes=32 * 1024**2):
     """Return a verified dependency from cache or download it atomically."""
     pin = pins[name]
@@ -65,7 +77,10 @@ def ensure_input(name, cache, pins, *, opener=urlopen, max_bytes=32 * 1024**2):
         or not filename.endswith(".jar")
     ):
         raise ValueError("Noncanonical dependency filename")
-    if not pin["download"].startswith("https://"):
+    fallback = pin.get("download_fallback")
+    if not pin["download"].startswith("https://") or (
+        fallback is not None and not fallback.startswith("https://")
+    ):
         raise ValueError("Dependency must use HTTPS")
     cache = Path(cache).absolute()
     if cache.is_symlink() or cache.is_junction():
@@ -85,10 +100,7 @@ def ensure_input(name, cache, pins, *, opener=urlopen, max_bytes=32 * 1024**2):
         ) as output:
             temporary = Path(output.name)
             digest, size = hashlib.sha256(), 0
-            request = Request(
-                pin["download"], headers={"User-Agent": "OmkalityCraft-ModBuilder/1.0"}
-            )
-            with _open_input(request, filename, opener) as response:
+            with _download(pin, filename, opener) as response:
                 if not response.geturl().startswith("https://"):
                     raise ValueError("Insecure dependency redirect")
                 while block := response.read(64 * 1024):
