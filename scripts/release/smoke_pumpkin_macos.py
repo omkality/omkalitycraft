@@ -12,11 +12,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import uuid4
 
 from launcher.game import GameRunner
 from launcher.install import Installer, ReleaseClient, current_platform
-from launcher.releases import read_release
+from launcher.releases import Release, read_release
 from launcher.session import Session
 from omk.accounts.drasl import DraslClient
 from omk.distribution.publish import build_release, signing_key
@@ -116,6 +117,7 @@ def _pack(archive: Path, stage: Path) -> tuple[Path, dict]:
         loader="vanilla",
         launch=launch,
         key=signing_key(stage / "lab-key.pem", local_keys),
+        minimum_launcher_version=original.minimum_launcher_version,
         generation=1,
     )
     if signed["manifest"]["files"] != original.envelope["manifest"]["files"]:
@@ -220,8 +222,17 @@ def main() -> None:
     parser.add_argument("--pumpkin", required=True, type=Path)
     parser.add_argument("--drasl", required=True, type=Path)
     parser.add_argument("--drasl-data", required=True, type=Path)
+    parser.add_argument("--launcher-version", required=True)
     args = parser.parse_args()
-    with TemporaryDirectory(prefix="omk-pumpkin-macos-") as directory:
+    check_version = Release.require_launcher
+
+    def require_candidate(release: Release) -> None:
+        check_version(release, args.launcher_version)
+
+    with (
+        TemporaryDirectory(prefix="omk-pumpkin-macos-") as directory,
+        patch.object(Release, "require_launcher", require_candidate),
+    ):
         _play(
             args.archive.resolve(),
             args.pumpkin.resolve(),
