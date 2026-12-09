@@ -98,7 +98,9 @@ def ensure_input(name, cache, pins, *, opener=urlopen, max_bytes=32 * 1024**2):
         try:
             return _download_verified(name, target, pin, opener, max_bytes)
         except (TimeoutError, URLError) as error:
-            if isinstance(error, URLError) and not isinstance(error.reason, TimeoutError):
+            if isinstance(error, URLError) and not isinstance(
+                error.reason, TimeoutError
+            ):
                 raise
             error.add_note(f"Dependency: {filename}")
             if delay is None:
