@@ -9,10 +9,10 @@ StartLimitBurst=2
 Type=exec
 User=omk-horizon
 Group=omk-horizon
-WorkingDirectory=/srv/omkalitycraft/horizon/%i
+WorkingDirectory=/srv/omkalitycraft-games/%i
 Environment=TZ=UTC
 EnvironmentFile=/etc/omkalitycraft/horizon/%i.env
-ExecStart=/opt/omkalitycraft-horizon/current/horizon-server --dir /srv/omkalitycraft/horizon/%i run
+ExecStart=/opt/omkalitycraft-horizon/current/horizon-server --dir /srv/omkalitycraft-games/%i run
 KillMode=mixed
 TimeoutStopSec=150
 Restart=on-failure
@@ -22,7 +22,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/srv/omkalitycraft/horizon/%i
+ReadWritePaths=/srv/omkalitycraft-games/%i
 
 [Install]
 WantedBy=multi-user.target

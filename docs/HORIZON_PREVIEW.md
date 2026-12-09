@@ -24,6 +24,7 @@ Horizon выше Pumpkin. В подписанном профиле указан�
 ## Служба и общие операции
 
 Используйте [шаблон службы](../deploy/game/horizon/omk-horizon@.service).
+Каталог `/srv/omkalitycraft-games/horizon` принадлежит пользователю службы.
 Рабочий каталог в настройках владельца должен совпадать с каталогом службы.
 В `HORIZON_API_DISCOVERY` задайте публичный HTTPS-адрес маршрута
 `/launcher/horizon/discovery` на origin авторизации. На API задайте
