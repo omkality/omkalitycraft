@@ -478,6 +478,14 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    fn hears_projectile_impacts(
+        &self,
+        _: &dyn mod_api::Host,
+        event: &mut mod_api::HearsProjectileImpactsEvent,
+    ) {
+        event.hears = true;
+    }
+
     fn projectile_impact(
         &self,
         host: &mut dyn ServerHost,
