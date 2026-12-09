@@ -27,6 +27,8 @@ fn project_overview_puts_a_space_between_pumpkin_and_tps() {
     value["server_ids"] = serde_json::json!(["dj2", "pumpkin"]);
     value["selected_server"] = serde_json::json!("pumpkin");
     value["metrics"][3]["value"] = serde_json::json!(20.0);
+    value["metrics"][5]["value"] = serde_json::json!(0.0);
+    value["player_limits"] = serde_json::json!({"dj2": 20, "pumpkin": 50});
     let mut app = App::new(false);
     app.overview = Some(Overview::parse(&serde_json::to_vec(&value).unwrap()).unwrap());
     let mut terminal = Terminal::new(TestBackend::new(120, 35)).unwrap();
@@ -39,6 +41,29 @@ fn project_overview_puts_a_space_between_pumpkin_and_tps() {
         .map(|cell| cell.symbol())
         .collect::<String>();
     assert!(screen.contains("PUMPKIN 20.0 TPS"));
+    assert!(screen.contains("0 / 50 игр."));
+
+    app.server_view = true;
+    for (index, server, count) in [(0, "dj2", 20), (1, "pumpkin", 50)] {
+        value["selected_server"] = serde_json::json!(server);
+        app.selected_server = index;
+        app.overview = Some(Overview::parse(&serde_json::to_vec(&value).unwrap()).unwrap());
+        terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+        let screen = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        let compact = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(compact.contains(&format!("Игроки 0 / {count}")));
+    }
+
+    value["player_limits"]["pumpkin"] = serde_json::json!(0);
+    assert!(!parse(&value));
+    value["player_limits"] = serde_json::json!({"unknown": 50});
+    assert!(!parse(&value));
 }
 
 #[test]

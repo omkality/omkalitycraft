@@ -1,4 +1,5 @@
 use serde::{Deserialize, Deserializer};
+use std::collections::BTreeMap;
 
 fn required_option<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     d: D,
@@ -228,6 +229,8 @@ pub struct Overview {
     pub metrics: Vec<Metric>,
     #[serde(default)]
     pub game_servers: Vec<GameOverview>,
+    #[serde(default)]
+    pub player_limits: BTreeMap<String, u32>,
     #[serde(deserialize_with = "required_option")]
     pub error: Option<String>,
 }
@@ -274,6 +277,10 @@ impl Overview {
                 )
                 && value.metrics.len() <= 6
                 && valid_metrics(&value.metrics)
+                && value.player_limits.len() <= value.server_ids.len()
+                && value.player_limits.iter().all(|(server, count)| {
+                    value.server_ids.contains(server) && (1..=100_000).contains(count)
+                })
                 && (value.game_servers.is_empty()
                     || (value.game_servers.len() == value.server_ids.len()
                         && value.game_servers.iter().zip(&value.server_ids).all(

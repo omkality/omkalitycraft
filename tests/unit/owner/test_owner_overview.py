@@ -119,6 +119,39 @@ def test_result_v1_does_not_silently_change_contract(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "unsupported_action"
 
 
+def test_overview_reads_player_limits_only_for_the_tui(tmp_path, capsys, monkeypatch):
+    _, path = config(tmp_path)
+    with path.open("a", encoding="utf-8") as file:
+        file.write(
+            '\n[servers.pumpkin]\nroot = "../pumpkin"\n'
+            '[servers.cte2]\nroot = "../cte2"\n'
+        )
+    calls = []
+
+    def request(_client, method, route):
+        calls.append((method, route))
+        return {
+            "servers": {
+                "dj2": {"state": "online", "max": 20},
+                "pumpkin": {"state": "online", "max": 50},
+                "cte2": {"state": "online", "max": True},
+                "other": {"state": "online", "max": 100},
+            }
+        }
+
+    monkeypatch.setattr(view.DraslClient, "request", request)
+    args = ["admin", "--config", str(path), "overview", "--project"]
+    assert main(args) == 0
+    assert "player_limits" not in json.loads(capsys.readouterr().out)
+    assert calls == []
+
+    monkeypatch.setenv("OMK_OWNER_PLAYER_LIMITS", "1")
+    assert main(args) == 0
+    output = view.Overview.model_validate_json(capsys.readouterr().out)
+    assert output.player_limits == {"dj2": 20, "pumpkin": 50}
+    assert calls == [("GET", "/servers/status")]
+
+
 def test_schema_is_current():
     path = Path(__file__).parents[3] / "docs/contracts/owner-overview-v1.schema.json"
     assert (

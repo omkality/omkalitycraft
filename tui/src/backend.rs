@@ -442,7 +442,9 @@ impl Backend {
                 }
             }
             Request::Overview(server, _) => {
-                command.args(["overview", "--project"]);
+                command
+                    .env("OMK_OWNER_PLAYER_LIMITS", "1")
+                    .args(["overview", "--project"]);
                 if let Some(server) = server {
                     if !valid_server(server) {
                         return Err("Неверный сервер".into());
