@@ -23,9 +23,7 @@ HORIZON = ServerProfile(
     loader="horizon",
     utilities_adapter="horizon",
     status="testing",
-    description=(
-        "Клиент и сервер написаны на Rust. Профиль для проверки игры на слабых ПК."
-    ),
+    description="Клиент и сервер написаны на Rust. Подходит для слабых ПК.",
     project_url="https://playhorizon.dev/",
     version_url="https://gitlab.com/horizon-rust/horizon/-/commit/11cd4438f756aa5ed1fb90802dfde0cf7a9e38be",
     author="Horizon contributors",
@@ -36,7 +34,7 @@ HORIZON = ServerProfile(
         platforms=PlatformRequirements(windows="10 и 11, x64", linux="x64"),
         note="Лаунчер установит Java 25 для первой подготовки ресурсов.",
         recommended=HardwareTier(
-            cpu="4 потока, x86-64",
+            cpu="Core i7-7500U (пример)",
             ram_gb=8,
             graphics="Vulkan или DirectX 12",
             storage_gb=4,
