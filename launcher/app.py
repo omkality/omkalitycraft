@@ -1,9 +1,7 @@
 """Portable desktop launcher with account and installation workflows."""
 
 import errno
-import getpass
 import json
-import os
 import socket
 import sys
 from collections.abc import Callable
@@ -42,6 +40,7 @@ from launcher.accounts import (
     AuthResult,
     PasswordChanged,
 )
+from launcher.activation import activate_existing, launcher_user, listen_for_activation
 from launcher.branding import install_branding, title_header
 from launcher.controller import InstallationResult, InstallController
 from launcher.dashboard import Dashboard
@@ -806,6 +805,14 @@ class LauncherWindow(QMainWindow):
         self.hide()
         set_launcher_dock_visible(False)
 
+    def show_existing_window(self) -> None:
+        """Restore the window so the guide is available during a game."""
+        set_launcher_dock_visible(True)
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
 
 def instance_lock(data_dir: Path, name: str = "launcher.lock") -> QLockFile | None:
     data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -816,8 +823,9 @@ def instance_lock(data_dir: Path, name: str = "launcher.lock") -> QLockFile | No
 
 def _user_lock(name: str) -> socket.socket | None:
     # Reserve a loopback address without listening, so the OS releases it on exit.
-    user = str(os.getuid()) if hasattr(os, "getuid") else getpass.getuser().casefold()
-    digest = blake2s(f"OmkalityCraft/{user}".encode(), digest_size=2).digest()
+    digest = blake2s(
+        f"OmkalityCraft/{launcher_user()}".encode(), digest_size=2
+    ).digest()
     port = 20_000 + 2 * (int.from_bytes(digest) % 6000) + (name == "bootstrap.lock")
     lease = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -872,6 +880,8 @@ def run_launcher(
     try:
         lock = LauncherLocks.acquire(data_dir)
         if lock is None:
+            if activate_existing():
+                return 0
             QMessageBox.information(None, "OmkalityCraft", "Лаунчер уже открыт.")
             return 2
         service = AccountService(
@@ -892,6 +902,7 @@ def run_launcher(
     window = LauncherWindow(
         service, installer=installer, runner=GameRunner(root), status_origin=api_url
     )
+    listen_for_activation(window, window.show_existing_window)
     window.show()
     try:
         return app.exec()

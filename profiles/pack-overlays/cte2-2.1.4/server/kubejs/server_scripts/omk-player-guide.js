@@ -13,8 +13,10 @@ function omkShowGuide(player) {
     .append(Text.aqua('/spawn')).append(Text.gray(' возвращает на спавн.')))
   player.tell(Text.aqua('/tpa <ник>').append(Text.gray(' приглашает к телепорту; '))
     .append(Text.aqua('/tpaccept')).append(Text.gray(' принимает запрос. Оба игрока должны быть в Обычном мире.')))
-  player.tell(Text.gray('Приват: выберите два угла золотой мотыгой, затем ')
+  player.tell(Text.gray('Для привата щёлкните ПКМ золотой мотыгой по первому углу участка, затем по углу по диагонали.'))
+  player.tell(Text.aqua('/flan info').append(Text.gray(' покажет владельца, '))
     .append(Text.aqua('/flan menu')).append(Text.gray(' откроет настройки участка.')))
+  player.tell(Text.gray('Подробности в лаунчере, раздел «Памятка игрока» → «Приваты».'))
   player.tell(Text.aqua('/guide').append(Text.gray(' покажет эту памятку снова.')))
 }
 

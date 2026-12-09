@@ -1,11 +1,13 @@
 import threading
 from types import SimpleNamespace
 from urllib.error import URLError
+from uuid import uuid4
 
 import pytest
 from PySide6.QtCore import QObject
 
 from launcher.accounts import AccountService
+from launcher.activation import activate_existing, listen_for_activation
 from launcher.app import LauncherWindow
 from launcher.controller import InstallController
 from launcher.game import GameRunner
@@ -141,6 +143,40 @@ def test_launcher_dock_follows_the_hidden_game_lifecycle(qtbot, tmp_path, monkey
     game.diagnostics_done.set()
     window._poll_game()
     assert window.isVisible() and seen == [False, True]
+
+
+def test_reopening_during_play_shows_the_guide_without_another_game(
+    qtbot, tmp_path, monkeypatch
+):
+    endpoint = f"omk-activation-test-{uuid4().hex}"
+    monkeypatch.setattr("launcher.activation._endpoint", lambda: endpoint)
+    service = AccountService(FakeDrasl(), FileSessionStore(tmp_path / "session.json"))
+    installer = SimpleNamespace(local_state=lambda _: {"state": "not_installed"})
+    window = LauncherWindow(
+        service, installer=installer, runner=GameRunner(tmp_path), auto_restore=False
+    )
+    qtbot.addWidget(window)
+    calls = []
+    monkeypatch.setattr(window.installation, "start", lambda *a, **_: calls.append(a))
+    listen_for_activation(window, window.show_existing_window)
+    window._authenticated(service.login("test_player", "test-password"))
+    window.show()
+    window._install("dj2")
+    game = SimpleNamespace(poll=lambda: None)
+    window._installed(
+        "dj2", SimpleNamespace(game=game, release=SimpleNamespace(version="2.23.4"))
+    )
+    assert window.isHidden()
+    assert activate_existing()
+    qtbot.waitUntil(window.isVisible)
+    assert window.game is game
+    assert all(not card.action.isEnabled() for card in window.home_page.cards.values())
+    window.home_page.guide_button.click()
+    assert window.home_page._guide_dialog.isVisible()
+    window._install("cte2")
+    assert calls == [("dj2",)]
+    window.game_timer.stop()
+    window.game = None
 
 
 @pytest.mark.parametrize(

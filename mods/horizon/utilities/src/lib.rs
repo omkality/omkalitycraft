@@ -19,6 +19,7 @@ const MOD_ID: &str = "omk_utilities";
 const REQUEST_TICKS: u64 = 20 * 60;
 const MAX_HOMES: usize = 5;
 const COMMANDS: &[&str] = &[
+    "guide",
     "sethome [name:word]",
     "home [name:word]",
     "delhome [name:word]",
@@ -373,6 +374,18 @@ impl Hooks for Mod {
             return Flow::Continue;
         };
         let message = match root {
+            "guide" => {
+                for line in [
+                    "Приваты · OmkalityCraft",
+                    "Встаньте за пределами спавна и введите /claim. Приват займёт чанк 16 × 16 блоков.",
+                    "/claiminfo показывает владельца, /unclaim снимает ваш приват.",
+                    "/trust <ник> даёт доступ другу в игре, /untrust <ник> отзывает его.",
+                    "Подробности в лаунчере, раздел «Памятка игрока» → «Приваты».",
+                ] {
+                    tell(host, player, line);
+                }
+                return Flow::Cancel;
+            }
             "home" | "homes" | "sethome" | "delhome" => {
                 self.home_command(host, player, root, event.command)
             }

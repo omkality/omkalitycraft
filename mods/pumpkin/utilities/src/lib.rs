@@ -80,6 +80,7 @@ struct State {
 
 #[derive(Clone, Copy)]
 enum Action {
+    Guide,
     SetHome,
     Home,
     Homes,
@@ -247,6 +248,17 @@ impl UtilityCommand {
             "home".into()
         };
         match self.action {
+            Action::Guide => {
+                for line in [
+                    "Приваты · OmkalityCraft",
+                    "Встаньте за пределами спавна и введите /claim. Приват займёт чанк 16 × 16 блоков.",
+                    "/claiminfo показывает владельца, /unclaim снимает ваш приват.",
+                    "/trust <ник> даёт доступ другу, /untrust <ник> отзывает его.",
+                ] {
+                    player.send_system_message(TextComponent::text(line), false);
+                }
+                Ok("Подробности в лаунчере, раздел «Памятка игрока» → «Приваты».".into())
+            }
             Action::SetHome | Action::DelHome => {
                 let current = Location::player(&player);
                 let name = name.to_ascii_lowercase();
@@ -540,6 +552,7 @@ impl Plugin for Utilities {
             ..State::default()
         }));
         for (command, description, action, optional, required) in [
+            ("guide", "Как занять территорию и дать доступ", Action::Guide, false, false),
             ("sethome", "Сохранить дом", Action::SetHome, true, false),
             ("home", "Телепортироваться домой", Action::Home, true, false),
             (
