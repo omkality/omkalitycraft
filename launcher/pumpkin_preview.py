@@ -1,4 +1,4 @@
-"""Metadata for the isolated Windows preview of the Pumpkin Rust server."""
+"""Pumpkin profile metadata and configuration for its isolated preview."""
 
 from urllib.parse import urlsplit
 
@@ -31,16 +31,19 @@ PUMPKIN = ServerProfile(
             "с быстрой графикой, рекомендуемые требования на 60 FPS "
             "с красивой графикой. При встроенной графике нужно от 12 ГБ ОЗУ."
         ),
-        platforms=PlatformRequirements(windows="10 и 11 · x64"),
+        platforms=PlatformRequirements(
+            windows="10 и 11, x64", linux="x64", macos="12 и новее, Apple Silicon"
+        ),
         note="Лаунчер установит Java 25.",
         minimum=HardwareTier(
-            cpu="Core i3-10100 / Ryzen 3 3100",
+            cpu="Core i3-10100 / Ryzen 3 3100 / Apple M1",
             ram_gb=8,
-            graphics="Vulkan 1.3, от 2 ГБ видеопамяти",
+            graphics="GTX 950 / RX 460, Vulkan 1.3",
             storage_gb=2,
+            integrated_ram_gb=12,
         ),
         recommended=HardwareTier(
-            cpu="Core i5-12400 / Ryzen 5 5600",
+            cpu="Core i5-12400 / Ryzen 5 5600 / Apple M2 Pro",
             ram_gb=16,
             graphics="RTX 2060 / RX 5600 XT / Arc A580, 6 ГБ",
             storage_gb=4,

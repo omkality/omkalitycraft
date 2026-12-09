@@ -337,11 +337,12 @@ def main() -> None:
     """Verify the archive and its pinned release materials from the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--version", default=VERSION)
     args = parser.parse_args()
     archive = args.archive.resolve()
     if archive.is_dir():
-        archive /= f"OmkalityCraft-{VERSION}-{current_platform()}.zip"
-    print(json.dumps(verify_materials(archive, VERSION, current_platform())))
+        archive /= f"OmkalityCraft-{args.version}-{current_platform()}.zip"
+    print(json.dumps(verify_materials(archive, args.version, current_platform())))
 
 
 if __name__ == "__main__":

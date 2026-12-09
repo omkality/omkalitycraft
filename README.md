@@ -2,9 +2,9 @@
 
 [![Проверки dev](https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml/badge.svg?branch=dev&event=push)](https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml?query=branch%3Adev+event%3Apush)
 
-В одном лаунчере доступны Divine Journey 2 RU 2.23.4 и Craft to Exile 2 RU 2.1.4.
-В версии для Windows x64 также доступен Pumpkin, Minecraft Java 26.3 на сервере
-с движком на Rust. Для регистрации нужно приглашение.
+Divine Journey 2 RU 2.23.4, Craft to Exile 2 RU 2.1.4 и Pumpkin доступны
+на Windows x64, Linux x64 и macOS Apple Silicon. Horizon доступен на
+Windows x64 и Linux x64. Для регистрации нужно приглашение.
 
 ## Как начать играть
 
@@ -14,7 +14,8 @@
    `OmkalityCraft.app` на macOS. Для Divine Journey 2 на Apple Silicon нужна
    [Rosetta 2](https://support.apple.com/ru-ru/102527).
 3. Зарегистрируйтесь с приглашением или войдите в свой аккаунт. На карточке сборки
-   нажмите **«Скачать сборку»**, затем **«Играть»**. Лаунчер сам установит игру и Java.
+   нажмите **«Скачать сборку»**, затем **«Играть»**. Лаунчер установит игру
+   и среду запуска в распакованную папку.
 4. В Minecraft откройте **«Сетевая игра»** и выберите сервер своей сборки.
    Команда `/guide` в игровом чате объясняет, как занять территорию. Чтобы
    посмотреть иллюстрации и подробности, снова откройте лаунчер и выберите

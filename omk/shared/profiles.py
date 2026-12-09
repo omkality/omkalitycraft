@@ -16,6 +16,7 @@ class HardwareTier:
     ram_gb: int
     graphics: str
     storage_gb: int
+    integrated_ram_gb: int | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,13 @@ def _requirements(value: object) -> SystemRequirements | None:
             )
             or type(tier.ram_gb) is not int
             or not 1 <= tier.ram_gb <= 1024
+            or (
+                tier.integrated_ram_gb is not None
+                and (
+                    type(tier.integrated_ram_gb) is not int
+                    or not tier.ram_gb <= tier.integrated_ram_gb <= 1024
+                )
+            )
             or type(tier.storage_gb) is not int
             or not 1 <= tier.storage_gb <= 10000
         ):
