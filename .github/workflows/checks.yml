@@ -248,7 +248,7 @@ jobs:
           mkdir -p .local/pumpkin-ci/drasl
           curl --proto '=https' --retry 3 --max-time 180 --fail --silent --show-error \
             --output .local/pumpkin-ci/client.tar.gz \
-            "${RELEASE_ORIGIN%/}/releases/pumpkin-unix-check/macos-arm64/files/pumpkin-macos-arm64.tar.gz"
+            "${RELEASE_ORIGIN%/}/updates/targets/verification-tmp/pumpkin-macos-arm64.tar.gz"
           printf '%s  %s\n' "$PUMPKIN_FIXTURE_SHA256" .local/pumpkin-ci/client.tar.gz | shasum -a 256 -c
           curl --proto '=https' --retry 3 --max-time 120 --fail --silent --show-error --location \
             --output .local/pumpkin-ci/pumpkin \
