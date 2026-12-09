@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.retry_macos_runner import retry_missing_runners
+from scripts.retry_macos_runner import RESULT_RECHECK_DELAYS, retry_missing_runners
 from tests.fixtures.unit.deployment.macos_retry import (
     runner_retry_fixture,  # noqa: F401
 )
@@ -18,6 +18,7 @@ def run(runner_retry):
         {"action": "completed", "workflow_run": runner_retry.run},
         runner_retry.repository,
         runner_retry.api,
+        pause=runner_retry.pauses.append,
     )
 
 
@@ -33,14 +34,15 @@ def run(runner_retry):
             "run", {"head_repository": {"full_name": "fork/project"}}, False, id="fork"
         ),
         pytest.param("run", {"run_attempt": 3}, False, id="retry-limit"),
-        pytest.param("check", {"name": DESKTOP}, False, id="other-job"),
-        pytest.param("check", {"conclusion": "failure"}, False, id="test-failure"),
-        pytest.param("check", {"details_url": "100"}, False, id="unbound-job-link"),
+        pytest.param(
+            "run", {"conclusion": "cancelled"}, False, id="cancelled-first-run"
+        ),
+        pytest.param("job", {"conclusion": "failure"}, False, id="test-failure"),
+        pytest.param("job", {"check_run_url": "100"}, False, id="unbound-check-link"),
         pytest.param(
             "annotation", {"annotation_level": "notice"}, False, id="capacity-notice"
         ),
         pytest.param("annotation", {"message": "Cancelled"}, False, id="manual-cancel"),
-        pytest.param("job", {"run_id": 45}, False, id="different-run"),
         pytest.param("job", {"runner_id": 123}, False, id="runner-assigned"),
         pytest.param(
             "job", {"steps": [{"name": "Set up job"}]}, False, id="job-started"
@@ -52,10 +54,11 @@ def run(runner_retry):
 def test_retry_requires_a_macos_runner_cancellation(
     runner_retry, name, subject, override, retry
 ):
-    check, job, annotation = runner_retry.check(name)
+    other = OWNER_TUI if name == PORTABLE else PORTABLE
+    job, annotation = runner_retry.job(name)
+    runner_retry.job(other, conclusion="success")
     records = {
         "run": runner_retry.run,
-        "check": check,
         "job": job,
         "annotation": annotation,
         "latest": runner_retry.latest,
@@ -66,38 +69,105 @@ def test_retry_requires_a_macos_runner_cancellation(
     assert runner_retry.mutations == (["actions/jobs/100/rerun"] if retry else [])
 
 
-def test_two_missing_runners_retry_together_when_these_are_the_only_failures(
-    runner_retry,
-):
-    runner_retry.check(PORTABLE)
-    runner_retry.check(OWNER_TUI)
-    runner_retry.check(DESKTOP, conclusion="success")
-    assert run(runner_retry) == {PORTABLE: 100, OWNER_TUI: 101}
-    assert runner_retry.mutations == ["actions/runs/41/rerun-failed-jobs"]
+def test_does_not_retry_other_macos_job_without_a_runner(runner_retry):
+    runner_retry.job(PORTABLE, conclusion="success")
+    runner_retry.job(OWNER_TUI, conclusion="success")
+    runner_retry.job(DESKTOP)
+    assert run(runner_retry) == {}
+    assert runner_retry.mutations == []
 
 
-def test_unrelated_failure_requires_a_selective_retry(runner_retry):
-    runner_retry.check(PORTABLE)
-    runner_retry.check(OWNER_TUI)
-    runner_retry.check(DESKTOP, conclusion="failure")
+@pytest.mark.parametrize("other_conclusion", ["success", "failure", "cancelled"])
+def test_first_attempt_retries_only_one_job(runner_retry, other_conclusion):
+    runner_retry.job(PORTABLE)
+    runner_retry.job(OWNER_TUI)
+    runner_retry.job(DESKTOP, conclusion=other_conclusion)
     assert run(runner_retry) == {PORTABLE: 100}
     assert runner_retry.mutations == ["actions/jobs/100/rerun"]
 
 
-def test_second_attempt_selects_only_the_mac_job_whose_result_was_copied(runner_retry):
+@pytest.mark.parametrize("portable_result", ["success", "cancelled"])
+@pytest.mark.parametrize("delay_polls", [0, 2])
+@pytest.mark.parametrize("run_result", ["failure", "cancelled"])
+def test_second_attempt_waits_for_current_owner_job(
+    runner_retry, portable_result, delay_polls, run_result
+):
+    runner_retry.run.update(run_attempt=2, conclusion=run_result)
+    runner_retry.job(PORTABLE)
+    runner_retry.job(OWNER_TUI)
+    runner_retry.job(
+        PORTABLE, attempt=2, completed_at="second", conclusion=portable_result
+    )
+    owner_copy, _ = runner_retry.job(OWNER_TUI, attempt=2)
+    runner_retry.hidden_polls[owner_copy["id"]] = delay_polls
+    assert run(runner_retry) == {OWNER_TUI: owner_copy["id"]}
+    assert runner_retry.mutations == [f"actions/jobs/{owner_copy['id']}/rerun"]
+    assert runner_retry.pauses == list(RESULT_RECHECK_DELAYS[:delay_polls])
+
+
+def test_manual_cancellation_of_retry_does_not_restart_other_job(runner_retry):
+    runner_retry.run.update(run_attempt=2, conclusion="cancelled")
+    runner_retry.job(PORTABLE)
+    runner_retry.job(OWNER_TUI)
+    portable_retry, annotation = runner_retry.job(
+        PORTABLE, attempt=2, completed_at="second"
+    )
+    portable_retry["runner_id"] = 123
+    annotation["message"] = "The workflow was cancelled."
+    runner_retry.job(OWNER_TUI, attempt=2)
+    assert run(runner_retry) == {}
+    assert runner_retry.mutations == []
+
+
+def test_first_attempt_waits_for_both_results(runner_retry):
+    portable, _ = runner_retry.job(PORTABLE)
+    owner, _ = runner_retry.job(OWNER_TUI)
+    runner_retry.hidden_polls[owner["id"]] = 1
+    assert run(runner_retry) == {PORTABLE: portable["id"]}
+    assert runner_retry.mutations == [f"actions/jobs/{portable['id']}/rerun"]
+    assert runner_retry.pauses == [RESULT_RECHECK_DELAYS[0]]
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"run_id": 45},
+        {"run_attempt": 1},
+        {"head_sha": "different"},
+        {"status": "in_progress"},
+        {"completed_at": None},
+    ],
+)
+def test_second_attempt_cannot_use_an_unbound_or_incomplete_job(runner_retry, override):
     runner_retry.run["run_attempt"] = 2
-    runner_retry.check(PORTABLE)
-    runner_retry.check(OWNER_TUI)
-    runner_retry.check(PORTABLE, attempt=2, completed_at="second")
-    runner_retry.check(OWNER_TUI, attempt=2)
-    assert run(runner_retry) == {OWNER_TUI: 103}
-    assert runner_retry.mutations == ["actions/jobs/103/rerun"]
+    runner_retry.job(PORTABLE)
+    runner_retry.job(OWNER_TUI)
+    runner_retry.job(PORTABLE, attempt=2, completed_at="second", conclusion="success")
+    owner_copy, _ = runner_retry.job(OWNER_TUI, attempt=2)
+    owner_copy.update(override)
+    with pytest.raises(TimeoutError, match="attempt 2"):
+        run(runner_retry)
+    assert runner_retry.mutations == []
+    assert runner_retry.pauses == list(RESULT_RECHECK_DELAYS)
+
+
+def test_second_attempt_times_out_instead_of_using_an_old_job_id(runner_retry):
+    runner_retry.run["run_attempt"] = 2
+    runner_retry.job(PORTABLE)
+    runner_retry.job(OWNER_TUI)
+    runner_retry.job(PORTABLE, attempt=2, completed_at="second", conclusion="success")
+    with pytest.raises(TimeoutError, match="attempt 2"):
+        run(runner_retry)
+    assert runner_retry.mutations == []
+    assert runner_retry.pauses == list(RESULT_RECHECK_DELAYS)
 
 
 def test_originally_successful_job_has_no_retry_due_to_later_cancellation(runner_retry):
     runner_retry.run["run_attempt"] = 2
-    runner_retry.check(PORTABLE, conclusion="success")
-    runner_retry.check(PORTABLE, attempt=2, completed_at="second")
+    runner_retry.job(PORTABLE, conclusion="success")
+    runner_retry.job(OWNER_TUI, conclusion="success")
+    runner_retry.job(PORTABLE, attempt=2, completed_at="second")
+    runner_retry.job(OWNER_TUI, attempt=2, conclusion="success")
     assert run(runner_retry) == {}
     assert runner_retry.mutations == []
 
