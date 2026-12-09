@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from omk.accounts.drasl import DraslClient, DraslError
-from omk.owner.admin import AdminError, _private_path, load_operator_config
+from omk.owner.admin import AdminError, _private_path, _read_json, load_operator_config
 from omk.owner.owner_result import TERMINAL, OperationView, ServerId
 from omk.owner.panels.owner_metrics import Metric
 
@@ -54,13 +54,23 @@ class Overview(BaseModel):
 
 
 def _player_limits(config):
-    if not config.auth_origin or not config.servers:
+    if not config.servers:
         return {}
     try:
-        snapshot = DraslClient(config.auth_origin, timeout=1).request(
+        settings = _read_json(
+            _private_path(config.private, "player-status.json"), config.private
+        )
+        if (
+            set(settings) != {"schema", "origin"}
+            or type(settings["schema"]) is not int
+            or settings["schema"] != 1
+            or not isinstance(settings["origin"], str)
+        ):
+            return {}
+        snapshot = DraslClient(settings["origin"], timeout=1).request(
             "GET", "/servers/status"
         )
-    except DraslError, OSError, ValueError, RecursionError:
+    except AdminError, DraslError, OSError, ValueError, RecursionError:
         return {}
     servers = snapshot.get("servers") if isinstance(snapshot, dict) else None
     if not isinstance(servers, dict):

@@ -128,8 +128,8 @@ def test_overview_reads_player_limits_only_for_the_tui(tmp_path, capsys, monkeyp
         )
     calls = []
 
-    def request(_client, method, route):
-        calls.append((method, route))
+    def request(client, method, route):
+        calls.append((client.base_url, method, route))
         return {
             "servers": {
                 "dj2": {"state": "online", "max": 20},
@@ -147,9 +147,17 @@ def test_overview_reads_player_limits_only_for_the_tui(tmp_path, capsys, monkeyp
 
     monkeypatch.setenv("OMK_OWNER_PLAYER_LIMITS", "1")
     assert main(args) == 0
+    assert "player_limits" not in json.loads(capsys.readouterr().out)
+    assert calls == []
+
+    origin = "http://127.0.0.1:2"
+    _write_private(
+        path.parent / "player-status.json", path.parent, {"schema": 1, "origin": origin}
+    )
+    assert main(args) == 0
     output = view.Overview.model_validate_json(capsys.readouterr().out)
     assert output.player_limits == {"dj2": 20, "pumpkin": 50}
-    assert calls == [("GET", "/servers/status")]
+    assert calls == [(origin, "GET", "/servers/status")]
 
 
 def test_schema_is_current():
