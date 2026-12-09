@@ -144,6 +144,7 @@ class PackCard(QFrame):
     ) -> None:
         super().__init__()
         self.profile = profile
+        self.server_block_reason: str | None = None
         self.setProperty("panel", True)
         self.setObjectName("pack_" + profile.id)
         layout = QVBoxLayout(self)
@@ -247,10 +248,13 @@ class PackCard(QFrame):
             text = "Онлайн недоступен"
         elif not isinstance(value, dict):
             text = "Сервер готовится"
-        elif value.get("state") == "stopped":
-            text = "Сервер выключен"
-        elif value.get("state") == "offline":
-            text = "Сервер недоступен"
+        elif value.get("state") in ("stopped", "offline"):
+            text = (
+                "Сервер выключен"
+                if value["state"] == "stopped"
+                else "Сервер недоступен"
+            )
+            self.server_block_reason = text
         elif value.get("state") == "checking":
             text = "Проверяем онлайн…"
         elif (
@@ -262,6 +266,7 @@ class PackCard(QFrame):
             and value["max"] > 0
         ):
             text = f"Онлайн: {value['online']} / {value['max']}"
+            self.server_block_reason = None
         else:
             text = "Онлайн недоступен"
         self.online_label.setText(text)

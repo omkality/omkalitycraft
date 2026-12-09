@@ -16,6 +16,60 @@ from launcher.storage import FileSessionStore
 from tests.fixtures.fakes import FakeDrasl
 
 
+@pytest.mark.parametrize(
+    ("server_state", "local_state"),
+    [
+        ("offline", {"state": "not_installed"}),
+        ("stopped", {"state": "installed", "version": "0.2.2"}),
+    ],
+)
+def test_unavailable_server_blocks_pack_actions_until_online(
+    qtbot, tmp_path, monkeypatch, server_state, local_state
+):
+    service = AccountService(FakeDrasl(), FileSessionStore(tmp_path / "session.json"))
+    installer = SimpleNamespace(
+        local_state=lambda pack_id: local_state if pack_id == "pumpkin" else {}
+    )
+    window = LauncherWindow(
+        service,
+        installer=installer,
+        runner=GameRunner(tmp_path),
+        auto_restore=False,
+        include_pumpkin=True,
+    )
+    qtbot.addWidget(window)
+    window._authenticated(service.login("test_player", "test-password"))
+    card = window.home_page.cards["pumpkin"]
+    installed = local_state["state"] == "installed"
+    qtbot.waitUntil(lambda: card.installed == installed)
+    calls = []
+    monkeypatch.setattr(
+        window.installation,
+        "start",
+        lambda pack_id, **options: calls.append((pack_id, options["play"])),
+    )
+    window._server_status_updated({"pumpkin": {"state": server_state}})
+    assert not card.action.isEnabled()
+    assert window.home_page.cards["dj2"].action.isEnabled()
+    card.action.click()
+    window._install("pumpkin")
+    assert calls == []
+
+    window._install_failed("pumpkin", ReleaseError("Загрузка приостановлена"))
+    window._server_status_updated(None)
+    assert not card.action.isEnabled()
+
+    online = {"pumpkin": {"state": "online", "online": 0, "max": 50}}
+    window.installation.busy = True
+    window._server_status_updated(online)
+    assert not card.action.isEnabled()
+    window.installation.busy = False
+    window._installation_idle()
+    assert card.action.isEnabled()
+    card.action.click()
+    assert calls == [("pumpkin", installed)]
+
+
 def test_previously_installed_pack_repairs_and_launches_from_one_action(
     qtbot, tmp_path, monkeypatch
 ):
