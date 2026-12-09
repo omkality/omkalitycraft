@@ -16,6 +16,9 @@ on:
       tuf_root_sha256:
         description: SHA-256 of the existing public TUF trust root
         type: string
+      pumpkin_macos_fixture_sha256:
+        description: SHA-256 of the staged Pumpkin client archive for a real Mac game check
+        type: string
 
 permissions:
   contents: read
@@ -237,6 +240,37 @@ jobs:
           uv run --no-sync python scripts/release_materials.py --archive .local/mac-release --version "$RELEASE_VERSION"
       - name: Check that the runner exposes a Metal device
         run: swift -e 'import Metal; print("Metal device:", MTLCreateSystemDefaultDevice()?.name ?? "unavailable")'
+      - name: Install Pumpkin and join a disposable Drasl world
+        if: inputs.pumpkin_macos_fixture_sha256 != ''
+        env:
+          PUMPKIN_FIXTURE_SHA256: ${{ inputs.pumpkin_macos_fixture_sha256 }}
+        run: |
+          mkdir -p .local/pumpkin-ci/drasl
+          curl --proto '=https' --retry 3 --max-time 180 --fail --silent --show-error \
+            --output .local/pumpkin-ci/client.tar.gz \
+            "${RELEASE_ORIGIN%/}/releases/pumpkin-unix-check/macos-arm64/files/pumpkin-macos-arm64.tar.gz"
+          printf '%s  %s\n' "$PUMPKIN_FIXTURE_SHA256" .local/pumpkin-ci/client.tar.gz | shasum -a 256 -c
+          curl --proto '=https' --retry 3 --max-time 120 --fail --silent --show-error --location \
+            --output .local/pumpkin-ci/pumpkin \
+            'https://github.com/Pumpkin-MC/Pumpkin/releases/download/0.2.2%2B26.3-26.60/pumpkin-ARM64-macOS'
+          printf '%s  %s\n' "$(jq -r '.assets["pumpkin-ARM64-macOS"]' deploy/game/pumpkin/upstream.json)" \
+            .local/pumpkin-ci/pumpkin | shasum -a 256 -c
+          chmod +x .local/pumpkin-ci/pumpkin
+          curl --proto '=https' --retry 3 --max-time 60 --fail --silent --show-error \
+            --output .local/pumpkin-ci/drasl.tar.gz \
+            https://codeload.github.com/unmojang/drasl/tar.gz/0fe488c087bbe792485e9c5dae751c6e5fbdc380
+          printf '%s  %s\n' cc6196dbd538e6e17d3d22d180697673b607f585603f4ee72cebeb4dff615493 \
+            .local/pumpkin-ci/drasl.tar.gz | shasum -a 256 -c
+          tar -xf .local/pumpkin-ci/drasl.tar.gz --strip-components 1 -C .local/pumpkin-ci/drasl
+          cp deploy/drasl/{one-use-invites,session-revocation,texture-errors}.patch .local/pumpkin-ci/
+          (
+            cd .local/pumpkin-ci/drasl
+            git apply ../one-use-invites.patch ../session-revocation.patch ../texture-errors.patch
+            CGO_ENABLED=1 go build -mod=readonly -tags netgo,osusergo -trimpath -o ../omk-drasl .
+          )
+          uv run --no-sync python -m scripts.release.smoke_pumpkin_macos \
+            --archive .local/pumpkin-ci/client.tar.gz --pumpkin .local/pumpkin-ci/pumpkin \
+            --drasl .local/pumpkin-ci/omk-drasl --drasl-data .local/pumpkin-ci/drasl
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos-arm64-launcher-${{ inputs.macos_release_version }}

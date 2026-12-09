@@ -4,6 +4,7 @@
   "java": "26.3",
   "assets": {
     "pumpkin-X64-Linux": "3755df414cdece664223388a93421c5c674682f5b9264387416b8a9074cd8d59",
-    "pumpkin-X64-Windows.exe": "9a0370da82dd156b88421e74bc87deebdb13601a79b67ef3de0b64e2baae876d"
+    "pumpkin-X64-Windows.exe": "9a0370da82dd156b88421e74bc87deebdb13601a79b67ef3de0b64e2baae876d",
+    "pumpkin-ARM64-macOS": "b9fc3db0dfd41867c60abedc901539ec08da54454d2e8550fbd8e43a1c3447e1"
   }
 }
