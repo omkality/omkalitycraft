@@ -231,7 +231,8 @@ CLI проверяет владельца и ACL перед чтением да�
 [`operator.toml`](../deploy/owner/operator.example.toml) и при необходимости
 `tui.json` с полями `schema` (значение `1`), `prometheus_origin` (loopback HTTP)
 и `host`. `host` должен совпадать с настройкой метрик, `service` — с ID
-игрового сервера. Адреса мониторинга и RCON остаются частными.
+игрового сервера. Для лимита игроков укажите в соседнем `player-status.json`
+поля `schema` со значением `1` и `origin` с адресом HTTPS-шлюза списка серверов.
 
 Код и схемы ответов находятся в [`tui/`](../tui/) и [`docs/contracts/`](contracts/).
 Для проверки используйте `uv run --no-sync python scripts/check_owner_tui.py`.
