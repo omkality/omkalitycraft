@@ -4,13 +4,14 @@ from urllib.error import URLError
 from uuid import uuid4
 
 import pytest
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Qt
 
 from launcher.accounts import AccountService
 from launcher.activation import activate_existing, listen_for_activation
 from launcher.app import LauncherWindow
 from launcher.controller import InstallController
 from launcher.game import GameRunner
+from launcher.memory import MemorySnapshot
 from launcher.releases import ReleaseError
 from launcher.storage import FileSessionStore
 from tests.fixtures.fakes import FakeDrasl
@@ -26,6 +27,9 @@ from tests.fixtures.fakes import FakeDrasl
 def test_unavailable_server_blocks_pack_actions_until_online(
     qtbot, tmp_path, monkeypatch, server_state, local_state
 ):
+    monkeypatch.setattr(
+        "launcher.dashboard.MemorySnapshot.read", lambda: MemorySnapshot(32768, 24000)
+    )
     service = AccountService(FakeDrasl(), FileSessionStore(tmp_path / "session.json"))
     installer = SimpleNamespace(
         local_state=lambda pack_id: local_state if pack_id == "pumpkin" else {}
@@ -41,7 +45,13 @@ def test_unavailable_server_blocks_pack_actions_until_online(
     window._authenticated(service.login("test_player", "test-password"))
     card = window.home_page.cards["pumpkin"]
     installed = local_state["state"] == "installed"
-    qtbot.waitUntil(lambda: card.installed == installed)
+    qtbot.waitUntil(
+        lambda: (
+            card.action.text() == ("Играть" if installed else "Скачать сборку")
+            and card.action.isEnabled()
+        )
+    )
+    before = card.memory.selected_mb
     calls = []
     monkeypatch.setattr(
         window.installation,
@@ -50,7 +60,13 @@ def test_unavailable_server_blocks_pack_actions_until_online(
     )
     window._server_status_updated({"pumpkin": {"state": server_state}})
     assert not card.action.isEnabled()
+    assert not card.memory.slider.isEnabled()
+    assert card.state_label.text() == "Не установлена"
+    assert card.action.text() == "Скачать сборку"
     assert window.home_page.cards["dj2"].action.isEnabled()
+    assert window.home_page.cards["dj2"].memory.slider.isEnabled()
+    qtbot.keyClick(card.memory.slider, Qt.Key.Key_Right)
+    assert card.memory.selected_mb == before
     card.action.click()
     window._install("pumpkin")
     assert calls == []
@@ -58,16 +74,67 @@ def test_unavailable_server_blocks_pack_actions_until_online(
     window._install_failed("pumpkin", ReleaseError("Загрузка приостановлена"))
     window._server_status_updated(None)
     assert not card.action.isEnabled()
+    assert not card.memory.slider.isEnabled()
 
     online = {"pumpkin": {"state": "online", "online": 0, "max": 50}}
     window.installation.busy = True
     window._server_status_updated(online)
     assert not card.action.isEnabled()
+    assert not card.memory.slider.isEnabled()
     window.installation.busy = False
     window._installation_idle()
     assert card.action.isEnabled()
+    assert card.memory.slider.isEnabled()
+    assert card.memory.selected_mb == before
     card.action.click()
     assert calls == [("pumpkin", installed)]
+
+
+def test_offline_card_keeps_its_caption_after_reading_an_incomplete_download(
+    qtbot, tmp_path
+):
+    gate = threading.Event()
+
+    def local_state(pack_id):
+        assert gate.wait(5)
+        if pack_id == "pumpkin":
+            return {"state": "incomplete", "install_complete": False}
+        return {"state": "missing"}
+
+    service = AccountService(FakeDrasl(), FileSessionStore(tmp_path / "session.json"))
+    window = LauncherWindow(
+        service,
+        installer=SimpleNamespace(local_state=local_state),
+        runner=GameRunner(tmp_path),
+        auto_restore=False,
+        include_pumpkin=True,
+    )
+    qtbot.addWidget(window)
+    window._authenticated(service.login("test_player", "test-password"))
+    card = window.home_page.cards["pumpkin"]
+    try:
+        window._server_status_updated({"pumpkin": {"state": "offline"}})
+        assert card.state_label.text() == "Не установлена"
+        assert card.action.text() == "Скачать сборку"
+        with qtbot.waitSignal(window.installation.states, timeout=5000) as checked:
+            gate.set()
+    finally:
+        gate.set()
+        assert window.installation.pool.waitForDone(5000)
+
+    assert checked.args[0]["pumpkin"]["state"] == "incomplete"
+    assert card.state_label.text() == "Не установлена"
+    assert card.action.text() == "Скачать сборку"
+    assert not card.action.isEnabled()
+    assert not card.memory.slider.isEnabled()
+
+    window._server_status_updated(
+        {"pumpkin": {"state": "online", "online": 0, "max": 50}}
+    )
+    assert card.state_label.text() == "Загрузка не завершена"
+    assert card.action.text() == "Продолжить загрузку"
+    assert card.action.isEnabled()
+    assert card.memory.slider.isEnabled()
 
 
 def test_previously_installed_pack_repairs_and_launches_from_one_action(
