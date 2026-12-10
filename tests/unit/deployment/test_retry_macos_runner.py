@@ -29,7 +29,7 @@ def run(runner_retry):
         pytest.param("job", {}, True, id="confirmed-runner-cancellation"),
         pytest.param("job", {"runner_id": None}, True, id="unassigned-runner"),
         pytest.param("run", {"event": "pull_request"}, False, id="pull-request"),
-        pytest.param("run", {"head_branch": "dev"}, False, id="dev"),
+        pytest.param("run", {"head_branch": "feature"}, False, id="feature-branch"),
         pytest.param(
             "run", {"head_repository": {"full_name": "fork/project"}}, False, id="fork"
         ),
@@ -48,7 +48,7 @@ def run(runner_retry):
             "job", {"steps": [{"name": "Set up job"}]}, False, id="job-started"
         ),
         pytest.param("latest", {"run_attempt": 2}, False, id="already-retried"),
-        pytest.param("head", {"sha": "def"}, False, id="master-advanced"),
+        pytest.param("head", {"sha": "def"}, False, id="branch-advanced"),
     ],
 )
 def test_retry_requires_a_macos_runner_cancellation(
@@ -180,3 +180,12 @@ def test_both_target_jobs_have_no_dependents():
         if isinstance(needs, str):
             needs = [needs]
         assert not {"portable", "owner_tui"}.intersection(needs)
+
+
+def test_retry_workflow_subscribes_to_dev_and_master():
+    workflow = (
+        Path(__file__).resolve().parents[3]
+        / ".github/workflows/retry-macos-startup.yml"
+    )
+    trigger = yaml.load(workflow.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert set(trigger["on"]["workflow_run"]["branches"]) == {"dev", "master"}

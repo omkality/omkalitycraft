@@ -106,11 +106,12 @@ def retry_missing_runners(
 ) -> dict[str, int]:
     """Retry one eligible macOS job from the current attempt, at most once per job."""
     run = event["workflow_run"]
+    branch = run["head_branch"]
     if (
         event["action"] != "completed"
         or run["path"] != ".github/workflows/checks.yml"
         or run["event"] != "push"
-        or run["head_branch"] != "master"
+        or branch not in ("master", "dev")
         or (run.get("head_repository") or {}).get("full_name") != repository
         or (
             run["conclusion"] != "failure"
@@ -145,7 +146,7 @@ def retry_missing_runners(
         latest["run_attempt"] != run["run_attempt"]
         or latest["status"] != "completed"
         or latest["conclusion"] != run["conclusion"]
-        or api("GET", "git/ref/heads/master")["object"]["sha"] != run["head_sha"]
+        or api("GET", f"git/ref/heads/{branch}")["object"]["sha"] != run["head_sha"]
     ):
         return {}
 

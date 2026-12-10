@@ -8,12 +8,13 @@ class RunnerRetry:
 
     repository = "owner/project"
 
-    def __init__(self):
+    def __init__(self, branch):
+        self.branch = branch
         self.run = {
             "id": 41,
             "path": ".github/workflows/checks.yml",
             "event": "push",
-            "head_branch": "master",
+            "head_branch": branch,
             "head_repository": {"full_name": self.repository},
             "head_sha": "abc",
             "run_attempt": 1,
@@ -70,12 +71,12 @@ class RunnerRetry:
             return {"total_count": len(visible_jobs), "jobs": visible_jobs}
         if endpoint == "actions/runs/41":
             return {**self.run, **self.latest}
-        if endpoint == "git/ref/heads/master":
+        if endpoint == f"git/ref/heads/{self.branch}":
             return {"object": self.head}
         return self.annotations[endpoint]
 
 
-@pytest.fixture(name="runner_retry")
-def runner_retry_fixture():
+@pytest.fixture(name="runner_retry", params=("master", "dev"))
+def runner_retry_fixture(request):
     """Track requests against an isolated workflow run."""
-    return RunnerRetry()
+    return RunnerRetry(request.param)
