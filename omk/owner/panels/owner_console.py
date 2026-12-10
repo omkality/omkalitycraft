@@ -25,10 +25,17 @@ from omk.owner.admin_maintenance import game_credential
 from omk.owner.game_adapter import FORGE_ACTIONS, is_pumpkin, menu_action, player_roster
 from omk.owner.horizon_console import is_horizon
 from omk.owner.owner_result import ServerId
-from omk.owner.panels import owner_backups
+from omk.owner.panels import owner_backups, owner_mirrors
 
 COMMANDS = FORGE_ACTIONS
-VIEWS = {"roster", "permanent-bans", "invites", "player-names", "backup-status"}
+VIEWS = {
+    "roster",
+    "permanent-bans",
+    "invites",
+    "player-names",
+    "backup-status",
+    "mirrors",
+}
 BACKUP_COMMANDS = {"backups", "backup-create"}
 MAX_PLAYER_NAMES = 1000
 MAX_ROSTER_LENGTH = 100 * MAX_PLAYER_NAMES
@@ -58,6 +65,7 @@ class ConsoleResult(BaseModel):
         "tps",
         "save",
         "backup-status",
+        "mirrors",
         "backups",
         "backup-create",
         "server-start",
@@ -158,6 +166,8 @@ def _simple_backups(config, server):
 
 
 def _view(config, action, server):
+    if action == "mirrors":
+        return owner_mirrors.mirror_status(config)
     if action == "backup-status":
         endpoint = config.game_consoles.get(server)
         if is_pumpkin(endpoint) or is_horizon(endpoint):

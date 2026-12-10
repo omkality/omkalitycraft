@@ -1,5 +1,6 @@
 """Bounded, resumable downloads and verified, portable installation state."""
 
+import http.client
 import json
 import os
 import platform
@@ -15,6 +16,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request
 
+from launcher.download_mirrors import fastest_mirror, mirror_origins, object_url
 from launcher.download_progress import DownloadRate
 from launcher.files import atomic_write, local_file
 from launcher.pack.mod_policy import clean_extra_mods
@@ -99,10 +101,23 @@ class ReleaseClient:
         trusted_keys: dict[str, str],
         *,
         minimum_generations: dict[str, int] | None = None,
+        download_mirrors: tuple[str, ...] | list[str] = (),
     ) -> None:
         self.transport = DraslClient(origin, timeout=20)
         self.trusted_keys = trusted_keys
         self.minimum_generations = generation_floors(minimum_generations or {})
+        self.mirrors = tuple(
+            DraslClient(url)
+            for url in mirror_origins(download_mirrors)
+            if url != self.transport.base_url
+        )
+
+    def file_url(self, release: Release, file: Artifact) -> str:
+        """Address the canonical artifact from the verified manifest."""
+        return (
+            f"{self.transport.base_url}/releases/{release.pack_id}/{release.platform}"
+            f"/files/{quote(file.path, safe='/')}"
+        )
 
     def fetch(self, pack_id: str, target: str | None = None) -> Release:
         """Fetch a manifest and check pack identity, platform and generation."""
@@ -158,6 +173,7 @@ class Installer:
         self._hash_locks: dict[str, threading.Lock] = {}
         self._last_progress = 0.0
         self._download_rate: DownloadRate | None = None
+        self._mirror: DraslClient | None = None
 
     def directory(self, pack_id: str) -> Path:
         """Resolve the instance path within the portable installation root."""
@@ -319,6 +335,18 @@ class Installer:
     ) -> None:
         if not missing:
             return
+        self._mirror = None
+        if self.client.mirrors:
+            probe = max(missing, key=lambda file: file.size)
+            progress(Progress("Выбираем источник скачивания", 0, 0))
+            self._mirror = fastest_mirror(
+                self.client.transport,
+                self.client.file_url(release, probe),
+                self.client.mirrors,
+                probe.sha256,
+                probe.size,
+            )
+            self._check_cancel()
         self._download_rate = DownloadRate()
         progress(Progress("Скачиваем файлы", self._done_bytes, self._total_bytes))
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
@@ -437,6 +465,77 @@ class Installer:
     ) -> None:
         temporary = inside(self.root, f"cache/downloads/{file.sha256}.part")
         temporary.parent.mkdir(parents=True, exist_ok=True)
+        mirror = self._mirror
+        complete = mirror is not None and self._try_mirror(
+            release, file, temporary, progress, mirror
+        )
+        if not complete:
+            complete = self._download_from_primary(release, file, temporary, progress)
+        if not complete:
+            temporary.unlink(missing_ok=True)
+            raise _DownloadMismatch(
+                "Файл сборки не прошёл проверку. Повторите загрузку."
+            )
+        destination = inside(folder, file.path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(temporary, destination)
+        self._restore_executable(destination, file)
+
+    @staticmethod
+    def _matches(path: Path, file: Artifact) -> bool:
+        return path.stat().st_size == file.size and sha256_file(path) == file.sha256
+
+    def _try_mirror(
+        self,
+        release: Release,
+        file: Artifact,
+        temporary: Path,
+        progress: Callable[[Progress], None],
+        mirror: DraslClient,
+    ) -> bool:
+        try:
+            self._stream(release, file, temporary, progress, mirror=mirror)
+            if self._matches(temporary, file):
+                return True
+            temporary.unlink(missing_ok=True)
+        except InstallCancelled:
+            raise
+        except HTTPError as error:
+            error.close()
+            if error.code == 404:
+                # The mirror may be synchronizing the selected generation.
+                return False
+        except _DownloadMismatch, OSError, http.client.HTTPException:
+            pass
+        with self._lock:
+            self._mirror = None
+        return False
+
+    def _download_from_primary(
+        self,
+        release: Release,
+        file: Artifact,
+        temporary: Path,
+        progress: Callable[[Progress], None],
+    ) -> bool:
+        resumed = temporary.exists()
+        self._read_primary(release, file, temporary, progress)
+        if self._matches(temporary, file):
+            return True
+        if not resumed:
+            return False
+        # A previous attempt can leave unverified bytes in the resumed file.
+        temporary.unlink(missing_ok=True)
+        self._read_primary(release, file, temporary, progress)
+        return self._matches(temporary, file)
+
+    def _read_primary(
+        self,
+        release: Release,
+        file: Artifact,
+        temporary: Path,
+        progress: Callable[[Progress], None],
+    ) -> None:
         for attempt in range(3):
             self._check_cancel()
             try:
@@ -455,24 +554,12 @@ class Installer:
                     ) from None
                 error.close()
                 self.cancel.wait(min(5, 1 + attempt * 2))
-            except OSError:
+            except OSError, http.client.HTTPException:
                 if attempt == 2:
                     raise ReleaseError(
                         "Загрузка прервалась. Проверьте соединение и повторите."
                     ) from None
                 self.cancel.wait(0.5)
-        if (
-            sha256_file(temporary) != file.sha256
-            or temporary.stat().st_size != file.size
-        ):
-            temporary.unlink(missing_ok=True)
-            raise _DownloadMismatch(
-                "Файл сборки не прошёл проверку. Повторите загрузку."
-            )
-        destination = inside(folder, file.path)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(temporary, destination)
-        self._restore_executable(destination, file)
 
     @staticmethod
     def _restore_executable(path: Path, file: Artifact) -> None:
@@ -487,6 +574,8 @@ class Installer:
         file: Artifact,
         temporary: Path,
         progress: Callable[[Progress], None],
+        *,
+        mirror: DraslClient | None = None,
     ) -> None:
         offset = temporary.stat().st_size if temporary.exists() else 0
         if (
@@ -499,12 +588,14 @@ class Installer:
         if offset >= file.size:
             temporary.unlink(missing_ok=True)
             offset = 0
+        transport = mirror or self.client.transport
         url = (
-            f"{self.client.transport.base_url}/releases/{release.pack_id}/{release.platform}"
-            f"/files/{quote(file.path, safe='/')}"
+            object_url(mirror, file.sha256)
+            if mirror
+            else self.client.file_url(release, file)
         )
         request = Request(url, headers={"Range": f"bytes={offset}-"} if offset else {})
-        with self.client.transport._opener.open(request, timeout=20) as response:
+        with transport._opener.open(request, timeout=5 if mirror else 20) as response:
             if response.status == 206:
                 if not response.headers.get("Content-Range", "").startswith(
                     f"bytes {offset}-"
@@ -513,7 +604,7 @@ class Installer:
             elif response.status == 200:
                 offset = 0
             else:
-                raise ReleaseError("Неожиданный ответ при скачивании сборки.")
+                raise _DownloadMismatch("Неожиданный ответ при скачивании сборки.")
             self._notify(file.path, offset, progress)
             with temporary.open("ab" if offset else "wb") as output:
                 while True:

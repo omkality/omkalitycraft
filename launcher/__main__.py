@@ -136,6 +136,7 @@ def _create_window(root: Path, config: dict, update_warning: str) -> LauncherWin
             config["api_url"],
             keys,
             minimum_generations=config.get("minimum_pack_generations"),
+            download_mirrors=config.get("download_mirrors", ()),
         ),
     )
     report_origin = (

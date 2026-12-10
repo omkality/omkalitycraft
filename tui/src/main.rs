@@ -340,7 +340,12 @@ fn interactive(
                     background = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
-                _ => background = None,
+                _ => {
+                    if app.live_section() == Some("mirrors") && !work.overview {
+                        app.refresh_section("mirrors", "Состояние зеркал недоступно.".into());
+                    }
+                    background = None;
+                }
             }
         }
         if let Some(lookup) = &name_lookup {
@@ -651,6 +656,12 @@ fn interactive(
                 continue;
             }
             if key.modifiers.contains(KeyModifiers::CONTROL) {
+                continue;
+            }
+            if app.live_section() == Some("mirrors") {
+                if key.code == KeyCode::Char('r') {
+                    next_section_refresh = Instant::now();
+                }
                 continue;
             }
             if pending
@@ -1039,6 +1050,12 @@ fn interactive(
                         app.client_reports =
                             Some(client_reports::Panel::new(reports.export_dir.is_some()));
                         request = Some(Request::ClientReports);
+                    }
+                    KeyCode::Char('7')
+                        if !app.server_view && !app.demo && app.server().is_some() =>
+                    {
+                        app.show_section("mirrors".into(), "Проверяем зеркала…".into());
+                        next_section_refresh = Instant::now();
                     }
                     KeyCode::Char(c @ ('1' | '2' | '3' | '4' | '5' | 'l'))
                         if (c == '5'

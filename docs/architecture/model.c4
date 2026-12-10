@@ -58,6 +58,10 @@ model {
     content = storage 'Игровые файлы и обновления' {
       description 'Версионированные манифесты сборок, ресурсы и метаданные TUF.'
     }
+    mirrors = container 'Зеркала раздачи' {
+      technology 'Caddy / HTTPS'
+      description 'Хранят копии публичных файлов сборок по SHA-256. Владелец видит доступность зеркал и время последнего заполнения.'
+    }
     auth = container 'Авторизация' {
       technology 'Drasl / Yggdrasil'
       description 'Управляет приглашениями и профилями. Подтверждает игровые сессии лаунчера, Forge и приёмника отчётов.'
@@ -148,6 +152,8 @@ model {
 
   player -> project.launcher 'Открывает сборку'
   project.launcher -> project.edge 'HTTPS. Вход, статус, файлы и отчёты'
+  project.launcher -> project.mirrors 'Сравнивает скорость и читает файлы по SHA-256'
+  project.mirrors -> project.edge 'Сверяет и загружает объекты из каталога публикации'
   project.launcher -> project.dj2 'Запускает клиент DJ2'
   project.launcher -> project.cte2 'Запускает клиент CTE2'
   project.launcher -> project.horizon 'Запускает нативный клиент и передаёт сессию через stdin'
