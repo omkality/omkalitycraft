@@ -1,0 +1,47 @@
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -11782,6 +11782,9 @@
+     // and the render thread.
+     horizon_threads::put_helpers_behind();
+     if options.execution_role.is_client() {
++        horizon_client::window::set_icon_png(include_bytes!(
++            "../../horizon-theme/icons/horizon-64.png"
++        ));
+         // The render thread, like the server thread, ahead of the workers on
+         // macOS and Windows. While terrain loads, the workers
+         // (horizon_threads::jobs) and other programs outnumber the cores, and a frame that gave its core up (in a GPU submit) waited
+@@ -11908,6 +11911,15 @@
+     // Minecraft.<init>: read the last start's flag, then mark this one as not
+     // finished until onGameLoadFinished. A dedicated server has no options.txt.
+     if options.execution_role.is_client() {
++        if !Game::options_path()
++            .with_file_name(horizon_client::graphics::FILE)
++            .exists()
++        {
++            horizon_client::graphics::apply_preset(
++                horizon_client::graphics::Preset::Quality,
++                &mut early_settings,
++            );
++        }
+         if unclean_start_recovery(&mut early_settings) {
+             log::warn!(
+                 "Detected unexpected shutdown during last game startup: resetting fullscreen mode"
+diff --git a/crates/horizon-client/src/game/network/lan/mod.rs b/crates/horizon-client/src/game/network/lan/mod.rs
+--- a/crates/horizon-client/src/game/network/lan/mod.rs
++++ b/crates/horizon-client/src/game/network/lan/mod.rs
+@@ -2325,6 +2325,14 @@
+                         .map(|g| (g.uuid, g.name.clone()))
+                     {
+                         self.announce_login(uuid, &name);
++                        // The save owns play time. Drasl only supplies identity.
++                        if self.is_dedicated_server()
++                            && self.native_commands.level("guide").is_some()
++                            && self.lan.as_ref().and_then(|host| host.play.get(&conn))
++                                .is_some_and(|play| play.stats.get("custom", "minecraft:play_time") < 216_000)
++                        {
++                            self.guest_command(conn, "guide", None);
++                        }
+                     }
+                 }
+                 HostEvent::Left(mut guest) => {

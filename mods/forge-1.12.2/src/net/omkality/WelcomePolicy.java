@@ -9,7 +9,7 @@ import java.util.*;
 final class WelcomePolicy {
     final boolean enabled;
     final int hours,delay,cooldown,helpCooldown;
-    final List<String> lines;
+    final List<String> lines,claims;
     private WelcomePolicy(Properties text,Map<String,String> env) {
         String flag=env.containsKey("OMK_WELCOME_ENABLED")?env.get("OMK_WELCOME_ENABLED"):"true";
         if(!"true".equals(flag)&&!"false".equals(flag))throw new IllegalArgumentException("Invalid welcome enabled setting");
@@ -19,16 +19,20 @@ final class WelcomePolicy {
         cooldown=number(env,"COOLDOWN_SECONDS",1800,30,86400);
         helpCooldown=number(env,"HELP_COOLDOWN_SECONDS",5,1,60);
         if(!"1".equals(text.getProperty("schema")))throw new IllegalArgumentException("Invalid guide schema");
+        lines=readLines(text,"line");
+        claims=readLines(text,"claims");
+        if(lines.isEmpty()||text.size()!=lines.size()+claims.size()+1)throw new IllegalArgumentException("Invalid guide fields or line sequence");
+    }
+    private static List<String> readLines(Properties text,String prefix) {
         List<String> values=new ArrayList<String>();
         for(int i=1;i<=8;i++) {
-            String value=text.getProperty("line."+i);
+            String value=text.getProperty(prefix+"."+i);
             if(value==null)break;
             if(value.trim().isEmpty()||value.length()>240)throw new IllegalArgumentException("Invalid guide line size");
             for(int j=0;j<value.length();j++)if(Character.isISOControl(value.charAt(j)))throw new IllegalArgumentException("Invalid guide line control");
             values.add(value);
         }
-        if(values.isEmpty()||text.size()!=values.size()+1)throw new IllegalArgumentException("Invalid guide fields or line sequence");
-        lines=Collections.unmodifiableList(values);
+        return Collections.unmodifiableList(values);
     }
     static WelcomePolicy read(Path config,Map<String,String> env)throws Exception {
         Path path=config.resolve("omkalitycore-welcome.properties");
