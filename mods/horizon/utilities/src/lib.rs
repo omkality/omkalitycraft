@@ -391,9 +391,8 @@ impl Hooks for Mod {
 
     fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
         if let Some(player) = host.player(event.player)
-            && host
-                .players()
-                .player_stat(player, StatType::Custom, "minecraft:play_time")
+            && player
+                .stat(host, StatType::Custom, "minecraft:play_time")
                 .is_some_and(|ticks| (0..NEWCOMER_PLAY_TICKS).contains(&ticks))
         {
             show_guide(host, player, false);
