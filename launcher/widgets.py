@@ -43,6 +43,7 @@ class _PackStatus:
     wrap: bool = False
 
 
+_CHECKING_INSTALLATION = _PackStatus("", "Проверяем сборку…")
 _NOT_INSTALLED = _PackStatus("Не установлена", "Скачать сборку")
 
 
@@ -161,7 +162,7 @@ class PackCard(QFrame):
         self._local_status = (
             _PackStatus("Планируется", "Скоро")
             if profile.status == "planned"
-            else _NOT_INSTALLED
+            else _CHECKING_INSTALLATION
         )
         self.setProperty("panel", True)
         self.setObjectName("pack_" + profile.id)
@@ -213,7 +214,7 @@ class PackCard(QFrame):
         self.action = BusyButton(self._local_status.action)
         self.action.setObjectName("install_" + profile.id)
         self.action.setProperty("primary", True)
-        self.action.setEnabled(profile.status != "planned")
+        self.action.setEnabled(False)
         row.addWidget(self.action, 1)
         self.cancel = QPushButton("Приостановить")
         self.cancel.setObjectName("cancel_" + profile.id)
@@ -292,7 +293,11 @@ class PackCard(QFrame):
             and self.profile.status != "planned"
             and self.server_block_reason is None
         )
-        self.action.setEnabled(enabled and has_installer)
+        self.action.setEnabled(
+            enabled
+            and has_installer
+            and self._local_status is not _CHECKING_INSTALLATION
+        )
         self.memory.setEnabled(enabled)
         if idle:
             self._show_local_status()

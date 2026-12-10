@@ -212,12 +212,15 @@ class LauncherUpdater:
         except OSError, ValueError:
             return {}
 
-    def _record(self, state: dict, slot: str) -> PreparedUpdate | None:
+    def _record(
+        self, state: dict, *, allow_current: bool = False
+    ) -> PreparedUpdate | None:
         try:
-            record = state[slot]
+            record = state["active"]
             folder = inside(self.root, record["folder"])
             digest = record["digest"]
             version = record["version"]
+            parsed_version = Version(version)
             if (
                 folder.parent != self.root / "app_versions"
                 or resolved(folder) != folder
@@ -225,7 +228,8 @@ class LauncherUpdater:
                 or folder.name != f"{version}-{digest[:12]}"
                 or not VERSION_DIR.fullmatch(folder.name)
                 or digest in state.get("failed", [])
-                or Version(version) <= self.version
+                or parsed_version < self.version
+                or (parsed_version == self.version and not allow_current)
             ):
                 return None
             return PreparedUpdate(
@@ -257,40 +261,32 @@ class LauncherUpdater:
             return False
 
     def active(self) -> PreparedUpdate | None:
-        """Return a complete, health-checked installation."""
-        state = self._state()
-        for slot in ("active", "fallback"):
-            update = self._record(state, slot)
-            if update is not None and self._ready(update):
-                return update
-        return None
+        """Return the complete, health-checked installation."""
+        update = self._record(self._state())
+        return update if update is not None and self._ready(update) else None
 
     def recover(self, progress: Callable[[str], None]) -> PreparedUpdate | None:
-        """Try one verified cached repair per accepted version, even when offline."""
-        state = self._state()
-        for slot in ("active", "fallback"):
-            update = self._record(state, slot)
-            if update is None:
-                continue
+        """Use the accepted version or finish a repair from an interrupted download."""
+        update = self._record(self._state())
+        if update is None or self._ready(update):
+            return update
+        try:
+            archive = inside(self.cache, f"downloads/{update.digest}.zip")
+            if (
+                archive.stat().st_size > MAX_ARCHIVE
+                or sha256_file(archive) != update.digest
+            ):
+                return None
+            progress("Восстанавливаем файлы лаунчера…")
+            self._extract(
+                archive,
+                update.folder,
+                entrypoint=update.entrypoint.relative_to(update.folder).as_posix(),
+            )
             if self._ready(update):
                 return update
-            try:
-                archive = inside(self.cache, f"downloads/{update.digest}.zip")
-                if (
-                    archive.stat().st_size > MAX_ARCHIVE
-                    or sha256_file(archive) != update.digest
-                ):
-                    continue
-                progress("Восстанавливаем файлы лаунчера…")
-                self._extract(
-                    archive,
-                    update.folder,
-                    entrypoint=update.entrypoint.relative_to(update.folder).as_posix(),
-                )
-                if self._ready(update):
-                    return update
-            except OSError, ValueError, RuntimeError, zipfile.BadZipFile, ReleaseError:
-                continue
+        except OSError, ValueError, RuntimeError, zipfile.BadZipFile, ReleaseError:
+            pass
         return None
 
     def prepare(self, progress: Callable[[str], None]) -> PreparedUpdate | None:
@@ -453,30 +449,46 @@ class LauncherUpdater:
         if path.exists():
             shutil.rmtree(path)
 
-    def _prune(self, state: dict) -> None:
-        # State is already durable. A stopped cleanup can only leave extras.
-        versions, downloads = self.root / "app_versions", self.cache / "downloads"
-        records = [state[key] for key in ("active", "fallback") if key in state]
-        keep_dirs = {record["folder"] for record in records}
-        keep_archives = {record["digest"] + ".zip" for record in records}
+    def cleanup_after_start(self) -> None:
+        """Let the active launcher clean up after the bootstrap commits the handoff."""
         running = resolved(Path(sys.executable))
-        with contextlib.suppress(OSError):
-            for path in versions.iterdir() if resolved(versions) == versions else ():
-                if (
-                    VERSION_DIR.fullmatch(path.name)
-                    and path.relative_to(self.root).as_posix() not in keep_dirs
-                    and not running.is_relative_to(path)
-                ):
-                    with contextlib.suppress(OSError, UpdateError):
-                        self._remove_version(path)
-        with contextlib.suppress(OSError):
-            for path in downloads.iterdir() if resolved(downloads) == downloads else ():
-                if (
-                    re.fullmatch(r"[a-f0-9]{64}\.zip", path.name)
-                    and path.name not in keep_archives
-                ):
-                    with contextlib.suppress(OSError):
-                        path.unlink()
+        if not running.is_relative_to(self.root / "app_versions"):
+            return
+        for _ in range(32):
+            state = self._state()
+            current = self._record(state, allow_current=True)
+            if current is not None and running.is_relative_to(current.folder):
+                try:
+                    if "fallback" in state:
+                        del state["fallback"]
+                        atomic_json(self.state_file, state)
+                    if self._prune(current.folder):
+                        return
+                except OSError:
+                    pass
+            time.sleep(0.25)
+
+    def _prune(self, current: Path) -> bool:
+        versions, downloads = self.root / "app_versions", self.cache / "downloads"
+        complete = True
+        if resolved(versions) == versions:
+            for path in versions.iterdir():
+                if path == current or not VERSION_DIR.fullmatch(path.name):
+                    continue
+                try:
+                    self._remove_version(path)
+                except OSError, UpdateError:
+                    # Windows may still have the old executable open during handoff.
+                    complete = False
+        if resolved(downloads) == downloads and downloads.is_dir():
+            for path in downloads.iterdir():
+                if not re.fullmatch(r"[a-f0-9]{64}\.zip", path.name):
+                    continue
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    complete = False
+        return complete
 
     def handoff(self, update: PreparedUpdate, *, timeout: float = 30) -> bool:
         """The caller releases its instance lock before handoff, reacquiring on failure."""
@@ -512,19 +524,7 @@ class LauncherUpdater:
                 time.sleep(0.05)
             state = self._state()
             if healthy:
-                previous = next(
-                    (
-                        state[slot]
-                        for slot in ("active", "fallback")
-                        if (candidate := self._record(state, slot)) is not None
-                        and candidate.digest != update.digest
-                        and self._ready(candidate)
-                    ),
-                    None,
-                )
                 state.pop("fallback", None)
-                if previous is not None:
-                    state["fallback"] = previous
                 state.update(
                     active={
                         "folder": str(update.folder.relative_to(self.root)).replace(
@@ -554,8 +554,6 @@ class LauncherUpdater:
                             process.wait(timeout=2)
                 state["failed"] = [*state.get("failed", [])[-9:], update.digest]
             atomic_json(self.state_file, state)
-            if healthy:
-                self._prune(state)
             return healthy
         finally:
             health.unlink(missing_ok=True)

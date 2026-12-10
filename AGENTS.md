@@ -26,6 +26,10 @@ Read `docs/DEVELOPMENT.md` and `CHANGELOG.md` before changing the architecture.
   the extracted release directory, including Java and other runtimes, game clients, installed
   packs, downloads, caches, settings, sessions, logs and updater versions. Use packaged or
   launcher-managed runtimes and resolve their paths from the portable root.
+- Once an updated launcher starts and its activation is recorded, keep only the active
+  version in app_versions and clear its completed downloads. Restore prior behavior by
+  publishing a new signed version with a higher version number. Verify cleanup when a
+  player upgrades from an older portable bootstrap.
 - On macOS keep the app bundle and its `userdata` sibling inside the extracted release
   directory. Launch through Finder or Launch Services as a player would.
 - Before publishing each supported platform, extract the archive to a fresh directory and

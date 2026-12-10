@@ -1,0 +1,10 @@
+@owner_metrics {
+	method GET HEAD
+	path /owner-metrics.json
+	remote_ip {$OMK_MIRROR_OWNER_IP}
+}
+handle @owner_metrics {
+	root * /run/omkalitycraft-mirror-metrics
+	header Cache-Control "no-store"
+	file_server
+}
