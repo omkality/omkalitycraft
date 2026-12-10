@@ -16,6 +16,12 @@ on:
       tuf_root_sha256:
         description: SHA-256 of the existing public TUF trust root
         type: string
+      release_mirrors:
+        description: JSON list of the verified HTTPS origins that serve pack files
+        type: string
+      release_pack_generations:
+        description: JSON mapping of pack IDs to their trusted minimum generations
+        type: string
       pumpkin_macos_fixture_sha256:
         description: SHA-256 of the staged Pumpkin client archive for a real Mac game check
         type: string
@@ -219,6 +225,8 @@ jobs:
       RELEASE_VERSION: ${{ inputs.macos_release_version }}
       RELEASE_ORIGIN: ${{ inputs.release_origin }}
       TUF_ROOT_SHA256: ${{ inputs.tuf_root_sha256 }}
+      RELEASE_MIRRORS: ${{ inputs.release_mirrors || '[]' }}
+      RELEASE_PACK_GENERATIONS: ${{ inputs.release_pack_generations || '{}' }}
       QT_QPA_PLATFORM: cocoa
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -235,10 +243,26 @@ jobs:
           curl --proto '=https' --tlsv1.2 --max-time 30 --fail --silent --show-error \
             --output .local/tuf-root.json "${RELEASE_ORIGIN%/}/updates/metadata/1.root.json"
           printf '%s  %s\n' "$TUF_ROOT_SHA256" .local/tuf-root.json | shasum -a 256 -c
-          uv run --no-sync python scripts/build_launcher.py --output .local/mac-release \
-            --root-metadata .local/tuf-root.json --version "$RELEASE_VERSION" \
-            --api-url "$RELEASE_ORIGIN" --auth-url "$RELEASE_ORIGIN" \
-            --include-pumpkin --send-client-reports
+          uv run --no-sync python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          from scripts.release.build_launcher import build
+
+          origin = os.environ["RELEASE_ORIGIN"]
+          print(build(
+              Path(".local/mac-release"),
+              Path(".local/tuf-root.json"),
+              origin,
+              origin,
+              os.environ["RELEASE_VERSION"],
+              minimum_pack_generations=json.loads(os.environ["RELEASE_PACK_GENERATIONS"]),
+              download_mirrors=json.loads(os.environ["RELEASE_MIRRORS"]),
+              include_pumpkin=True,
+              send_client_reports=True,
+          ))
+          PY
       - name: Open through Launch Services and exercise the updater handoff
         run: |
           uv run --no-sync python scripts/smoke_bundle.py --prepare
