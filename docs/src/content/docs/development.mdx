@@ -24,6 +24,12 @@ npm --prefix docs run dev
 Для проверки модели, ссылок, якорей и статического сайта выполните
 `npm --prefix docs run build`. Требуется Node.js 22.23.4 или новее.
 
+## Карточки серверов в README
+
+После изменения версии или логотипа сборки выполните
+`uv run --no-sync python -m scripts.render_readme_cards` из корня репозитория.
+Карточки и их альтернативный текст обновятся из профилей лаунчера.
+
 ## Проверки на master
 
 После завершения CI на `master` GitHub Actions может повторить `Portable startup (macos-15)`
