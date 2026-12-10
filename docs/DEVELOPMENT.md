@@ -30,6 +30,13 @@
 локальные ссылки и якоря. GitHub Actions публикует проверенную сборку после
 push в `dev`. [GitHub Pages](https://omkality.github.io/omkalitycraft/)
 
+## Карточки серверов в README
+
+После изменения профиля сборки или логотипа выполните из корня репозитория
+`uv run --no-sync python -m scripts.render_readme_cards`. Команда обновит PNG и
+альтернативный текст карточек, используя профили лаунчера. CI проверяет, что
+карточки соответствуют исходным данным.
+
 ## Проверки GitHub Actions
 
 После завершения CI на `master` GitHub Actions может повторить `Portable startup (macos-15)`
