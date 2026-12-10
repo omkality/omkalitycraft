@@ -143,6 +143,9 @@ ALSA runtime. Подписывайте полученные `files/` и `launch.
 
 Для кандидата лаунчера macOS вручную запустите «Development checks»
 с версией, HTTPS origin и SHA-256 публичного корневого файла TUF.
+Передайте тот же список HTTPS-зеркал и те же минимальные поколения сборок,
+что и для Windows и Linux. Параметры workflow `release_mirrors` и
+`release_pack_generations` принимают JSON.
 Workflow проверяет запуск через Launch Services и переход на новую версию.
 
 Начальные настройки и запись `Divine Journey 2 RU` задаются в профиле запуска.
