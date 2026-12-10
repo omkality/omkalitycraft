@@ -56,7 +56,11 @@
 игровые файлы сохраняются при обновлении.
 
 - [Системные требования всех сборок](docs/CLIENT_REQUIREMENTS.md)
-- [Команды и правила DJ2](docs/commands/dj2/README.md)
+- [Команды и правила серверов](docs/commands/README.md)
+  - [Divine Journey 2 RU](docs/commands/dj2/README.md)
+  - [Craft to Exile 2 RU](docs/commands/cte2/README.md)
+  - [Horizon](docs/commands/horizon.md)
+  - [Pumpkin](docs/commands/pumpkin.md)
 - [Журналы и файлы диагностики](docs/LOGGING.md)
 
 ## Для владельца и разработчиков
@@ -65,5 +69,6 @@
 - [Терминал владельца, приглашения, модерация и вайп](docs/OWNER_TUI.md)
 - [Развёртывание и обслуживание](deploy/README.md)
 - [Сборка, публикация и автообновление](docs/RELEASES.md)
+- [Пакеты и артефакты проекта](docs/PACKAGES.md)
 - [Структура проекта и локальные проверки](docs/DEVELOPMENT.md)
 - [История изменений](CHANGELOG.md)
