@@ -37,6 +37,15 @@ push в `dev`. [GitHub Pages](https://omkality.github.io/omkalitycraft/)
 альтернативный текст карточек, используя профили лаунчера. CI проверяет, что
 карточки соответствуют исходным данным.
 
+## Команды игроков и артефакты
+
+[Справочник команд](commands/README.md) перечисляет все игровые профили.
+Справочники Horizon и Pumpkin генерируются из данных памятки лаунчера
+командой `uv run --no-sync python -m scripts.render_player_commands`.
+В CI проверяется их актуальность.
+
+[Где публикуются лаунчер, TUI, моды и API](PACKAGES.md).
+
 ## Проверки GitHub Actions
 
 После завершения CI на `master` GitHub Actions может повторить `Portable startup (macos-15)`
