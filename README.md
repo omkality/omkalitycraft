@@ -1,10 +1,42 @@
-# OmkalityCraft
+<h1 align="center">
+  <img src="launcher/assets/branding/eden.png" width="104" alt="">
+  <br>
+  OmkalityCraft
+</h1>
 
-[![Проверки dev](https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml/badge.svg?branch=dev&event=push)](https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml?query=branch%3Adev+event%3Apush)
+<p align="center">
+  <a href="https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml?query=branch%3Adev+event%3Apush">
+    <img src="https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml/badge.svg?branch=dev&amp;event=push" alt="Проверки dev">
+  </a>
+</p>
 
-Divine Journey 2 RU 2.23.4, Craft to Exile 2 RU 2.1.4 и Pumpkin доступны
-на Windows x64, Linux x64 и macOS Apple Silicon. Horizon доступен на
-Windows x64 и Linux x64. Для регистрации нужно приглашение.
+## Наши серверы
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/dj2.png" alt="Divine Journey 2 RU 2.23.4, Minecraft 1.12.2">
+      <p>Кооперативная сборка с квестами и цепочками производств.</p>
+      <p>Windows x64 · Linux x64 · macOS Apple Silicon</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/cte2.png" alt="Craft to Exile 2 RU 2.1.4, Minecraft 1.20.1">
+      <p>Ролевая сборка с классами, навыками и подземельями.</p>
+      <p>Windows x64 · Linux x64 · macOS Apple Silicon</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/horizon.png" alt="Horizon, Minecraft 26.3 с нативным клиентом">
+      <p>Клиент и сервер написаны на Rust. Подходит для слабых ПК.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/pumpkin.png" alt="Pumpkin 0.2.2, Minecraft Java 26.3">
+      <p>Minecraft Java на быстром сервере Pumpkin, написанном на Rust.</p>
+      <p>Windows x64 · Linux x64 · macOS Apple Silicon</p>
+    </td>
+  </tr>
+</table>
 
 ## Как начать играть
 
@@ -17,7 +49,8 @@ Windows x64 и Linux x64. Для регистрации нужно пригла�
    нажмите **«Скачать сборку»**, затем **«Играть»**. Лаунчер установит игру
    и среду запуска в распакованную папку.
 4. В Minecraft откройте **«Сетевая игра»** и выберите сервер своей сборки.
-   Команда `/guide` в игровом чате объясняет, как занять территорию. Чтобы
+   Команда `/guide` в игровом чате показывает команды сервера, а `/rghelp`
+   объясняет, как занять территорию. Чтобы
    посмотреть иллюстрации и подробности, снова откройте лаунчер и выберите
    **«Памятка игрока» → «Приваты»** в разделе своей сборки. Там же есть
    инструкция по общим квестам для DJ2 и CTE2.

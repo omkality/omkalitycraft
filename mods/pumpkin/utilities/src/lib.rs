@@ -81,6 +81,7 @@ struct State {
 #[derive(Clone, Copy)]
 enum Action {
     Guide,
+    ClaimGuide,
     SetHome,
     Home,
     Homes,
@@ -250,8 +251,20 @@ impl UtilityCommand {
         match self.action {
             Action::Guide => {
                 for line in [
+                    "OmkalityCraft · Команды Pumpkin",
+                    "/spawn — спавн, /rtp — случайная безопасная точка, /back — назад.",
+                    "/sethome <имя> — сохранить дом, /home <имя> — вернуться домой.",
+                    "/homes — список домов, /delhome <имя> — удалить дом.",
+                    "/tpa <ник> — запросить телепорт. /tpaccept — принять, /tpdeny — отклонить.",
+                ] {
+                    player.send_system_message(TextComponent::text(line), false);
+                }
+                Ok("/rghelp — как занять чанк, проверить владельца и дать доступ другу.".into())
+            }
+            Action::ClaimGuide => {
+                for line in [
                     "Приваты · OmkalityCraft",
-                    "Встаньте за пределами спавна и введите /claim. Приват займёт чанк 16 × 16 блоков.",
+                    "За пределами спавна /claim занимает чанк 16 × 16 блоков. Лимит — 50 чанков.",
                     "/claiminfo показывает владельца, /unclaim снимает ваш приват.",
                     "/trust <ник> даёт доступ другу, /untrust <ник> отзывает его.",
                 ] {
@@ -552,7 +565,8 @@ impl Plugin for Utilities {
             ..State::default()
         }));
         for (command, description, action, optional, required) in [
-            ("guide", "Как занять территорию и дать доступ", Action::Guide, false, false),
+            ("guide", "Памятка по командам сервера", Action::Guide, false, false),
+            ("rghelp", "Как занять территорию и дать доступ", Action::ClaimGuide, false, false),
             ("sethome", "Сохранить дом", Action::SetHome, true, false),
             ("home", "Телепортироваться домой", Action::Home, true, false),
             (

@@ -1,0 +1,29 @@
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -11782,6 +11782,9 @@
+     // and the render thread.
+     horizon_threads::put_helpers_behind();
+     if options.execution_role.is_client() {
++        horizon_client::window::set_icon_png(include_bytes!(
++            "../../horizon-theme/icons/horizon-64.png"
++        ));
+         // The render thread, like the server thread, ahead of the workers on
+         // macOS and Windows. While terrain loads, the workers
+         // (horizon_threads::jobs) and other programs outnumber the cores, and a frame that gave its core up (in a GPU submit) waited
+@@ -11908,6 +11911,15 @@
+     // Minecraft.<init>: read the last start's flag, then mark this one as not
+     // finished until onGameLoadFinished. A dedicated server has no options.txt.
+     if options.execution_role.is_client() {
++        if !Game::options_path()
++            .with_file_name(horizon_client::graphics::FILE)
++            .exists()
++        {
++            horizon_client::graphics::apply_preset(
++                horizon_client::graphics::Preset::Quality,
++                &mut early_settings,
++            );
++        }
+         if unclean_start_recovery(&mut early_settings) {
+             log::warn!(
+                 "Detected unexpected shutdown during last game startup: resetting fullscreen mode"

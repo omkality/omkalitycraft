@@ -9,10 +9,11 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from launcher.files import atomic_write, local_file
+from launcher.files import local_file
 from launcher.horizon_inputs import originals
 from launcher.horizon_profile import HORIZON_BINARIES
 from launcher.install import Progress
+from launcher.pack.client_defaults import prepare_client_defaults
 from launcher.releases import Release, ReleaseError, inside, sha256_file
 from launcher.session import Session
 from omk.accounts.drasl import DraslClient
@@ -156,9 +157,7 @@ def command(release: Release, folder: Path) -> list[str]:
         raise ReleaseError("Проверка клиента Horizon не пройдена.")
     home = local_file(folder, "horizon-home")
     home.mkdir(parents=True, exist_ok=True)
-    options = local_file(folder, "options.txt")
-    if not options.exists():
-        atomic_write(options, b"lang:ru_ru\nrenderDistance:6\nsimulationDistance:5\n")
+    prepare_client_defaults(release, folder)
     return [
         str(runtime),
         "--resources",

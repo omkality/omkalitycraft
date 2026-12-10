@@ -7,7 +7,7 @@ from pathlib import Path
 
 from launcher.files import atomic_write, local_file
 from launcher.nbt import MAX_BYTES, Tag, read_nbt, write_nbt
-from launcher.pack.client_policy import ClientDefaults
+from launcher.pack.client_policy import ClientDefaults, DefaultServer
 from launcher.releases import Release, ReleaseError, inside
 
 DJ2_MACOS_OPTIONS = {
@@ -50,6 +50,7 @@ _CTE2_OPTIONS = {
     "soundCategory_ambient": "0.75",
     "soundCategory_record": "0.5",
 }
+_DISPLAY_OPTIONS = {"fullscreen": "true", "fov": "0.25"}  # (80 - 70) / 40
 _CTE2_OPTIONS_DATA_VERSION = "3465"  # Minecraft 1.20.1 uses names for key codes.
 _CTE2_PREVIOUS_OPTIONS = {
     "skipMultiplayerWarning": {"false"},
@@ -131,16 +132,27 @@ def _previous_keys(record: Path) -> set[str]:
 
 def initial_platform_options(release: Release) -> dict[str, str]:
     """Return the launcher defaults for this game version and platform."""
+    display = (
+        _DISPLAY_OPTIONS
+        if release.pack_id in {"dj2", "cte2", "horizon", "pumpkin"}
+        else {}
+    )
     if (
         release.pack_id == "dj2"
         and release.minecraft == "1.12.2"
         and release.platform.startswith("macos-")
     ):
-        return dict(DJ2_MACOS_OPTIONS)
+        return display | DJ2_MACOS_OPTIONS
     if release.pack_id == "pumpkin" and release.minecraft == "26.3":
         # The vanilla first-run dialog otherwise takes precedence over quick play.
-        return {"version": "5023", "onboardAccessibility": "false"}
-    return {}
+        return display | {"version": "5023", "onboardAccessibility": "false"}
+    if release.pack_id == "horizon":
+        return display | {
+            "lang": "ru_ru",
+            "guiScale": "3",
+            "skipMultiplayerWarning": "true",
+        }
+    return dict(display)
 
 
 def macos_shortcut_changes(options: dict[str, str]) -> dict[str, str]:
@@ -201,12 +213,14 @@ def _options(
         if binding not in previous_keys and "key_" + binding not in options
     )
     changed.update(
-        (key, value) for key, value in platform_options.items() if key not in options
+        (key, value)
+        for key, value in platform_options.items()
+        if key not in options or (not exists and key in _DISPLAY_OPTIONS)
     )
     if cte2_first_use is not None:
         changed.update(_cte2_options(options, first_use=cte2_first_use))
     migration_record = None
-    if platform_options:
+    if any(key.startswith("key_") for key in platform_options):
         record = local_file(folder, ".omk-dj2-macos-shortcuts-v1")
         if not record.exists():
             changed.update(macos_shortcut_changes(options))
@@ -321,12 +335,22 @@ def _servers(folder: Path, defaults: ClientDefaults) -> None:
 
 
 def prepare_client_defaults(release: Release, folder: Path) -> None:
+    """Initialize game options and the project server entry in a portable instance."""
     raw = release.launch.get("client_defaults")
-    if raw is None:
+    platform_options = initial_platform_options(release)
+    if raw is None and not platform_options:
         return
     try:
-        defaults = ClientDefaults.parse(raw)
-        platform_options = initial_platform_options(release)
+        defaults = ClientDefaults.parse({} if raw is None else raw)
+        if release.pack_id == "horizon":
+            defaults = replace(
+                defaults,
+                servers=(
+                    DefaultServer(
+                        "horizon", "OmkalityCraft · Horizon", release.launch["server"]
+                    ),
+                ),
+            )
         cte2_record = (
             local_file(folder, ".omk-cte2-client-defaults-v1")
             if release.pack_id == "cte2" and release.minecraft == "1.20.1"
@@ -369,7 +393,7 @@ def prepare_client_defaults(release: Release, folder: Path) -> None:
             )
             if first_use and cte2_record is not None:
                 atomic_write(cte2_record, b"1\n")
-        if platform_options:
+        if any(key.startswith("key_") for key in platform_options):
             _remember_platform_keys(folder, platform_options)
         _servers(folder, defaults)
         for config in defaults.initial_configs:

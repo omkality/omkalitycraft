@@ -151,6 +151,54 @@ def test_integrity_repair_restores_java_mode_without_download(repository, tmp_pa
         assert not requests
 
 
+def test_origin_resumes_after_partial_mirror_reply(repository, tmp_path, monkeypatch):
+    root, files, _, keys, _ = repository
+    mirror_root = tmp_path / "mirror"
+    (mirror_root / "objects").mkdir(parents=True)
+    with serve(root) as (origin, requests), serve(mirror_root) as (mirror_url, _):
+        installer = Installer(
+            tmp_path / "portable",
+            ReleaseClient(origin, keys, download_mirrors=[mirror_url]),
+            workers=1,
+        )
+        release = installer.client.fetch("dj2")
+        artifact = release.files[0]
+        source = (files / artifact.path).read_bytes()
+        (mirror_root / "objects" / artifact.sha256).write_bytes(source[:31])
+        monkeypatch.setattr(
+            "launcher.install.fastest_mirror", lambda *_: installer.client.mirrors[0]
+        )
+
+        folder = installer.install(release, lambda _: None)
+
+        assert any(
+            path.endswith("/" + artifact.path) and offset == 31
+            for path, offset in requests
+        )
+        assert (folder / artifact.path).read_bytes() == source
+
+
+def test_origin_recovers_a_corrupted_partial_from_an_earlier_attempt(
+    repository, tmp_path
+):
+    root, files, _, keys, _ = repository
+    with serve(root) as (origin, requests):
+        installer = Installer(tmp_path / "portable", ReleaseClient(origin, keys))
+        release = installer.client.fetch("dj2")
+        artifact = release.files[0]
+        source = (files / artifact.path).read_bytes()
+        partial = installer.root / f"cache/downloads/{artifact.sha256}.part"
+        partial.parent.mkdir(parents=True)
+        partial.write_bytes(bytes(value ^ 0xFF for value in source[:31]))
+
+        folder = installer.install(release, lambda _: None)
+
+        assert [
+            offset for path, offset in requests if path.endswith("/" + artifact.path)
+        ] == [31, 0]
+        assert (folder / artifact.path).read_bytes() == source
+
+
 def test_parallel_retry_and_range_restart_keep_exact_progress(
     repository, tmp_path, monkeypatch
 ):

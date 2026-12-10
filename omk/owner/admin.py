@@ -493,6 +493,7 @@ def _add_console_parsers(actions):
             "tps",
             "save",
             "backup-status",
+            "mirrors",
             "backups",
             "backup-create",
             "server-start",

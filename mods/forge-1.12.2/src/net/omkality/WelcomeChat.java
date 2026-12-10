@@ -15,6 +15,7 @@ import org.apache.logging.log4j.Logger;
 public final class WelcomeChat {
     private static WelcomeChat active;
     private static final String COMMAND="guide",ROOT="PlayerPersisted",KEY="omkality_guide";
+    private static final String CLAIMS_HELP="rghelp";
     private final Object server,stat;
     private final WelcomePolicy policy;
     private final WelcomeQueue queue=new WelcomeQueue();
@@ -45,20 +46,29 @@ public final class WelcomeChat {
         commandName=m(command,"func_71517_b","getName");
         Object manager=m(mc,"func_71187_D","getCommandManager").invoke(server);
         Map<?,?> commands=(Map<?,?>)m(Class.forName("net.minecraft.command.ICommandManager"),"func_71555_a","getCommands").invoke(manager);
-        if(commands.containsKey(COMMAND))throw new IllegalStateException("Guide command already registered");
+        if(commands.containsKey(COMMAND)||(!p.claims.isEmpty()&&commands.containsKey(CLAIMS_HELP)))
+            throw new IllegalStateException("Guide command already registered");
+        register(manager,command,COMMAND);
+        if(!p.claims.isEmpty())register(manager,command,CLAIMS_HELP);
+    }
+    private void register(Object manager,Class<?> command,final String label)throws Exception {
         Object proxy=Proxy.newProxyInstance(command.getClassLoader(),new Class<?>[]{command},new InvocationHandler(){
             public Object invoke(Object proxy,Method method,Object[] args)throws Throwable {
                 String n=method.getName();
-                if(n.equals("func_71517_b")||n.equals("getName")||n.equals("toString"))return COMMAND;
-                if(n.equals("func_71518_a")||n.equals("getUsage"))return "/"+COMMAND;
+                if(n.equals("func_71517_b")||n.equals("getName")||n.equals("toString"))return label;
+                if(n.equals("func_71518_a")||n.equals("getUsage"))return "/"+label;
                 if(n.equals("func_71514_a")||n.equals("getAliases")||n.equals("func_184883_a")||n.equals("getTabCompletions"))return Collections.emptyList();
                 if(n.equals("func_184882_a")||n.equals("checkPermission"))return true;
                 if(n.equals("func_82358_a")||n.equals("isUsernameIndex"))return false;
-                if(n.equals("compareTo"))return COMMAND.compareTo(commandName.invoke(args[0]).toString());
+                if(n.equals("compareTo"))return label.compareTo(commandName.invoke(args[0]).toString());
                 if(n.equals("equals"))return proxy==args[0];if(n.equals("hashCode"))return System.identityHashCode(proxy);
                 if(n.equals("func_184881_a")||n.equals("execute")) {
-                    if(((String[])args[2]).length!=0){send.invoke(args[1],text.newInstance("/"+COMMAND));return null;}
-                    try{guide(args[1],false);}catch(Exception error){warn(error);}return null;
+                    if(((String[])args[2]).length!=0){send.invoke(args[1],text.newInstance("/"+label));return null;}
+                    try {
+                        if(label.equals(CLAIMS_HELP)) {
+                            for(String line:policy.claims)send.invoke(args[1],text.newInstance(line));
+                        } else guide(args[1],false);
+                    } catch(Exception error){warn(error);}return null;
                 }
                 throw new UnsupportedOperationException("Unknown guide command method");
             }

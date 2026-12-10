@@ -6,7 +6,7 @@ max_players = 50
 online_mode = true
 # Drasl verifies the project account, which is created only through invitations.
 whitelist = false
-view_distance = 24
+view_distance = 16
 simulation_distance = 10
 
 [world]

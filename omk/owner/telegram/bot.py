@@ -437,6 +437,7 @@ class OwnerBot:
                 button("Краш-отчёты", self.reports),
                 button("Резервные копии", self.backup_servers),
             ],
+            [button("Зеркала CDN", self.mirrors)],
         ]
         if self.job is not None or self.last_result:
             rows.append([button("Операция", self.operation)])
@@ -583,6 +584,14 @@ class OwnerBot:
                 [button("К серверу", self.server_menu, self.selected)],
                 *self.back(),
             ],
+        )
+
+    def mirrors(self):
+        """Check the download mirrors through the shared owner service."""
+        value = self.backend.console(self.selected, "mirrors")
+        self.screen(
+            "Зеркала CDN\n\n" + answer_text(value),
+            [[button("Обновить", self.mirrors)], *self.back()],
         )
 
     def backup_servers(self, page=0):
