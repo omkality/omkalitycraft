@@ -81,7 +81,7 @@ model {
     }
     cte2 = container 'Craft to Exile 2 RU' {
       technology 'Minecraft 1.20.1 / Forge'
-      description 'Игровой сервер CTE2. Настройки сборки, правила KubeJS и резервные копии Simple Backups.'
+      description 'Игровой сервер CTE2. При запуске служба передаёт Connectivity адрес внутреннего прокси из сети Docker, чтобы мод проверял его соединения отдельно. За правила игры отвечает KubeJS, за копии Simple Backups.'
     }
     pumpkin = container 'Pumpkin' {
       technology 'Minecraft 26.3 / Rust'

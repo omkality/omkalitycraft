@@ -11,7 +11,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from configure_cte2 import _write, settings_files
+import configure_cte2
+from configure_cte2 import _write, container_volume, settings_files
 
 CONTAINER = "omk-vps-cte2-214"
 VOLUME = "omk-vps-cte2-214-game"
@@ -75,22 +76,9 @@ def online_players(volume):
 
 def discover_volume():
     meta = json.loads(run("docker", "inspect", CONTAINER).stdout)[0]
-    mounts = [
-        mount
-        for mount in meta["Mounts"]
-        if mount.get("Name") == VOLUME and mount["Destination"] == "/data"
-    ]
-    if (
-        len(mounts) != 1
-        or not meta["State"]["Running"]
-        or (meta["Config"]["Labels"] or {}).get("com.omkalitycraft.pack") != "cte2"
-        or meta["Config"]["User"] != "10001:10001"
-    ):
+    if not meta["State"]["Running"]:
         raise ValueError("Unexpected CTE2 runtime")
-    volume = Path(mounts[0]["Source"])
-    if volume.resolve(strict=True) != volume or volume.parts[-2:] != (VOLUME, "_data"):
-        raise ValueError("Unexpected CTE2 volume path")
-    return volume
+    return container_volume(meta, VOLUME)
 
 
 def wait_ready(volume):
@@ -140,7 +128,14 @@ def verify_backup_mount(directory, capacity):
 
 
 def units(directory, image):
+    drop_in = Path(GAME_UNIT + ".d") / "connectivity.conf"
     return {
+        Path("/usr/local/lib/omkalitycraft/configure_cte2.py"): Path(
+            configure_cte2.__file__
+        ).read_text(encoding="utf-8"),
+        SYSTEMD / drop_in: (Path(__file__).parent / drop_in).read_text(
+            encoding="utf-8"
+        ),
         SYSTEMD / MOUNT_UNIT: f"""[Unit]
 Description=Bounded Craft to Exile 2 backup filesystem
 RequiresMountsFor={image.parent}
