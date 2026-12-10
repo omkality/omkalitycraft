@@ -472,22 +472,13 @@ class LauncherWindow(QMainWindow):
         self.home_page.upload_button.setEnabled(True)
         self.home_page.reset_skin_button.setEnabled(True)
         self.home_page.change_password.setEnabled(True)
-        for card in self.home_page.cards.values():
-            card.memory.setEnabled(card.profile.status != "planned")
-        self._refresh_pack_actions()
+        self._refresh_pack_controls()
 
-    def _refresh_pack_actions(self) -> None:
-        idle = (
-            self.installation is not None
-            and not self.installation.busy
-            and self.game is None
-        )
+    def _refresh_pack_controls(self) -> None:
+        installation = self.installation
+        idle = self.game is None and (installation is None or not installation.busy)
         for card in self.home_page.cards.values():
-            card.action.setEnabled(
-                idle
-                and card.profile.status != "planned"
-                and card.server_block_reason is None
-            )
+            card.refresh_controls(idle=idle, has_installer=installation is not None)
 
     def _installed(self, pack_id: str, result: InstallationResult) -> None:
         if self.diagnostic_root is not None:
@@ -498,8 +489,7 @@ class LauncherWindow(QMainWindow):
                 pack_version=result.release.version,
             )
         card = self.home_page.cards[pack_id]
-        card.finished(success=True)
-        card.state_label.setText("Установлена · " + result.release.version)
+        card.finished(success=True, version=result.release.version)
         if result.game is None:
             self._installation_idle()
         else:
@@ -645,7 +635,7 @@ class LauncherWindow(QMainWindow):
             card.set_server_status(
                 statuses.get(pack_id, False) if statuses is not None else None
             )
-        self._refresh_pack_actions()
+        self._refresh_pack_controls()
 
     def _choose_skin(self) -> None:
         if self.busy:
