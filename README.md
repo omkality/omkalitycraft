@@ -15,25 +15,22 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/dj2.png" alt="Divine Journey 2 RU 2.23.4, Minecraft 1.12.2">
+      <img src="docs/readme/dj2.png" alt="Divine Journey 2 RU, 2.23.4 · Minecraft 1.12.2">
       <p>Кооперативная сборка с квестами и цепочками производств.</p>
-      <p>Windows x64 · Linux x64 · macOS Apple Silicon</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/readme/cte2.png" alt="Craft to Exile 2 RU 2.1.4, Minecraft 1.20.1">
+      <img src="docs/readme/cte2.png" alt="Craft to Exile 2 RU, 2.1.4 · Minecraft 1.20.1">
       <p>Ролевая сборка с классами, навыками и подземельями.</p>
-      <p>Windows x64 · Linux x64 · macOS Apple Silicon</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/horizon.png" alt="Horizon, Minecraft 26.3 с нативным клиентом">
-      <p>Клиент и сервер написаны на Rust. Подходит для слабых ПК.</p>
+      <img src="docs/readme/horizon.png" alt="Horizon, Minecraft 26.3 · Нативный клиент">
+      <p>Ванильный Minecraft для слабых ПК. Клиент и сервер написаны на Rust.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/readme/pumpkin.png" alt="Pumpkin 0.2.2, Minecraft Java 26.3">
+      <img src="docs/readme/pumpkin.png" alt="Pumpkin, 0.2.2 · Minecraft Java 26.3">
       <p>Minecraft Java на быстром сервере Pumpkin, написанном на Rust.</p>
-      <p>Windows x64 · Linux x64 · macOS Apple Silicon</p>
     </td>
   </tr>
 </table>
