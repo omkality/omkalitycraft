@@ -17,6 +17,26 @@
 [внешнего хранения копий](offsite/) находятся в отдельных каталогах.
 Для рабочих стеков сохраняйте существующие приватные пути и имена томов.
 
+## Журнал выкладок
+
+[GitHub Deployments](https://github.com/omkality/omkalitycraft/deployments/activity_log)
+показывает проверенные выкладки в окружениях `vps-prod` и `launcher-stable`.
+После замены компонента VPS проверьте запуск службы, состояние её рабочего
+интерфейса и SHA-256 установленного артефакта. Сохраните вывод `sha256sum`
+для этого артефакта в локальный файл только после успешных проверок.
+Передайте исходный Git SHA сборки и её ожидаемый SHA-256.
+
+```console
+uv run --group shared python -m scripts.release.record_deployment vps --revision "$REVISION" --component "$COMPONENT" --version "$VERSION" --sha256 "$EXPECTED_SHA256" --verified-digest "$VERIFIED_DIGEST_FILE"
+```
+
+Для [лаунчера](../docs/RELEASES.md#публикация-обновления-лаунчера) команда
+сама проверяет публичный канал TUF и опубликованные архивы. Команда берёт
+авторизацию из `GH_TOKEN` или Git credential helper. Для токена нужен
+доступ на запись Deployments. Повторный запуск с теми же данными возвращает
+идентификатор существующей записи. В журнал отправляются версия, коммит
+и хеши, а локальные отчёты и доступ к VPS остаются у оператора.
+
 ## Подготовка Connectivity на CTE2
 
 Служба `omk-cte2-game.service` перед запуском Forge находит IPv4-адрес
