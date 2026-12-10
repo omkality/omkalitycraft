@@ -78,6 +78,7 @@ jobs:
       - run: uv run --no-sync ruff check api omk launcher scripts tests mods
       - run: uv run --no-sync ruff format --check api omk launcher scripts tests mods
       - run: uv run --no-sync python -m scripts.render_readme_cards --check
+      - run: uv run --no-sync python -m scripts.render_player_commands --check
       - run: uv run --locked --no-sync python -m mypy api/settings/config.py api/__main__.py launcher/session.py launcher/files.py launcher/releases.py launcher/install.py
       - run: uv run --no-sync pytest tests/unit -q -n 4 --dist=loadfile
       - name: Standard monitoring configuration and real PromQL rules

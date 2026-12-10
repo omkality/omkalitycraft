@@ -1,0 +1,14 @@
+# Пакеты и артефакты OmkalityCraft
+
+| Компонент | Где получить |
+| --- | --- |
+| API | Образ `ghcr.io/omkality/omkalitycraft-api:sha-<коммит>` в [GitHub Packages](https://github.com/omkality/omkalitycraft/packages). |
+| Лаунчер игрока | Переносимые ZIP в [GitHub Releases](https://github.com/omkality/omkalitycraft/releases). Установленный лаунчер обновляется по подписанному каналу TUF. |
+| Owner TUI | Бинарники Windows, Linux и macOS в задании Owner TUI. [Установка и команды владельца](OWNER_TUI.md) · [Сборки GitHub Actions](https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml). |
+| Моды проекта | Исходники и инструкции сборки в [`mods/`](../mods/). [Проверка Forge](DEVELOPMENT.md) · [SDK и сборка Horizon](HORIZON_PREVIEW.md) · [Стенд Pumpkin](PUMPKIN_PREVIEW.md). |
+
+Образ API собирается с проверенного коммита `master` после зелёного CI.
+Тег содержит полный SHA. После публикации workflow сохраняет digest образа.
+Выбор образа для рабочего сервера выполняется при выкладке.
+
+[Сборка, подпись и публикация лаунчера и сборок](RELEASES.md) · [Развёртывание сервисов](../deploy/README.md)
