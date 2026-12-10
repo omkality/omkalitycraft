@@ -4,8 +4,13 @@ import argparse
 import re
 from pathlib import Path
 
-from launcher.pack.client_defaults import _CTE2_BINDINGS, _CTE2_OPTIONS
+from launcher.pack.client_defaults import (
+    _CTE2_BINDINGS,
+    _CTE2_OPTIONS,
+    _DISPLAY_OPTIONS,
+)
 from launcher.releases import inside
+from scripts.release.cte2_early_window import style_early_window
 
 REPLACED_FILES = (
     "config/shouldersurfing-client.toml",
@@ -43,7 +48,7 @@ def apply(root: Path) -> None:
     )
     _replace_options(
         inside(root, REPLACED_FILES[1]),
-        {"lang": "ru_ru", **_CTE2_OPTIONS},
+        {"lang": "ru_ru", **_CTE2_OPTIONS, **_DISPLAY_OPTIONS},
         ":",
     )
     _replace_options(
@@ -52,6 +57,7 @@ def apply(root: Path) -> None:
         ":",
     )
     inside(root, RETIRED_MOD).unlink(missing_ok=True)
+    style_early_window(root)
 
 
 if __name__ == "__main__":

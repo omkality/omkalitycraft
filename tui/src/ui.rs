@@ -20,7 +20,7 @@ const WARN: Color = Color::Rgb(237, 184, 104);
 const ERROR: Color = Color::Rgb(235, 114, 119);
 const STATS_ERROR_DURATION: Duration = Duration::from_secs(5);
 pub const ROSTER_UNAVAILABLE: &str = "Игроки проекта\n\nСписок игроков временно недоступен.";
-const MAIN_MENU: &str = "1  Игроки проекта\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\ni  Выдать приглашение\nl  Активные приглашения\n\n←/→  Выбрать сервер   Enter  Открыть";
+const MAIN_MENU: &str = "1  Игроки проекта\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n7  Зеркала CDN\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\ni  Выдать приглашение\nl  Активные приглашения\n\n←/→  Выбрать сервер   Enter  Открыть";
 
 const SERVER_MENU: &str = "2  TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\na  Запустить сервер\nx  Остановить с бэкапом\nt  Период истории TPS\n\nEsc  К проекту";
 const NATIVE_MENU: &str = "2  TPS сервера\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\na  Запустить сервер\nx  Остановить с бэкапом\nt  Период истории TPS\n\nEsc  К проекту";
@@ -199,6 +199,7 @@ impl App {
         match self.section.as_ref()?.0.as_str() {
             "roster" => Some("roster"),
             "backup-status" => Some("backup-status"),
+            "mirrors" => Some("mirrors"),
             _ => None,
         }
     }
@@ -213,6 +214,8 @@ impl App {
                 .membership_message()
                 .unwrap_or_else(|| ROSTER_UNAVAILABLE.into()),
             "backup-status" if value.ok => value.output,
+            "mirrors" if value.ok => value.output,
+            "mirrors" => "Состояние зеркал недоступно.".into(),
             _ => return,
         };
         self.refresh_section(command, message);
@@ -541,6 +544,30 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         render_project_operations(frame, app, left[1]);
     }
     render_commands(frame, body[1], app);
+    if app.live_section() == Some("mirrors") {
+        let popup = Rect::new((area.width - 64) / 2, (area.height - 17) / 2, 64, 17);
+        frame.render_widget(Clear, popup);
+        let message = &app.command_page().message;
+        let lines = message
+            .lines()
+            .map(|line| {
+                let tone = if line.contains(" · Доступно") {
+                    crate::tps_grid::color(20.0)
+                } else if line.ends_with(" · Недоступно") || line.ends_with(" · Нет ответа")
+                {
+                    ERROR
+                } else {
+                    TEXT
+                };
+                Line::styled(format!(" {line}"), Style::default().fg(tone))
+            })
+            .chain([
+                Line::raw(""),
+                Line::raw(" Обновление каждые 5 с · Esc закрыть"),
+            ])
+            .collect::<Vec<_>>();
+        frame.render_widget(Paragraph::new(lines).block(block(" Зеркала CDN ")), popup);
+    }
     let age = app.refreshed.map(|t| t.elapsed().as_secs());
     let status = if app.loading {
         format!(
@@ -706,7 +733,11 @@ fn render_commands(frame: &mut Frame, area: Rect, app: &mut App) {
             rows[1],
         );
     }
-    let page = app.command_page();
+    let page = if app.live_section() == Some("mirrors") {
+        &app.menu
+    } else {
+        app.command_page()
+    };
     let (message, scroll) = if let Some(step) = app.resetting {
         let label = match step {
             "run" => "Вайп мира",
@@ -998,9 +1029,17 @@ fn render_metrics(
             }
             _ => value,
         };
+        let tone = if *key == "game_tps" && value != "—" {
+            metric
+                .filter(|m| m.state == "fresh")
+                .and_then(|m| m.value)
+                .map_or(MUTED, crate::tps_grid::color)
+        } else {
+            ACCENT
+        };
         lines.push(Line::from(vec![
             Span::styled(format!(" {label:<17}"), Style::default().fg(MUTED)),
-            Span::styled(value, Style::default().fg(ACCENT)),
+            Span::styled(value, Style::default().fg(tone)),
         ]));
     }
     let state = current

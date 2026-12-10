@@ -9,9 +9,11 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from launcher.files import atomic_write, local_file
+from launcher.files import local_file
 from launcher.horizon_inputs import originals
 from launcher.horizon_profile import HORIZON_BINARIES
+from launcher.install import Progress
+from launcher.pack.client_defaults import prepare_client_defaults
 from launcher.releases import Release, ReleaseError, inside, sha256_file
 from launcher.session import Session
 from omk.accounts.drasl import DraslClient
@@ -48,7 +50,7 @@ def prepare(
     folder: Path,
     env: dict[str, str],
     cancel: threading.Event,
-    progress: Callable[[str, int, int], None],
+    progress: Callable[[Progress], None],
 ) -> None:
     """Reuse complete local resources or prepare them from verified original files."""
     runtime, preparer = _binaries(release, folder)
@@ -80,9 +82,13 @@ def prepare(
             local_file(root, f"cache/horizon-originals/{release.minecraft}"),
             release.minecraft,
             cancel,
-            lambda done, total: progress("Скачиваем ресурсы Minecraft", done, total),
+            lambda done, total, speed: progress(
+                Progress(
+                    "Скачиваем ресурсы Minecraft", done, total, bytes_per_second=speed
+                )
+            ),
         )
-        progress("Готовим ресурсы Horizon", 0, 0)
+        progress(Progress("Готовим ресурсы Horizon", 0, 0))
         resources.parent.mkdir(parents=True, exist_ok=True)
         log = local_file(root, "userdata/logs/horizon-prepare.log")
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -151,9 +157,7 @@ def command(release: Release, folder: Path) -> list[str]:
         raise ReleaseError("Проверка клиента Horizon не пройдена.")
     home = local_file(folder, "horizon-home")
     home.mkdir(parents=True, exist_ok=True)
-    options = local_file(folder, "options.txt")
-    if not options.exists():
-        atomic_write(options, b"lang:ru_ru\nrenderDistance:6\nsimulationDistance:5\n")
+    prepare_client_defaults(release, folder)
     return [
         str(runtime),
         "--resources",

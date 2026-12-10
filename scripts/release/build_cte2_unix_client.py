@@ -12,6 +12,7 @@ from zipfile import ZipFile
 
 from launcher.releases import safe_path, sha256_file
 from omk.shared.profiles import PROJECT_ROOT
+from scripts.release.cte2_early_window import style_early_window
 
 MINECRAFT = "1.20.1"
 FORGE = "1.20.1-forge-47.4.23"
@@ -130,6 +131,7 @@ def build(
         candidate = temporary / "candidate"
         game = candidate / "files"
         shutil.copytree(source, game, ignore=exclude, copy_function=shutil.copyfile)
+        style_early_window(game)
         with tarfile.open(java_archive, "r:gz") as archive:
             archive.extractall(temporary / "java", filter="data")
         runtime = temporary / "java" / JAVA_DIRECTORY / java_home

@@ -7,17 +7,22 @@ import os
 import re
 import tempfile
 import threading
+import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
+from functools import partial
+from itertools import islice
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlsplit
 
+from launcher.download_progress import DownloadRate
 from launcher.releases import ReleaseError, inside
 from omk.accounts.drasl import DraslClient
 
 _BLOCK = 256 * 1024
+_WORKERS = 8
 _ORIGINS = {
     "https://piston-data.mojang.com",
     "https://piston-meta.mojang.com",
@@ -60,10 +65,18 @@ def _file_valid(path: Path, source: Original) -> bool:
         return hashlib.file_digest(stream, "sha1").hexdigest() == source.sha1
 
 
-def _download(root: Path, source: Original, cancel: threading.Event) -> int:
+def _download(
+    root: Path,
+    source: Original,
+    cancel: threading.Event,
+    advance: Callable[[int, int], None],
+) -> None:
+    if cancel.is_set():
+        raise ReleaseError("Загрузка ресурсов приостановлена.")
     path = inside(root, source.path)
     if _file_valid(path, source):
-        return source.size
+        advance(source.size, 0)
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     parts = urlsplit(source.url)
     transport = DraslClient(f"{parts.scheme}://{parts.netloc}", timeout=15)
@@ -81,6 +94,7 @@ def _download(root: Path, source: Original, cancel: threading.Event) -> int:
                 pending = Path(output.name)
                 total = 0
                 digest = hashlib.sha1()
+                advance(0, 0)
                 while data := response.read(_BLOCK):
                     if cancel.is_set():
                         raise ReleaseError("Загрузка ресурсов приостановлена.")
@@ -91,10 +105,11 @@ def _download(root: Path, source: Original, cancel: threading.Event) -> int:
                         )
                     digest.update(data)
                     output.write(data)
+                    advance(total, len(data))
                 if total != source.size or digest.hexdigest() != source.sha1:
                     raise ReleaseError("Игровые файлы не прошли проверку целостности.")
             os.replace(pending, path)
-            return total
+            return
         except URLError, OSError:
             if attempt == 2:
                 raise ReleaseError(
@@ -113,7 +128,7 @@ def originals(
     root: Path,
     minecraft: str,
     cancel: threading.Event,
-    progress: Callable[[int, int], None],
+    progress: Callable[[int, int, float | None], None],
 ) -> Path:
     """Fetch and verify only the inputs named by the signed release's version data."""
     try:
@@ -126,7 +141,7 @@ def originals(
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", assets["id"]):
             raise ValueError
         index = Original.from_entry(f"assets/indexes/{assets['id']}.json", assets)
-        _download(root, index, cancel)
+        _download(root, index, cancel, lambda *_: None)
         objects = json.loads(inside(root, index.path).read_bytes())["objects"]
         if not isinstance(objects, dict) or len(objects) > 25000:
             raise ValueError
@@ -138,14 +153,36 @@ def originals(
         raise ReleaseError(
             "Не удалось проверить описание ресурсов Minecraft."
         ) from None
-    progress(0, total)
+    progress(0, total, None)
     done = 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for size in pool.map(
-            lambda row: _download(root, row, cancel), jobs, buffersize=8
-        ):
-            done += size
-            progress(done, total)
+    last_progress = 0.0
+    lock = threading.Lock()
+    sizes: dict[str, int] = {}
+    rate = DownloadRate()
+
+    def update(path: str, size: int, received: int) -> None:
+        nonlocal done, last_progress
+        with lock:
+            done += size - sizes.get(path, 0)
+            sizes[path] = size
+            rate.record(received)
+            now = time.monotonic()
+            if now - last_progress >= 0.1 or done == total:
+                last_progress = now
+                progress(done, total, rate.sample())
+
+    rows = iter(jobs)
+    with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+
+        def submit(row: Original):
+            return pool.submit(_download, root, row, cancel, partial(update, row.path))
+
+        pending = {submit(row) for row in islice(rows, _WORKERS)}
+        while pending:
+            completed, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for task in completed:
+                task.result()
+            pending.update(submit(row) for row in islice(rows, len(completed)))
     return root
 
 

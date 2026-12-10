@@ -467,6 +467,7 @@ impl Backend {
                             | "tps"
                             | "save"
                             | "backup-status"
+                            | "mirrors"
                             | "backups"
                             | "backup-create"
                             | "server-start"

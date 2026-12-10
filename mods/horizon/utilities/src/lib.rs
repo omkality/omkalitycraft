@@ -10,16 +10,18 @@ use std::{
 
 use mod_api::{
     AttachmentCodec, AttachmentError, AttachmentType, Command, CommandArgumentValue, CommandSource,
-    Compound, Flow, Holder, Hooks, PlayerDiedEvent, PlayerLoggedOutEvent, PlayerRef,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
-    ServerTickEvent, Tag, Text, TicketController, serde_json,
+    Compound, Flow, Holder, Hooks, PlayerDiedEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent,
+    PlayerRef, RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent,
+    ServerHost, ServerTickEvent, StatType, Tag, Text, TicketController, serde_json,
 };
 
 const MOD_ID: &str = "omk_utilities";
 const REQUEST_TICKS: u64 = 20 * 60;
+const NEWCOMER_PLAY_TICKS: i32 = 3 * 60 * 60 * 20;
 const MAX_HOMES: usize = 5;
 const COMMANDS: &[&str] = &[
     "guide",
+    "rghelp",
     "sethome [name:word]",
     "home [name:word]",
     "delhome [name:word]",
@@ -76,6 +78,7 @@ struct State {
     previous: BTreeMap<u128, Position>,
     rtp: BTreeMap<u128, u64>,
     searches: BTreeMap<u128, travel::Search>,
+    spawn_notice: BTreeMap<u128, u64>,
 }
 
 #[derive(Default)]
@@ -111,6 +114,30 @@ fn current_position(host: &dyn ServerHost, player: PlayerRef) -> Option<Position
 
 fn tell(host: &mut dyn ServerHost, player: PlayerRef, message: impl Into<String>) {
     let _ = player.tell(host, Text::literal(message.into()));
+}
+
+fn show_guide(host: &mut dyn ServerHost, player: PlayerRef, claims_only: bool) {
+    let lines: &[&str] = if claims_only {
+        &[
+            "Приваты · OmkalityCraft",
+            "За пределами спавна /claim занимает чанк 16 × 16 блоков. Лимит — 50 чанков.",
+            "/claiminfo покажет владельца. /unclaim снимет ваш приват.",
+            "/trust <ник> даёт доступ другу в игре, /untrust <ник> отзывает его.",
+            "Подробнее в лаунчере → Памятка игрока → Приваты.",
+        ]
+    } else {
+        &[
+            "OmkalityCraft · Команды Horizon",
+            "/spawn — спавн, /rtp — случайная безопасная точка, /back — назад.",
+            "/sethome <имя> — сохранить дом, /home <имя> — вернуться домой.",
+            "/homes — список домов, /delhome <имя> — удалить дом.",
+            "/tpa <ник> — запросить телепорт. /tpaccept — принять, /tpdeny — отклонить.",
+            "/rghelp — как занять чанк, проверить владельца и дать доступ другу.",
+        ]
+    };
+    for line in lines {
+        tell(host, player, *line);
+    }
 }
 
 impl Mod {
@@ -362,6 +389,16 @@ impl Hooks for Mod {
             .extend(COMMANDS.iter().map(|usage| Command::new(*usage)));
     }
 
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
+        if let Some(player) = host.player(event.player)
+            && player
+                .stat(host, StatType::Custom, "minecraft:play_time")
+                .is_some_and(|ticks| (0..NEWCOMER_PLAY_TICKS).contains(&ticks))
+        {
+            show_guide(host, player, false);
+        }
+    }
+
     fn run_mod_command(
         &self,
         host: &mut dyn ServerHost,
@@ -374,16 +411,8 @@ impl Hooks for Mod {
             return Flow::Continue;
         };
         let message = match root {
-            "guide" => {
-                for line in [
-                    "Приваты · OmkalityCraft",
-                    "Встаньте за пределами спавна и введите /claim. Приват займёт чанк 16 × 16 блоков.",
-                    "/claiminfo показывает владельца, /unclaim снимает ваш приват.",
-                    "/trust <ник> даёт доступ другу в игре, /untrust <ник> отзывает его.",
-                    "Подробности в лаунчере, раздел «Памятка игрока» → «Приваты».",
-                ] {
-                    tell(host, player, line);
-                }
+            "guide" | "rghelp" => {
+                show_guide(host, player, root == "rghelp");
                 return Flow::Cancel;
             }
             "home" | "homes" | "sethome" | "delhome" => {
@@ -429,6 +458,20 @@ impl Hooks for Mod {
         if let Some((dimension, _, _)) = current_position(host, player)
             && !protection::permits(host, &dimension, event.pos, Some(player.uuid()))
         {
+            if protection::in_spawn(host, &dimension, event.pos) {
+                let mut state = self.state.lock().unwrap();
+                let now = state.tick;
+                let next = state.spawn_notice.entry(player.uuid()).or_default();
+                if now >= *next {
+                    *next = now + 40;
+                    drop(state);
+                    tell(
+                        host,
+                        player,
+                        "Территория спавна защищена. Введите /rtp, чтобы найти место для игры.",
+                    );
+                }
+            }
             return Flow::Cancel;
         }
         Flow::Continue
@@ -565,6 +608,7 @@ impl Hooks for Mod {
     fn player_logged_out(&self, _: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         let mut state = self.state.lock().unwrap();
         state.previous.remove(&event.player);
+        state.spawn_notice.remove(&event.player);
         state
             .requests
             .retain(|target, (requester, _)| *target != event.player && *requester != event.player);

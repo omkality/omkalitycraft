@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_guide_color_profile_is_shared_and_preserves_the_accepted_plain_text():
+def test_guide_color_profile_matches_the_client_and_links_claim_help():
     server = ROOT / "profiles/server-defaults/dj2/omkalitycore-welcome.properties"
     client = ROOT / (
         "mods/forge-1.12.2/client/resources/assets/omkalityclient/"
@@ -21,19 +21,21 @@ def test_guide_color_profile_is_shared_and_preserves_the_accepted_plain_text():
         if key != "line.4":
             assert value in fields.values()
     assert fields.pop("schema") == "1"
-    plain = [
-        re.sub("§[0-9a-fk-or]", "", value, flags=re.I) for value in fields.values()
-    ]
-    assert list(fields) == [f"line.{i}" for i in range(1, 9)]
+    guide = {key: value for key, value in fields.items() if key.startswith("line.")}
+    claims = {key: value for key, value in fields.items() if key.startswith("claims.")}
+    plain = [re.sub("§[0-9a-fk-or]", "", value, flags=re.I) for value in guide.values()]
+    assert list(guide) == [f"line.{i}" for i in range(1, 9)]
     assert plain == [
         "OmkalityCraft · Короткая памятка",
         "/sethome <имя> — сохранить дом; /home <имя> — вернуться домой.",
         "/spawn — спавн; /resource — ресурсный мир.",
         "/rtp — случайная точка в основном мире.",
-        "На игрока: 3 дома и 50 чанков привата. Приваты — через карту FTB.",
-        "В инвентаре нажмите «Занятые чанки» слева сверху. ЛКМ занимает чанк, ПКМ снимает приват.",
-        "Подробности в лаунчере, раздел «Памятка игрока» → «Приваты».",
+        "/homes — список домов; /delhome <имя> — удалить дом.",
+        "/tpa <ник> — запросить телепорт; /tpaccept — принять, /tpdeny — отклонить.",
+        "/rghelp — инструкция по приватам FTB; /world — текущее измерение.",
         "/guide — показать эту памятку снова.",
     ]
+    assert list(claims) == [f"claims.{i}" for i in range(1, 5)]
+    assert "Занятые чанки" in claims["claims.2"]
     assert set(re.findall("§(.)", text)) == {"3", "7", "8", "f"}
     assert all(len(value.encode("utf-16-le")) // 2 <= 240 for value in fields.values())

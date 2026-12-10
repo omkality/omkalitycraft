@@ -16,6 +16,7 @@ from packaging.version import Version
 from PIL import Image
 from tuf.api.metadata import Metadata, Root
 
+from launcher.download_mirrors import mirror_origins
 from launcher.horizon_profile import HORIZON_MINIMUM
 from launcher.install import current_platform
 from launcher.paths import MACOS_APP, MACOS_RUNTIME, bundle_entrypoint
@@ -138,6 +139,15 @@ def _check_live_profiles(auth_url, api_url, version, preview, *, pumpkin, horizo
             )
 
 
+def _published_mirrors(
+    download_mirrors: tuple[str, ...] | list[str],
+) -> tuple[str, ...]:
+    mirrors = mirror_origins(download_mirrors)
+    if any(urlsplit(url).scheme != "https" for url in mirrors):
+        raise ValueError("Public download mirrors must serve HTTPS")
+    return mirrors
+
+
 def build(
     output: Path,
     root_metadata: Path,
@@ -152,6 +162,7 @@ def build(
     include_pumpkin: bool = False,
     include_horizon: bool = False,
     horizon_preview: bool = False,
+    download_mirrors: tuple[str, ...] | list[str] = (),
 ) -> Path:
     Version(version)
     floors = generation_floors(minimum_pack_generations or {})
@@ -266,6 +277,7 @@ def build(
             {
                 "auth_url": auth_url,
                 "api_url": api_url,
+                "download_mirrors": _published_mirrors(download_mirrors),
                 "minimum_pack_generations": floors,
                 "send_client_reports": send_client_reports,
                 "pumpkin_preview_port": pumpkin_preview_port,
@@ -394,6 +406,7 @@ def main() -> None:
     parser.add_argument("--include-pumpkin", action="store_true")
     parser.add_argument("--include-horizon", action="store_true")
     parser.add_argument("--horizon-preview", action="store_true")
+    parser.add_argument("--download-mirror", action="append", default=[])
     parser.add_argument(
         "--minimum-pack-generations",
         type=json.loads,
@@ -415,6 +428,7 @@ def main() -> None:
             include_pumpkin=args.include_pumpkin,
             include_horizon=args.include_horizon,
             horizon_preview=args.horizon_preview,
+            download_mirrors=args.download_mirror,
         )
     )
 

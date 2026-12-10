@@ -6,6 +6,7 @@ from urllib.error import HTTPError
 
 import pytest
 
+from launcher.download_progress import DownloadRate
 from launcher.install import (
     InstallCancelled,
     Installer,
@@ -91,6 +92,14 @@ def test_download_resume_repair_and_user_data(repository, tmp_path: Path, monkey
         source = root / f"releases/dj2/{current_platform()}/files/{partial_file.path}"
         partial.write_bytes(source.read_bytes()[:25])
         progress = []
+        received = []
+        record = DownloadRate.record
+
+        def count_received(rate, size):
+            received.append(size)
+            record(rate, size)
+
+        monkeypatch.setattr(DownloadRate, "record", count_received)
         from launcher.releases import Release  # noqa: PLC0415
 
         calls = 0
@@ -106,6 +115,7 @@ def test_download_resume_repair_and_user_data(repository, tmp_path: Path, monkey
         assert any(offset == 25 for _, offset in requests)
         assert progress[-1].percent == 100
         assert progress[-1].done == progress[-1].total == total_size(release)
+        assert sum(received) == progress[-1].total - 25
         assert calls == 1
         assert installer.local_state("dj2")["state"] == "installed"
         (folder / "saves").mkdir()
@@ -117,8 +127,10 @@ def test_download_resume_repair_and_user_data(repository, tmp_path: Path, monkey
         assert len(requests) == 1
         assert (folder / "saves/personal.dat").read_bytes() == b"keep me"
         requests.clear()
+        received.clear()
         installer.install(release, progress.append)
         assert requests == []
+        assert received == []
         assert (
             read_release(json.dumps(envelope).encode(), keys).digest == release.digest
         )
@@ -137,6 +149,54 @@ def test_integrity_repair_restores_java_mode_without_download(repository, tmp_pa
         installer.install(release, lambda _: None)
         assert java.stat().st_mode & 0o100
         assert not requests
+
+
+def test_origin_resumes_after_partial_mirror_reply(repository, tmp_path, monkeypatch):
+    root, files, _, keys, _ = repository
+    mirror_root = tmp_path / "mirror"
+    (mirror_root / "objects").mkdir(parents=True)
+    with serve(root) as (origin, requests), serve(mirror_root) as (mirror_url, _):
+        installer = Installer(
+            tmp_path / "portable",
+            ReleaseClient(origin, keys, download_mirrors=[mirror_url]),
+            workers=1,
+        )
+        release = installer.client.fetch("dj2")
+        artifact = release.files[0]
+        source = (files / artifact.path).read_bytes()
+        (mirror_root / "objects" / artifact.sha256).write_bytes(source[:31])
+        monkeypatch.setattr(
+            "launcher.install.fastest_mirror", lambda *_: installer.client.mirrors[0]
+        )
+
+        folder = installer.install(release, lambda _: None)
+
+        assert any(
+            path.endswith("/" + artifact.path) and offset == 31
+            for path, offset in requests
+        )
+        assert (folder / artifact.path).read_bytes() == source
+
+
+def test_origin_recovers_a_corrupted_partial_from_an_earlier_attempt(
+    repository, tmp_path
+):
+    root, files, _, keys, _ = repository
+    with serve(root) as (origin, requests):
+        installer = Installer(tmp_path / "portable", ReleaseClient(origin, keys))
+        release = installer.client.fetch("dj2")
+        artifact = release.files[0]
+        source = (files / artifact.path).read_bytes()
+        partial = installer.root / f"cache/downloads/{artifact.sha256}.part"
+        partial.parent.mkdir(parents=True)
+        partial.write_bytes(bytes(value ^ 0xFF for value in source[:31]))
+
+        folder = installer.install(release, lambda _: None)
+
+        assert [
+            offset for path, offset in requests if path.endswith("/" + artifact.path)
+        ] == [31, 0]
+        assert (folder / artifact.path).read_bytes() == source
 
 
 def test_parallel_retry_and_range_restart_keep_exact_progress(

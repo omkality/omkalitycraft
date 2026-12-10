@@ -5,6 +5,8 @@ use mod_api::{ChunkRef, Heightmap, LevelRef, ServerHost, TicketController};
 use super::{Position, protection};
 
 const AIR: &[&str] = &["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
+const MIN_RTP_DISTANCE: u32 = 256;
+const MAX_RTP_DISTANCE: u32 = 2_000;
 const SOLID: &[&str] = &[
     "minecraft:grass_block",
     "minecraft:dirt",
@@ -101,10 +103,7 @@ pub fn random(host: &mut dyn ServerHost, tick: u64, player: u128) -> Option<Posi
             let [cx, cz] = chunk.pos();
             (cx * 16 + 8, cz * 16 + 8)
         })
-        .filter(|(x, z)| {
-            (x - center[0]).abs().max((z - center[2]).abs()) >= 128
-                && (x - center[0]).abs().max((z - center[2]).abs()) <= 2500
-        })
+        .filter(|(x, z)| in_rtp_range(center, *x, *z))
         .collect();
     if candidates.is_empty() {
         return None;
@@ -126,6 +125,7 @@ fn find_landing(
     level: LevelRef,
     columns: Vec<(i32, i32)>,
 ) -> Option<Position> {
+    let center = level.respawn_data(host)?.pos;
     let heights = host
         .surface_heights(
             protection::OVERWORLD,
@@ -136,13 +136,21 @@ fn find_landing(
     for ((x, z), height) in columns.into_iter().zip(heights) {
         let Some(y) = height else { continue };
         let point = [x, y, z];
-        if terrain(host, level, point)
+        if in_rtp_range(center, x, z)
+            && terrain(host, level, point)
             && protection::permits(host, protection::OVERWORLD, point, None)
         {
             return Some(position(point, [0.0, 0.0]));
         }
     }
     None
+}
+
+fn in_rtp_range(center: [i32; 3], x: i32, z: i32) -> bool {
+    let dx = x.abs_diff(center[0]);
+    let dz = z.abs_diff(center[2]);
+    dx.max(dz) <= MAX_RTP_DISTANCE
+        && (MIN_RTP_DISTANCE.pow(2)..=MAX_RTP_DISTANCE.pow(2)).contains(&(dx * dx + dz * dz))
 }
 
 pub struct Search {
@@ -160,14 +168,22 @@ impl Search {
         let level = host.level(protection::OVERWORLD)?;
         let [x, _, z] = level.respawn_data(host)?.pos;
         let mut seed = tick.wrapping_mul(0x9E3779B97F4A7C15) ^ (player as u64);
+        let [left, top, right, bottom] = level.world_border(host)?;
         let mut chunks = Vec::new();
-        for (dx, dz) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+        for quadrant in 0..4 {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-            let distance = 10 + ((seed >> 32) % 18) as i32;
-            let key = [
-                x.div_euclid(16) + dx * distance,
-                z.div_euclid(16) + dz * distance,
-            ];
+            let span = MAX_RTP_DISTANCE - MIN_RTP_DISTANCE - 32;
+            let distance = f64::from(MIN_RTP_DISTANCE + 16 + (seed >> 32) as u32 % span);
+            let angle = (f64::from(quadrant) + f64::from(seed as u32) / 4294967296.0)
+                * std::f64::consts::FRAC_PI_2;
+            let target_x = x + (angle.cos() * distance).round() as i32;
+            let target_z = z + (angle.sin() * distance).round() as i32;
+            if !(left..right).contains(&f64::from(target_x))
+                || !(top..bottom).contains(&f64::from(target_z))
+            {
+                continue;
+            }
+            let key = [target_x.div_euclid(16), target_z.div_euclid(16)];
             if let Some(chunk) = level.chunk_ref(host, key)
                 && chunk.set_transient_forced(host, controller, player, true, false)
             {
