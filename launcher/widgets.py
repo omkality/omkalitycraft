@@ -1,6 +1,7 @@
 """Small native Qt controls for real states and restrained animation."""
 
 import html
+from dataclasses import dataclass
 from typing import override
 from urllib.parse import urlsplit
 
@@ -31,6 +32,17 @@ from launcher.ui.theme import ASSETS, BORDER, ICE, MUTED, SUCCESS, SURFACE, WARN
 from omk.shared.profiles import ServerProfile
 
 PACK_CARD_PADDING = 12
+
+
+@dataclass(frozen=True)
+class _PackStatus:
+    label: str
+    action: str
+    color: str = MUTED
+    wrap: bool = False
+
+
+_NOT_INSTALLED = _PackStatus("Не установлена", "Скачать сборку")
 
 
 def open_link(url: str) -> None:
@@ -145,6 +157,11 @@ class PackCard(QFrame):
         super().__init__()
         self.profile = profile
         self.server_block_reason: str | None = None
+        self._local_status = (
+            _PackStatus("Планируется", "Скоро")
+            if profile.status == "planned"
+            else _NOT_INSTALLED
+        )
         self.setProperty("panel", True)
         self.setObjectName("pack_" + profile.id)
         layout = QVBoxLayout(self)
@@ -192,9 +209,7 @@ class PackCard(QFrame):
         layout.addWidget(self.progress)
         layout.addSpacing(padding - layout.spacing())
         row = QHBoxLayout()
-        self.action = BusyButton(
-            "Скоро" if profile.status == "planned" else "Скачать сборку"
-        )
+        self.action = BusyButton(self._local_status.action)
         self.action.setObjectName("install_" + profile.id)
         self.action.setProperty("primary", True)
         self.action.setEnabled(profile.status != "planned")
@@ -225,9 +240,7 @@ class PackCard(QFrame):
         dialog.activateWindow()
 
     def _status_row(self, profile: ServerProfile) -> QHBoxLayout:
-        self.state_label = QLabel(
-            "Планируется" if profile.status == "planned" else "Не установлена"
-        )
+        self.state_label = QLabel(self._local_status.label)
         self.state_label.setObjectName("state_" + profile.id)
         self.state_label.setStyleSheet(f"color:{MUTED};background:transparent")
         state_row = QHBoxLayout()
@@ -271,6 +284,27 @@ class PackCard(QFrame):
             text = "Онлайн недоступен"
         self.online_label.setText(text)
 
+    def refresh_controls(self, *, idle: bool, has_installer: bool) -> None:
+        """Apply server availability without interrupting an active game or download."""
+        enabled = (
+            idle
+            and self.profile.status != "planned"
+            and self.server_block_reason is None
+        )
+        self.action.setEnabled(enabled and has_installer)
+        self.memory.setEnabled(enabled)
+        if idle:
+            self._show_local_status()
+
+    def _show_local_status(self) -> None:
+        status = self._local_status
+        if self.server_block_reason is not None and self.profile.status != "planned":
+            status = _NOT_INSTALLED
+        self.state_label.setWordWrap(status.wrap)
+        self.state_label.setStyleSheet(f"color:{status.color};background:transparent")
+        self.state_label.setText(status.label)
+        self.action.setText(status.action)
+
     def _header(self, profile: ServerProfile) -> QHBoxLayout:
         header = QHBoxLayout()
         header.setSpacing(PACK_CARD_PADDING)
@@ -306,21 +340,25 @@ class PackCard(QFrame):
 
     def set_local_state(self, state: dict) -> None:
         """Update installation controls from the verified local pack state."""
-        self.state_label.setWordWrap(False)
-        self.state_label.setStyleSheet(f"color:{MUTED};background:transparent")
-        self.installed = state.get("state") == "installed"
-        if self.installed:
-            self.state_label.setText("Установлена · " + state["version"])
-            self.state_label.setStyleSheet(f"color:{SUCCESS};background:transparent")
-            self.action.setText("Играть")
-        elif state.get("state") == "incomplete":
-            self.installed = state.get("install_complete") is True
-            if self.installed:
-                self.state_label.setText("Файлы изменились · нужна проверка")
-                self.action.setText("Проверить и играть")
-            else:
-                self.state_label.setText("Загрузка не завершена")
-                self.action.setText("Продолжить загрузку")
+        local = state.get("state")
+        self.installed = local == "installed" or (
+            local == "incomplete" and state.get("install_complete") is True
+        )
+        if local == "installed":
+            self._local_status = _PackStatus(
+                "Установлена · " + state["version"], "Играть", SUCCESS
+            )
+        elif self.installed:
+            self._local_status = _PackStatus(
+                "Файлы изменились · нужна проверка", "Проверить и играть"
+            )
+        elif local == "incomplete":
+            self._local_status = _PackStatus(
+                "Загрузка не завершена", "Продолжить загрузку"
+            )
+        else:
+            self._local_status = _NOT_INSTALLED
+        self._show_local_status()
 
     def update_progress(self, progress: Progress) -> None:
         """Show the current stage and completion percentage."""
@@ -339,21 +377,23 @@ class PackCard(QFrame):
         else:
             self.state_label.setText(progress.stage)
 
-    def finished(self, *, success: bool, message: str = "") -> None:
+    def finished(
+        self, *, success: bool, message: str = "", version: str | None = None
+    ) -> None:
         """Restore the card's controls after an installation attempt."""
         self.action.set_busy(False)
         self.progress.hide()
         self.cancel.hide()
         if success:
-            self.state_label.setWordWrap(False)
             self.installed = True
-            self.action.setText("Играть")
-            self.state_label.setText("Установлена · готова к игре")
-            self.state_label.setStyleSheet(f"color:{SUCCESS};background:transparent")
-        else:
-            self.action.setText(
-                "Повторить" if self.installed else "Продолжить загрузку"
+            self._local_status = _PackStatus(
+                "Установлена · " + (version or "готова к игре"), "Играть", SUCCESS
             )
-            self.state_label.setWordWrap(True)
-            self.state_label.setStyleSheet(f"color:{WARNING};background:transparent")
-            self.state_label.setText(message or "Загрузка не завершена")
+        else:
+            self._local_status = _PackStatus(
+                message or "Загрузка не завершена",
+                "Повторить" if self.installed else "Продолжить загрузку",
+                WARNING,
+                wrap=True,
+            )
+        self._show_local_status()
