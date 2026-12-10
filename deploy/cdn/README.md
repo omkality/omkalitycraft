@@ -45,5 +45,13 @@ python3 deploy/cdn/mirror_sync.py catalog.json
 Для меню владельца создайте в приватной папке оператора файл
 `download-mirrors.json` со списком вида
 `{"mirrors":[{"name":"Зеркало 1","origin":"https://mirror.example.invalid:20443"}]}`.
+Для показателей CPU, RAM и диска установите `mirror_metrics.py` в
+`/opt/omkalitycraft-mirror` и включите unit `omkalitycraft-mirror-metrics.service`.
+Установите `owner-metrics.caddy` в `/etc/omkalitycraft-mirror/owner/`.
+В `endpoint.env` задайте `OMK_MIRROR_OWNER_IP` с адресом VPS владельца и
+перезапустите службу зеркала после проверки конфигурации Caddy. Показатели
+доступны через HTTPS только с этого адреса. Диск измеряется для файловой
+системы раздачи.
+
 TUI проверяет зеркала с VPS каждые пять секунд, пока окно открыто.
 Telegram показывает тот же результат и кнопку «Обновить».
