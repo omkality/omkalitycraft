@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from launcher.download_progress import format_download_speed
 from launcher.install import Progress
 from launcher.memory import MemorySnapshot
 from launcher.ui.memory_widget import MemoryControl
@@ -361,7 +362,7 @@ class PackCard(QFrame):
         self._show_local_status()
 
     def update_progress(self, progress: Progress) -> None:
-        """Show the current stage and completion percentage."""
+        """Show the current stage, completion percentage and download rate."""
         self.state_label.setWordWrap(False)
         self.state_label.setStyleSheet(f"color:{MUTED};background:transparent")
         self.progress.show()
@@ -371,9 +372,13 @@ class PackCard(QFrame):
         if progress.total:
             self.progress.setValue(progress.percent)
         if progress.stage.startswith("Скач"):
-            self.state_label.setText(
-                f"Скачивание · {progress.percent}% · {progress.done / 1024**2:.0f} / {progress.total / 1024**2:.0f} МБ"
+            text = (
+                f"Скачивание · {progress.percent}% · "
+                f"{progress.done / 1024**2:.0f} / {progress.total / 1024**2:.0f} МБ"
             )
+            if speed := format_download_speed(progress.bytes_per_second):
+                text += f" · {speed}"
+            self.state_label.setText(text)
         else:
             self.state_label.setText(progress.stage)
 

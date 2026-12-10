@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request
 
+from launcher.download_progress import DownloadRate
 from launcher.files import atomic_write, local_file
 from launcher.pack.mod_policy import clean_extra_mods
 from launcher.releases import (
@@ -81,6 +82,7 @@ class Progress:
     done: int
     total: int
     filename: str = ""
+    bytes_per_second: float | None = None
 
     @property
     def percent(self) -> int:
@@ -155,6 +157,7 @@ class Installer:
         self._done_bytes = self._total_bytes = 0
         self._hash_locks: dict[str, threading.Lock] = {}
         self._last_progress = 0.0
+        self._download_rate: DownloadRate | None = None
 
     def directory(self, pack_id: str) -> Path:
         """Resolve the instance path within the portable installation root."""
@@ -270,6 +273,7 @@ class Installer:
         self._done_bytes = 0
         self._total_bytes = release.total_size
         self._hash_locks = {file.sha256: threading.Lock() for file in release.files}
+        self._download_rate = None
         progress(Progress("Проверяем файлы", 0, self._total_bytes))
         missing: list[Artifact] = []
         for file in release.files:
@@ -298,8 +302,25 @@ class Installer:
             raise ReleaseError("Недостаточно свободного места для сборки.")
         if not clean_mods:
             self._begin_install(folder, release, floor_path, list(history.values()))
-        if missing:
-            progress(Progress("Скачиваем файлы", self._done_bytes, self._total_bytes))
+        self._download_missing(release, folder, missing, progress)
+        self._check_cancel()
+        progress(Progress("Завершаем установку", 0, 0))
+        self._remove_obsolete(folder, release, history.values())
+        self._state(folder, release, complete=True)
+        progress(Progress("Готово к игре", self._total_bytes, self._total_bytes))
+        return folder
+
+    def _download_missing(
+        self,
+        release: Release,
+        folder: Path,
+        missing: list[Artifact],
+        progress: Callable[[Progress], None],
+    ) -> None:
+        if not missing:
+            return
+        self._download_rate = DownloadRate()
+        progress(Progress("Скачиваем файлы", self._done_bytes, self._total_bytes))
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
             futures = [
                 pool.submit(self._download, release, file, folder, progress)
@@ -311,12 +332,6 @@ class Installer:
             except Exception:
                 self._stop_downloads.set()
                 raise
-        self._check_cancel()
-        progress(Progress("Завершаем установку", 0, 0))
-        self._remove_obsolete(folder, release, history.values())
-        self._state(folder, release, complete=True)
-        progress(Progress("Готово к игре", self._total_bytes, self._total_bytes))
-        return folder
 
     @staticmethod
     def _remove_obsolete(
@@ -512,7 +527,7 @@ class Installer:
                             "Размер скачиваемого файла превышает заявленный."
                         )
                     output.write(data)
-                    self._notify(file.path, offset, progress)
+                    self._notify(file.path, offset, progress, received=len(data))
             if offset < file.size:
                 raise OSError("Download interrupted before the expected length")
 
@@ -521,10 +536,14 @@ class Installer:
         path: str,
         size: int,
         progress: Callable[[Progress], None],
+        *,
+        received: int = 0,
     ) -> None:
         with self._lock:
             self._done_bytes += size - self._bytes.get(path, 0)
             self._bytes[path] = size
+            if self._download_rate is not None:
+                self._download_rate.record(received)
             self._emit_progress(progress, "Скачиваем сборку", path)
 
     def _emit_progress(
@@ -533,4 +552,5 @@ class Installer:
         now = time.monotonic()
         if now - self._last_progress >= 0.05 or self._done_bytes >= self._total_bytes:
             self._last_progress = now
-            callback(Progress(stage, self._done_bytes, self._total_bytes, path))
+            speed = self._download_rate.sample() if self._download_rate else None
+            callback(Progress(stage, self._done_bytes, self._total_bytes, path, speed))
