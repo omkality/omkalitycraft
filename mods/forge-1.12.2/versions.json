@@ -2,9 +2,9 @@
   "schema": 1,
   "artifacts": {
     "core": {
-      "version": "0.3.20",
-      "file": "OmkalityCore-0.3.20.jar",
-      "sha256": "0b6504676cd14b463d9896e2ecc3d8d07617cbb23fdb276f8144ee9caacea2d1"
+      "version": "0.3.21",
+      "file": "OmkalityCore-0.3.21.jar",
+      "sha256": "40478c272d2527aef7a370c08f8d6227ebd2532527ebfa2801be9f527c746051"
     },
     "dj2fix": {
       "version": "0.1.22",
@@ -12,9 +12,9 @@
       "sha256": "4ea97d06bd1180a19526fd976f460e3ff04fbb4021fa4ca4a816b729e9a02408"
     },
     "client": {
-      "version": "0.1.15",
-      "file": "OmkalityClient-0.1.15.jar",
-      "sha256": "5f68d4207074705b4f3665465bd7cd55e61626dda79d401e89f9a6bffaeada2b"
+      "version": "0.1.16",
+      "file": "OmkalityClient-0.1.16.jar",
+      "sha256": "95a21120cef7b39c8ed03ccc184437e8293feb0daf60702e9e434a9e9bddc856"
     }
   }
 }

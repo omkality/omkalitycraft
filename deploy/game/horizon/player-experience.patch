@@ -27,21 +27,3 @@ diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.
          if unclean_start_recovery(&mut early_settings) {
              log::warn!(
                  "Detected unexpected shutdown during last game startup: resetting fullscreen mode"
-diff --git a/crates/horizon-client/src/game/network/lan/mod.rs b/crates/horizon-client/src/game/network/lan/mod.rs
---- a/crates/horizon-client/src/game/network/lan/mod.rs
-+++ b/crates/horizon-client/src/game/network/lan/mod.rs
-@@ -2325,6 +2325,14 @@
-                         .map(|g| (g.uuid, g.name.clone()))
-                     {
-                         self.announce_login(uuid, &name);
-+                        // The save owns play time. Drasl only supplies identity.
-+                        if self.is_dedicated_server()
-+                            && self.native_commands.level("guide").is_some()
-+                            && self.lan.as_ref().and_then(|host| host.play.get(&conn))
-+                                .is_some_and(|play| play.stats.get("custom", "minecraft:play_time") < 216_000)
-+                        {
-+                            self.guest_command(conn, "guide", None);
-+                        }
-                     }
-                 }
-                 HostEvent::Left(mut guest) => {

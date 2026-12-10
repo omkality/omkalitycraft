@@ -10,13 +10,14 @@ use std::{
 
 use mod_api::{
     AttachmentCodec, AttachmentError, AttachmentType, Command, CommandArgumentValue, CommandSource,
-    Compound, Flow, Holder, Hooks, PlayerDiedEvent, PlayerLoggedOutEvent, PlayerRef,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
-    ServerTickEvent, Tag, Text, TicketController, serde_json,
+    Compound, Flow, Holder, Hooks, PlayerDiedEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent,
+    PlayerRef, RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent,
+    ServerHost, ServerTickEvent, StatType, Tag, Text, TicketController, serde_json,
 };
 
 const MOD_ID: &str = "omk_utilities";
 const REQUEST_TICKS: u64 = 20 * 60;
+const NEWCOMER_PLAY_TICKS: i32 = 3 * 60 * 60 * 20;
 const MAX_HOMES: usize = 5;
 const COMMANDS: &[&str] = &[
     "guide",
@@ -388,6 +389,17 @@ impl Hooks for Mod {
             .extend(COMMANDS.iter().map(|usage| Command::new(*usage)));
     }
 
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
+        if let Some(player) = host.player(event.player)
+            && host
+                .players()
+                .player_stat(player, StatType::Custom, "minecraft:play_time")
+                .is_some_and(|ticks| (0..NEWCOMER_PLAY_TICKS).contains(&ticks))
+        {
+            show_guide(host, player, false);
+        }
+    }
+
     fn run_mod_command(
         &self,
         host: &mut dyn ServerHost,
@@ -454,7 +466,11 @@ impl Hooks for Mod {
                 if now >= *next {
                     *next = now + 40;
                     drop(state);
-                    tell(host, player, "Территория спавна защищена. Введите /rtp, чтобы найти место для игры.");
+                    tell(
+                        host,
+                        player,
+                        "Территория спавна защищена. Введите /rtp, чтобы найти место для игры.",
+                    );
                 }
             }
             return Flow::Cancel;

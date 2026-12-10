@@ -1,6 +1,7 @@
 """Copy a verified pack inventory into immutable HTTPS mirror objects."""
 
 import argparse
+import fcntl
 import hashlib
 import http.client
 import json
@@ -138,7 +139,13 @@ def main():
     parser.add_argument("--root", type=Path, default=Path("/srv/omkalitycraft-mirror"))
     parser.add_argument("--reserve-gib", type=int, default=5, choices=range(3, 33))
     args = parser.parse_args()
-    sync(args.catalog, args.root, args.reserve_gib * GIB)
+    args.root.mkdir(parents=True, exist_ok=True)
+    with (args.root / ".sync.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.exit(1, "A mirror sync is already running.\n")
+        sync(args.catalog, args.root, args.reserve_gib * GIB)
 
 
 if __name__ == "__main__":
