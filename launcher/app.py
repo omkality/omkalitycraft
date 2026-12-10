@@ -434,6 +434,7 @@ class LauncherWindow(QMainWindow):
             card = self.home_page.cards[pack_id]
             if card.profile.status != "planned":
                 card.set_local_state(state)
+        self._refresh_pack_controls()
 
     def _install(self, pack_id: str) -> None:
         if (
@@ -447,6 +448,8 @@ class LauncherWindow(QMainWindow):
         pack_card = self.home_page.cards[pack_id]
         if pack_card.server_block_reason is not None:
             self.status.setText(pack_card.server_block_reason)
+            return
+        if not pack_card.action.isEnabled():
             return
         memory_mb = (
             pack_card.memory.selected_mb

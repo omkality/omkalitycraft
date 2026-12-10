@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -182,8 +183,8 @@ class Installer:
     def local_state(self, pack_id: str) -> dict:
         """Report file readiness and whether the signed installation had completed."""
         try:
-            state = self.directory(pack_id) / ".omk-install.json"
-            with state.open("rb") as file:
+            folder = self.directory(pack_id)
+            with (folder / ".omk-install.json").open("rb") as file:
                 record = json.loads(file.read(17 * MAX_MANIFEST_BYTES + 65536))
             release = read_release(
                 json.dumps(record["release"]).encode(), self.client.trusted_keys
@@ -200,12 +201,17 @@ class Installer:
             ):
                 return {"state": "missing"}
             install_complete = record.get("complete") is True
-            files_present = install_complete and all(
-                inside(self.directory(pack_id), file.path).is_file()
-                and inside(self.directory(pack_id), file.path).stat().st_size
-                == file.size
-                for file in release.files
-            )
+            files_present = install_complete
+            if install_complete:
+                for file in release.files:
+                    try:
+                        info = inside(folder, file.path).stat()
+                    except OSError:
+                        files_present = False
+                        break
+                    if not stat.S_ISREG(info.st_mode) or info.st_size != file.size:
+                        files_present = False
+                        break
             return {
                 "state": "installed" if files_present else "incomplete",
                 "install_complete": install_complete,

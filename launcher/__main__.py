@@ -215,6 +215,11 @@ def main() -> int:
             )
             if args.health_file is not None:
                 acknowledge_health(root, args.health_file, args.health_nonce or "")
+            threading.Thread(
+                target=updater.cleanup_after_start,
+                name="launcher-update-cleanup",
+                daemon=True,
+            ).start()
 
         window.first_painted.connect(window_ready)
         listen_for_activation(window, window.show_existing_window)
