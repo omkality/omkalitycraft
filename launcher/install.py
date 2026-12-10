@@ -184,8 +184,8 @@ class Installer:
         """Report file readiness and whether the signed installation had completed."""
         try:
             folder = self.directory(pack_id)
-            with (folder / ".omk-install.json").open("rb") as file:
-                record = json.loads(file.read(17 * MAX_MANIFEST_BYTES + 65536))
+            with (folder / ".omk-install.json").open("rb") as state_file:
+                record = json.loads(state_file.read(17 * MAX_MANIFEST_BYTES + 65536))
             release = read_release(
                 json.dumps(record["release"]).encode(), self.client.trusted_keys
             )
