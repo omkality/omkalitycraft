@@ -1,5 +1,6 @@
 import json
 import stat
+import sys
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -182,57 +183,67 @@ def test_accepted_launcher_repairs_missing_resource_offline_and_online(updates):
         assert user_file.read_text() == "test data"
 
 
-def test_update_retains_two_healthy_versions_and_recovers_interrupted_prune(
+def test_started_launcher_prunes_legacy_versions_and_retryable_windows_locks(
     updates, monkeypatch
 ):
     temporary, repository, keys, archive, root = updates
     portable = temporary / "portable"
     with serve(repository.parent) as (origin, _):
-        updater = LauncherUpdater(portable, origin, root, "1.0")
-        previous = []
-        for version in ("1.1.0", "1.2.0"):
-            if previous:
-                with zipfile.ZipFile(archive, "w") as bundle:
-                    bundle.writestr("OmkalityCraft", version.encode())
-                    bundle.writestr("_internal/config.json", b"{}")
-                publish_update(repository, keys, archive, version, "OmkalityCraft")
-            update = updater.prepare(lambda _: None)
-            accept_update(updater, update)
-            previous.append(update)
+        bootstrap = LauncherUpdater(portable, origin, root, "1.0")
+        old = bootstrap.prepare(lambda _: None)
+        accept_update(bootstrap, old)
+        old_state = bootstrap._state()
+        assert old_state["active"]["version"] == old.version
 
         with zipfile.ZipFile(archive, "w") as bundle:
-            bundle.writestr("OmkalityCraft", b"third launcher")
+            bundle.writestr("OmkalityCraft", b"new launcher")
             bundle.writestr("_internal/config.json", b"{}")
-        publish_update(repository, keys, archive, "1.3.0", "OmkalityCraft")
-        latest = updater.prepare(lambda _: None)
-        original_remove = updater._remove_version
+        publish_update(repository, keys, archive, "1.2.0", "OmkalityCraft")
+        current = bootstrap.prepare(lambda _: None)
 
-        def interrupted(path):
-            if path == previous[0].folder:
-                raise OSError("fixture: cleanup interrupted")
-            return original_remove(path)
+        # The old executable may still be using its DLLs while the new window paints.
+        launcher = LauncherUpdater(portable, origin, root, current.version)
+        monkeypatch.setattr(sys, "executable", str(current.entrypoint))
+        unknown = old.folder.with_name("owner-notes")
+        unknown.mkdir()
+        player_data = portable / "userdata/player-data.json"
+        player_data.write_text("test data")
+        registered = False
+        locked = True
+        remove = launcher._remove_version
 
-        with monkeypatch.context() as interruption:
-            interruption.setattr(updater, "_remove_version", interrupted)
-            accept_update(updater, latest)
-        assert updater.active() == latest and previous[0].folder.exists()
-        accept_update(updater, latest)
-        assert set((portable / "app_versions").iterdir()) == {
-            latest.folder,
-            previous[1].folder,
-        }
-        assert {file.stem for file in (updater.cache / "downloads").glob("*.zip")} == {
-            latest.digest,
-            previous[1].digest,
-        }
+        def settle(seconds):
+            nonlocal registered
+            assert seconds == 0.25
+            assert old.folder.is_dir()
+            if not registered:
+                accept_update(bootstrap, current)
+                state = bootstrap._state()
+                state["fallback"] = old_state["active"]
+                bootstrap.state_file.write_text(json.dumps(state), encoding="utf-8")
+                registered = True
 
-    offline = LauncherUpdater(portable, "http://127.0.0.1:9", root, "1.0")
-    (latest.folder / "_internal/config.json").unlink()
-    (offline.cache / "downloads" / f"{latest.digest}.zip").write_bytes(b"damaged")
-    assert offline.recover(lambda _: None) == previous[1]
-    assert previous[1].entrypoint.is_file()
-    accept_update(offline, previous[1])
-    assert offline._state()["highest_version"] == "1.3.0"
+        def remove_when_unlocked(path):
+            nonlocal locked
+            if path == old.folder and locked:
+                locked = False
+                raise PermissionError("fixture: temporary file lock")
+            remove(path)
+
+        monkeypatch.setattr("launcher.updater.time.sleep", settle)
+        monkeypatch.setattr(launcher, "_remove_version", remove_when_unlocked)
+        launcher.cleanup_after_start()
+        assert registered and not locked
+        assert set((portable / "app_versions").iterdir()) == {current.folder, unknown}
+        assert not list((launcher.cache / "downloads").glob("*.zip"))
+        assert player_data.read_text() == "test data"
+        assert "fallback" not in launcher._state()
+        assert launcher._state()["highest_version"] == "1.2.0"
+
+        # Restoring a broken installation fetches the accepted signed target again.
+        (current.folder / "_internal/config.json").unlink()
+        assert bootstrap.recover(lambda _: None) is None
+        assert bootstrap.prepare(lambda _: None) == current
 
 
 def test_publisher_rejects_changed_contents_without_version_bump(updates):

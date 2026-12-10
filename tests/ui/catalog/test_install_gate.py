@@ -113,6 +113,12 @@ def test_offline_card_keeps_its_caption_after_reading_an_incomplete_download(
     window._authenticated(service.login("test_player", "test-password"))
     card = window.home_page.cards["pumpkin"]
     try:
+        window._server_status_updated(
+            {"pumpkin": {"state": "online", "online": 0, "max": 50}}
+        )
+        assert card.action.text() == "Проверяем сборку…"
+        assert not card.action.isEnabled()
+
         window._server_status_updated({"pumpkin": {"state": "offline"}})
         assert card.state_label.text() == "Не установлена"
         assert card.action.text() == "Скачать сборку"
@@ -282,6 +288,7 @@ def test_reopening_during_play_shows_the_guide_without_another_game(
     listen_for_activation(window, window.show_existing_window)
     window._authenticated(service.login("test_player", "test-password"))
     window.show()
+    qtbot.waitUntil(window.home_page.cards["dj2"].action.isEnabled)
     window._install("dj2")
     game = SimpleNamespace(poll=lambda: None)
     window._installed(

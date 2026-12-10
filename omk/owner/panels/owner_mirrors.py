@@ -1,16 +1,44 @@
-"""Read bounded public health checks for the owner's configured CDN mirrors."""
+"""Read health and host usage for the owner's configured CDN mirrors."""
 
 import http.client
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
-from datetime import UTC, datetime
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 from launcher.download_mirrors import MAX_MIRRORS
 from omk.accounts.drasl import DraslClient
 from omk.owner.admin import _private_path, _read_json
+
+
+def _resources(transport: DraslClient, timeout: float) -> str:
+    try:
+        if timeout <= 0:
+            raise TimeoutError
+        with transport._opener.open(
+            transport.base_url + "/owner-metrics.json", timeout=min(timeout, 1)
+        ) as response:
+            data = json.loads(response.read(4096))
+        timestamp = data["sampled_at"]
+        if (
+            data["schema"] != 1
+            or type(timestamp) is not int
+            or not -5 <= time.time() - timestamp <= 20
+        ):
+            raise ValueError("Invalid mirror metrics timestamp")
+        cpu, ram, disk = (data[key] for key in ("cpu", "ram", "disk"))
+        if any(
+            type(value) not in (int, float) or not 0 <= value <= 100
+            for value in (cpu, ram, disk)
+        ):
+            raise ValueError("Invalid mirror usage metrics")
+        return f"CPU {cpu:.1f}% · RAM {ram:.1f}% · Диск {disk:.1f}%"
+    except HTTPError as error:
+        error.close()
+    except OSError, http.client.HTTPException, KeyError, ValueError, TypeError:
+        pass
+    return "Ресурсы · нет данных"
 
 
 def _status(name: str, origin: str) -> str:
@@ -31,11 +59,9 @@ def _status(name: str, origin: str) -> str:
             or not 0 < data["updated_at"] <= time.time() + 60
         ):
             raise ValueError("Invalid mirror health status")
-        updated = datetime.fromtimestamp(data["updated_at"], UTC).strftime(
-            "%d.%m %H:%M UTC"
-        )
-        elapsed = (time.monotonic() - start) * 1000
-        return f"{name} · Доступно · {elapsed:.0f} мс\n{data['releases']} пакетов · Копия от {updated}"
+        elapsed = time.monotonic() - start
+        resources = _resources(transport, timeout=2.3 - elapsed)
+        return f"{name} · Доступно · {elapsed * 1000:.0f} мс\n{resources}"
     except HTTPError as error:
         status = error.code
         error.close()
