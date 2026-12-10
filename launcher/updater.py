@@ -28,6 +28,7 @@ from tuf.ngclient import Updater
 from tuf.ngclient.config import UpdaterConfig
 from tuf.ngclient.fetcher import FetcherInterface
 
+from launcher.download_progress import DownloadRate, format_download_speed
 from launcher.files import atomic_write
 from launcher.install import current_platform
 from launcher.releases import ReleaseError, inside, safe_path, sha256_file
@@ -72,12 +73,11 @@ class PortableFetcher(FetcherInterface):
             return
         try:
             with self.transport._opener.open(url, timeout=15) as response:
-                count = 0
-                while chunk := response.read(256 * 1024):
-                    count += len(chunk)
-                    if "/targets/" in url:
-                        self.progress(f"Обновляем лаунчер · {count / 1024**2:.1f} МБ")
-                    yield chunk
+                if "/targets/" in url:
+                    yield from self._read_archive(response.read)
+                else:
+                    while chunk := response.read(256 * 1024):
+                        yield chunk
         except HTTPError as error:
             status = error.code
             error.close()
@@ -129,17 +129,38 @@ class PortableFetcher(FetcherInterface):
                 with response:
                     if response.status != 200:
                         raise GitHubAssetUnavailable("GitHub asset unavailable")
-                    count = 0
-                    while chunk := response.read(256 * 1024):
-                        count += len(chunk)
-                        self.progress(f"Обновляем лаунчер · {count / 1024**2:.1f} МБ")
-                        yield chunk
+                    count = yield from self._read_archive(response.read)
                     if count < expected_length:
                         raise GitHubAssetUnavailable("GitHub asset interrupted")
                     return
             raise UpdateError("Слишком много перенаправлений обновления.")
         except OSError, http.client.HTTPException:
             raise GitHubAssetUnavailable("GitHub asset unavailable") from None
+
+    def _read_archive(
+        self, read: Callable[[int], bytes]
+    ) -> Generator[bytes, None, int]:
+        rate = DownloadRate()
+        count = reported = 0
+        next_report = 0.0
+        while chunk := read(256 * 1024):
+            count += len(chunk)
+            rate.record(len(chunk))
+            now = time.monotonic()
+            if now >= next_report:
+                self._report_download(count, rate)
+                reported = count
+                next_report = now + 0.1
+            yield chunk
+        if count > reported:
+            self._report_download(count, rate)
+        return count
+
+    def _report_download(self, count: int, rate: DownloadRate) -> None:
+        message = f"Обновляем лаунчер · {count / 1024**2:.1f} МБ"
+        if speed := format_download_speed(rate.sample()):
+            message += f" · {speed}"
+        self.progress(message)
 
     @contextlib.contextmanager
     def download_file(self, url: str, max_length: int) -> Generator[BinaryIO]:

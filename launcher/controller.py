@@ -84,9 +84,7 @@ class InstallController(QObject):
                     folder,
                     _game_environment(self.installer.root),
                     self.installer.cancel,
-                    lambda stage, done, total: task.signals.progress.emit(
-                        Progress(stage, done, total)
-                    ),
+                    task.signals.progress.emit,
                 )
             game = None
             if play:

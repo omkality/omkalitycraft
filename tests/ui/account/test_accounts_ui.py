@@ -321,10 +321,15 @@ def test_repeated_login_clicks_do_not_duplicate_requests(
 
 def test_dj2_download_progress(qtbot: QtBot, window: LauncherWindow) -> None:
     cards = window.home_page.cards
-    cards["dj2"].update_progress(Progress("Скачиваем сборку", 50, 100))
+    cards["dj2"].update_progress(
+        Progress("Скачиваем сборку", 50, 100, bytes_per_second=5.5 * 1024**2)
+    )
     assert cards["dj2"].progress.value() == 50
     assert cards["dj2"].action._busy
     assert "50%" in cards["dj2"].state_label.text()
+    assert "5.5 МБ/с" in cards["dj2"].state_label.text()
+    cards["dj2"].update_progress(Progress("Завершаем установку", 0, 0))
+    assert cards["dj2"].state_label.text() == "Завершаем установку"
     cards["dj2"].finished(success=True)
     assert cards["dj2"].action.text() == "Играть"
 
