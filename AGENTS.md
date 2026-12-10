@@ -104,6 +104,8 @@ Read `docs/DEVELOPMENT.md` and `CHANGELOG.md` before changing the architecture.
   every shipped profile. Regenerate existing player references from the launcher
   guide when its command data changes.
 - Keep the package catalog aligned with actual publication and delivery workflows.
+- Record verified production VPS and launcher rollouts in GitHub Deployments
+  using the deployed revision and the verified artifact digests.
 - Keep README technology badges aligned with actual dependencies, runtime profiles and
   deployment components when those change. Use the real dev workflow status. Keep only
   useful badges; omit zero/empty counters, broken badge endpoints and unverified
