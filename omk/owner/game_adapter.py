@@ -142,10 +142,20 @@ def pumpkin_ticks(root: Path) -> tuple[float, float]:
         raise ConsoleError("Pumpkin tick measurement unavailable") from None
 
 
+def save_forge120(endpoint, credential, rcon) -> str:
+    """Wait for Forge 1.20 to confirm that its save-and-flush command finished."""
+    reply = rcon(endpoint, credential, FORGE_ACTIONS["save"], timeout=60)
+    if not reply.strip().endswith("Saved the game"):
+        raise ConsoleError("Forge 1.20 did not acknowledge the world save")
+    return reply
+
+
 def menu_action(endpoint, credential, action, root: Path, rcon) -> str:
     """Dispatch one named owner menu action without relaying free-form commands."""
     horizon = horizon_console.is_horizon(endpoint)
     if not horizon and not is_pumpkin(endpoint):
+        if action == "save" and getattr(endpoint, "adapter", None) == FORGE120:
+            return save_forge120(endpoint, credential, rcon)
         return rcon(endpoint, credential, FORGE_ACTIONS[action])
     if action == "players":
         rows = player_roster(endpoint, credential, rcon)

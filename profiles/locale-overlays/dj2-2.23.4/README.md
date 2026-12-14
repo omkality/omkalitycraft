@@ -1,5 +1,10 @@
 # Собственные дополнения перевода DJ2 2.23.4
 
+После подготовки ресурсов нового клиента, до подписи, примените
+`uv run --no-sync python -m scripts.release.apply_dj2_ingot_names --files <каталог>`.
+Исправление переводит Energetic Silver Ingot как «Слиток энергетического серебра».
+Vivid Alloy Ingot сохраняет название «Слиток яркого сплава».
+
 `reference-audit-2026-11-23.json` закрепляет правки к подписанной сборке
 `2.23.4-omk.12`. Для BetterQuesting и CraftTweaker сначала сверьте пины
 предыдущих RU-значений, примените `edit_reviewed_value` к буквальным заменам

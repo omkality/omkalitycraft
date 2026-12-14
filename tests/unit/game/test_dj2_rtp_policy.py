@@ -2,7 +2,11 @@ import json
 
 import pytest
 
-from omk.game.policies.dj2_rtp_policy import POLICY_FILE, write_rtp_policy
+from omk.game.policies.dj2_rtp_policy import (
+    POLICY_FILE,
+    write_native_rtp_policy,
+    write_rtp_policy,
+)
 
 
 def test_default_profile_and_exclusive_offline_creation(tmp_path):
@@ -12,13 +16,27 @@ def test_default_profile_and_exclusive_offline_creation(tmp_path):
         5461,
         66,
     )
-    assert {row["id"] for row in plan["worlds"]} == {0, -1, 7}
+    assert {row["id"] for row in plan["worlds"]} == {0, -1, 7, 17}
     nether = next(row for row in plan["worlds"] if row["id"] == -1)
     assert nether["mode"] == "cave" and nether["max_y"] == 120
     before = (tmp_path / POLICY_FILE).read_bytes()
     with pytest.raises(FileExistsError):
         write_rtp_policy(tmp_path, {"OMK_DJ2_RTP_MAX_DISTANCE": "6000"})
     assert (tmp_path / POLICY_FILE).read_bytes() == before
+
+
+def test_native_policy_enables_surface_rtp_in_atum(tmp_path):
+    write_native_rtp_policy(tmp_path, resource_dimension=-18001)
+    policy = dict(
+        line.split("=", 1) for line in (tmp_path / POLICY_FILE).read_text().splitlines()
+    )
+    assert set(policy["worlds"].split(";")) == {
+        "0:surface:8:253",
+        "-1:cave:10:116",
+        "7:surface:8:253",
+        "17:surface:8:253",
+        "-18001:surface:8:253",
+    }
 
 
 @pytest.mark.parametrize(

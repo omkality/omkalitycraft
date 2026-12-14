@@ -1,8 +1,9 @@
-// Craft to Exile 2 keeps its story portals and instanced maps on the pack's own rules.
+// Homes and player requests can cross persistent worlds. Instanced maps keep their own rules.
 const omkTeleportRequests = new Map()
 const omkTeleportLifetime = 60 * 1000
 const OmkHomeTag = Java.loadClass('net.minecraft.nbt.CompoundTag')
 const OmkHomePos = Java.loadClass('net.minecraft.core.BlockPos')
+const OmkHomeDimension = Java.loadClass('net.minecraft.resources.ResourceLocation')
 const OmkRtpHeight = Java.loadClass('net.minecraft.world.level.levelgen.Heightmap$Types')
 const OmkRtpChunk = Java.loadClass('net.minecraft.world.level.chunk.ChunkStatus')
 const OmkRtpBlocks = Java.loadClass('net.minecraft.world.level.block.Blocks')
@@ -11,12 +12,22 @@ const OmkRtpClaims = Java.loadClass('io.github.flemmli97.flan.claim.ClaimStorage
 const omkHomesKey = 'omkalitycraft_cte2_homes'
 const omkReturnKey = 'omkalitycraft_cte2_return'
 const omkHomeLimit = 3
+const omkOverworld = 'minecraft:overworld'
+const omkTravelWorlds = new Set([
+  omkOverworld, 'minecraft:the_nether', 'minecraft:the_end',
+  'blue_skies:everbright', 'blue_skies:everdawn', 'deeperdarker:otherside',
+  'twilightforest:twilight_forest', 'undergarden:undergarden'
+])
 let omkRtp = null
 let omkNextRtp = 0
 
 function omkCanMeet(player) {
   return player && player.isAlive() && !player.isSpectator()
-    && String(player.level.dimension) === 'minecraft:overworld'
+    && omkTravelWorlds.has(String(player.level.dimension))
+}
+
+function omkCanRtp(player) {
+  return omkCanMeet(player) && String(player.level.dimension) === omkOverworld
 }
 
 function omkReply(player, text, result) {
@@ -26,15 +37,23 @@ function omkReply(player, text, result) {
 
 function omkPosition(player) {
   const point = new OmkHomeTag()
+  point.putString('dimension', String(player.level.dimension))
   point.putDouble('x', player.x)
   point.putDouble('y', player.y)
   point.putDouble('z', player.z)
   return point
 }
 
-function omkMove(player, x, y, z) {
-  player.persistentData.put(omkReturnKey, omkPosition(player))
-  player.teleportTo(x, y, z)
+function omkMove(player, level, x, y, z, remember) {
+  const previous = remember ? omkPosition(player) : null
+  if (String(player.level.dimension) === String(level.dimension)) {
+    player.teleportTo(x, y, z)
+  } else {
+    player.teleportTo(level.dimension, x, y, z, player.yaw, player.pitch)
+  }
+  if (String(player.level.dimension) !== String(level.dimension)) return false
+  if (previous) player.persistentData.put(omkReturnKey, previous)
+  return true
 }
 
 function omkListHomes(player) {
@@ -46,7 +65,7 @@ function omkListHomes(player) {
 
 function omkSaveHome(player, homes, name) {
   if (!omkCanMeet(player) || player.level.noCollision(player, player.getBoundingBox().move(0, -0.05, 0))) {
-    return omkReply(player, 'Встаньте на землю в Обычном мире, чтобы сохранить дом.', 0)
+    return omkReply(player, 'Встаньте на землю в постоянном измерении, чтобы сохранить дом.', 0)
   }
   if (!homes.contains(name) && homes.getAllKeys().size() >= omkHomeLimit) {
     return omkReply(player, 'Можно сохранить до ' + omkHomeLimit + ' домов. Используйте /delhome <имя>.', 0)
@@ -61,18 +80,23 @@ function omkInsideBorder(level, x, z) {
   return x >= border.getMinX() && x < border.getMaxX() && z >= border.getMinZ() && z < border.getMaxZ()
 }
 
-function omkTravel(player, point, remember) {
-  if (!omkCanMeet(player)) return false
+function omkSavedLevel(server, point) {
+  // Homes and return points written before dimension support were Overworld-only.
+  const dimension = point.contains('dimension', 8) ? String(point.getString('dimension')) : omkOverworld
+  if (!omkTravelWorlds.has(dimension)) return null
+  return server.getLevel(new OmkHomeDimension(dimension))
+}
+
+function omkTravel(player, level, point, remember) {
+  if (!level || !omkCanMeet(player)) return false
   const x = point.getDouble('x'), y = point.getDouble('y'), z = point.getDouble('z')
-  const level = player.level
+  if (![x, y, z].every(Number.isFinite) || !omkInsideBorder(level, x, z)
+    || y < level.getMinBuildHeight() || y + player.getBbHeight() > level.getMaxBuildHeight()) return false
   const pos = OmkHomePos.containing(x, y, z)
-  const destination = player.getBoundingBox().move(x - player.x, y - player.y, z - player.z)
-  if (!omkInsideBorder(level, x, z) || y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) return false
   level.getChunkAt(pos)
-  if (!level.noCollision(player, destination)) return false
-  if (remember) omkMove(player, x, y, z)
-  else player.teleportTo(x, y, z)
-  return true
+  const destination = player.getBoundingBox().move(x - player.x, y - player.y, z - player.z)
+  if (level.getBlockCollisions(player, destination).iterator().hasNext()) return false
+  return omkMove(player, level, x, y, z, remember)
 }
 
 function omkRtpCandidate(level, request) {
@@ -102,15 +126,14 @@ function omkRtpLanding(player, level, request) {
     || OmkRtpClaims.get(level).getClaimAt(pos)) return false
   const destination = player.getBoundingBox().move(x + 0.5 - player.x, y - player.y, z + 0.5 - player.z)
   if (!level.noCollision(player, destination)) return false
-  omkMove(player, x + 0.5, y, z + 0.5)
-  return true
+  return omkMove(player, level, x + 0.5, y, z + 0.5, true)
 }
 
 ServerEvents.tick(() => {
   const request = omkRtp
   if (!request) return
   const player = request.player
-  if (!omkCanMeet(player)) {
+  if (!omkCanRtp(player)) {
     omkRtp = null
     return
   }
@@ -149,8 +172,8 @@ function omkUseHome(player, action, input) {
   if (action === 'sethome') return omkSaveHome(player, homes, name)
   if (!homes.contains(name, 10)) return omkReply(player, 'Дом «' + name + '» не найден.', 0)
   if (action === 'home') {
-    if (!omkCanMeet(player)) return omkReply(player, 'Телепорт домой доступен в Обычном мире.', 0)
-    return omkTravel(player, homes.getCompound(name), true)
+    const point = homes.getCompound(name)
+    return omkTravel(player, omkSavedLevel(player.getServer(), point), point, true)
       ? omkReply(player, 'Вы дома «' + name + '».', 1)
       : omkReply(player, 'Точка дома «' + name + '» недоступна.', 0)
   }
@@ -180,9 +203,13 @@ function omkAnswerTeleport(ctx, accepted, expected) {
     return omkReply(target, 'Запрос отклонён.', 1)
   }
   if (!omkCanMeet(sender) || !omkCanMeet(target)) {
-    return omkReply(target, 'Оба игрока должны быть в Обычном мире.', 0)
+    sender.tell('Переход между этими измерениями недоступен.')
+    return omkReply(target, 'Переход между этими измерениями недоступен.', 0)
   }
-  omkMove(sender, target.x, target.y, target.z)
+  if (!omkTravel(sender, target.level, omkPosition(target), true)) {
+    sender.tell('Точка телепорта недоступна.')
+    return omkReply(target, 'Точка телепорта недоступна.', 0)
+  }
   sender.tell('Вы рядом с игроком.')
   return omkReply(target, 'Игрок телепортирован к вам.', 1)
 }
@@ -208,9 +235,9 @@ ServerEvents.commandRegistry(event => {
   event.register(Commands.literal('spawn').requires(playerOnly)
     .executes(ctx => {
       const player = ctx.source.player
-      if (!omkCanMeet(player)) return omkReply(player, 'Телепорт на спавн доступен в Обычном мире.', 0)
+      if (!omkCanRtp(player)) return omkReply(player, 'Телепорт на спавн доступен в Обычном мире.', 0)
       const spawn = player.level.getSharedSpawnPos()
-      omkMove(player, spawn.x + 0.5, spawn.y, spawn.z + 0.5)
+      omkMove(player, player.level, spawn.x + 0.5, spawn.y, spawn.z + 0.5, true)
       return omkReply(player, 'Вы на спавне проекта.', 1)
     }))
   event.register(Commands.literal('back').requires(playerOnly)
@@ -218,7 +245,8 @@ ServerEvents.commandRegistry(event => {
       const player = ctx.source.player
       const data = player.persistentData
       if (!data.contains(omkReturnKey, 10)) return omkReply(player, 'Нет сохранённой точки возврата.', 0)
-      if (!omkTravel(player, data.getCompound(omkReturnKey), false)) {
+      const point = data.getCompound(omkReturnKey)
+      if (!omkTravel(player, omkSavedLevel(ctx.source.server, point), point, false)) {
         return omkReply(player, 'Точка возврата недоступна из текущего положения.', 0)
       }
       data.remove(omkReturnKey)
@@ -227,7 +255,7 @@ ServerEvents.commandRegistry(event => {
   event.register(Commands.literal('rtp').requires(playerOnly)
     .executes(ctx => {
       const player = ctx.source.player
-      if (!omkCanMeet(player)) return omkReply(player, '/rtp доступна в Обычном мире.', 0)
+      if (!omkCanRtp(player)) return omkReply(player, '/rtp доступна в Обычном мире.', 0)
       const now = Date.now()
       if (omkRtp || now < omkNextRtp) return omkReply(player, 'Попробуйте /rtp чуть позже.', 0)
       omkNextRtp = now + 15000
@@ -246,7 +274,7 @@ ServerEvents.commandRegistry(event => {
           return omkReply(sender, 'Выберите другого игрока.', 0)
         }
         if (!omkCanMeet(sender) || !omkCanMeet(target)) {
-          return omkReply(sender, 'Оба игрока должны быть в Обычном мире.', 0)
+          return omkReply(sender, 'Переход между этими измерениями недоступен.', 0)
         }
         const now = Date.now()
         for (const [id, request] of omkTeleportRequests) {

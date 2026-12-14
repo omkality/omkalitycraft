@@ -1,5 +1,4 @@
 // The short in-game guide is private to the joining player or command sender.
-const OmkGuideStats = Java.loadClass('net.minecraft.stats.Stats')
 const omkGuideLast = 'omkalitycraft_cte2_guide_at'
 const omkGuidePlayTicks = 3 * 60 * 60 * 20
 const omkGuideInterval = 30 * 60 * 1000
@@ -11,7 +10,7 @@ function omkShowGuide(player) {
   player.tell(Text.white('OmkalityCraft · Короткая памятка'))
   player.tell(quests)
   player.tell(Text.aqua('/sethome <имя>').append(Text.gray(' сохраняет дом, '))
-    .append(Text.aqua('/home <имя>')).append(Text.gray(' возвращает домой. До 3 точек в Обычном мире.')))
+    .append(Text.aqua('/home <имя>')).append(Text.gray(' возвращает домой. До 3 точек в постоянных измерениях.')))
   player.tell(Text.aqua('/homes').append(Text.gray(' показывает список, '))
     .append(Text.aqua('/delhome <имя>')).append(Text.gray(' удаляет дом.')))
   player.tell(Text.aqua('/spawn').append(Text.gray(' возвращает на спавн, '))
@@ -19,7 +18,7 @@ function omkShowGuide(player) {
     .append(Text.aqua('/back')).append(Text.gray(' возвращает назад.')))
   player.tell(Text.aqua('/tpa <ник>').append(Text.gray(' приглашает к телепорту; '))
     .append(Text.aqua('/tpaccept')).append(Text.gray(' принимает запрос, '))
-    .append(Text.aqua('/tpdeny')).append(Text.gray(' отклоняет. Оба игрока должны быть в Обычном мире.')))
+    .append(Text.aqua('/tpdeny')).append(Text.gray(' отклоняет. Телепорт работает между постоянными измерениями.')))
   player.tell(Text.aqua('/rghelp').append(Text.gray(' показывает, как занять участок и выдать доступ.')))
 }
 
@@ -32,7 +31,7 @@ function omkShowClaimGuide(player) {
 }
 
 ServerEvents.commandRegistry(event => {
-  for (const [command, show] of [['guide', omkShowGuide], ['rghelp', omkShowClaimGuide]]) {
+  function registerGuide(command, show) {
     event.register(event.commands.literal(command).requires(source => {
       const entity = source.getEntity()
       return entity != null && entity.isPlayer()
@@ -41,6 +40,8 @@ ServerEvents.commandRegistry(event => {
       return 1
     }))
   }
+  registerGuide('guide', omkShowGuide)
+  registerGuide('rghelp', omkShowClaimGuide)
 })
 
 PlayerEvents.loggedIn(event => {
@@ -50,7 +51,7 @@ PlayerEvents.loggedIn(event => {
   server.scheduleInTicks(160, () => {
     const player = server.getPlayerList().getPlayerByName(name)
     if (player && String(player.uuid) === id
-      && player.getStats().getValue(OmkGuideStats.CUSTOM.get(OmkGuideStats.PLAY_TIME)) < omkGuidePlayTicks
+      && player.getStats().getPlayTime() < omkGuidePlayTicks
       && Date.now() - player.persistentData.getLong(omkGuideLast) >= omkGuideInterval) {
       omkShowGuide(player)
     }
