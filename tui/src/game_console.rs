@@ -3,6 +3,8 @@ use ratatui::{
     Frame,
     crossterm::event::KeyCode,
     layout::{Constraint, Layout, Rect},
+    style::{Modifier, Style},
+    text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
@@ -136,10 +138,20 @@ impl Panel {
         ])
         .areas(block.inner(popup));
         let prompt = if self.running {
-            "Выполняем команду…".into()
+            Line::raw("Выполняем команду…")
         } else {
             let (before, after) = self.line.split_at(self.cursor);
-            format!("> {before}▏{after}")
+            let (at_cursor, after) = after.split_at(after.chars().next().map_or(0, char::len_utf8));
+            let visible_cell = if at_cursor.is_empty() { " " } else { at_cursor };
+            Line::from(vec![
+                Span::raw("> "),
+                Span::raw(before),
+                Span::styled(
+                    visible_cell,
+                    Style::default().add_modifier(Modifier::REVERSED),
+                ),
+                Span::raw(after),
+            ])
         };
         let controls = if self.confirm {
             "Enter выполнить · Esc редактировать"
@@ -175,6 +187,7 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
 
     #[test]
     fn submission_requires_two_presses_and_blocks_duplicate_sends() {
@@ -206,5 +219,29 @@ mod tests {
         panel.key(KeyCode::Backspace);
         panel.key(KeyCode::Char('д'));
         assert_eq!(panel.line, "say да");
+    }
+
+    #[test]
+    fn editor_highlights_the_cursor_cell_without_a_placeholder_glyph() {
+        let mut panel = Panel::new("dj2".into());
+        let mut terminal = Terminal::new(TestBackend::new(92, 24)).unwrap();
+        terminal.draw(|frame| panel.draw(frame)).unwrap();
+        let cells = terminal.backend().buffer().content();
+        let prompt = cells.iter().position(|cell| cell.symbol() == ">").unwrap();
+        assert_eq!(cells[prompt + 2].symbol(), " ");
+        assert!(cells[prompt + 2].modifier.contains(Modifier::REVERSED));
+
+        for ch in "say да".chars() {
+            panel.key(KeyCode::Char(ch));
+        }
+        panel.key(KeyCode::Left);
+        terminal.draw(|frame| panel.draw(frame)).unwrap();
+        let cells = terminal.backend().buffer().content();
+        let text: String = cells[prompt..prompt + 8]
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert_eq!(text, "> say да");
+        assert!(cells[prompt + 7].modifier.contains(Modifier::REVERSED));
     }
 }
