@@ -24,6 +24,45 @@ FORGE_ACTIONS = {
 FORGE_KICK = re.compile(r"kick [A-Za-z0-9_]{1,16} [^\x00-\x1f\x7fВ§]{1,128}")
 
 
+GAMEPLAY_ADAPTERS = frozenset({"omk-core112-rcon-v1", "forge120-rcon-v1"})
+# Keep lifecycle, privilege changes and command runners in the dedicated owner actions.
+GAMEPLAY_COMMANDS = frozenset(
+    {
+        "clear",
+        "difficulty",
+        "effect",
+        "enchant",
+        "experience",
+        "fill",
+        "gamemode",
+        "gamerule",
+        "give",
+        "help",
+        "item",
+        "kill",
+        "list",
+        "locate",
+        "particle",
+        "playsound",
+        "replaceitem",
+        "say",
+        "scoreboard",
+        "seed",
+        "setblock",
+        "spawnpoint",
+        "stopsound",
+        "summon",
+        "teleport",
+        "tellraw",
+        "time",
+        "title",
+        "tp",
+        "weather",
+        "xp",
+    }
+)
+
+
 class ConsoleError(RuntimeError):
     """Report that a recovery console operation failed its checks."""
 
@@ -93,6 +132,24 @@ def _receive(stream, deadline):
     return number, kind, body[8:-2].decode("utf-8", errors="strict")
 
 
+def normalize_game_command(line: str | None) -> str:
+    """Validate a single vanilla gameplay command before any owner dispatch."""
+    if not isinstance(line, str) or not line.isprintable() or len(line.encode()) > 1024:
+        raise ValueError("Invalid gameplay command line")
+    text = line.strip().removeprefix("/")
+    name = text.partition(" ")[0].removeprefix("minecraft:")
+    if name not in GAMEPLAY_COMMANDS:
+        raise ValueError("Unsupported gameplay command")
+    return text
+
+
+def owner_game_command(config: ConsoleConfig, password: str, line: str) -> str:
+    """Send one confirmed gameplay command over a private Forge RCON endpoint."""
+    if config.adapter not in GAMEPLAY_ADAPTERS:
+        raise ConsoleError("Gameplay console is unavailable for this adapter")
+    return _exchange(config, password, normalize_game_command(line), timeout=12)
+
+
 def command(config, password, text, *, timeout=8):
     # Fixed owner operations only; no arbitrary RCON text or player message.
     if config.adapter == "forge120-rcon-v1":
@@ -130,6 +187,10 @@ def command(config, password, text, *, timeout=8):
         )
     ):
         raise ConsoleError("Unsupported recovery console command")
+    return _exchange(config, password, text, timeout=timeout)
+
+
+def _exchange(config, password, text, *, timeout):
     if (
         not isinstance(password, str)
         or not 16 <= len(password) <= 1024

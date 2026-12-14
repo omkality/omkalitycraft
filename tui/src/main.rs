@@ -4,6 +4,7 @@ mod branding;
 mod client_reports;
 #[cfg(not(windows))]
 mod file_download;
+mod game_console;
 mod invitations;
 mod moderation;
 mod protocol;
@@ -145,6 +146,7 @@ struct Pending {
     mutating: bool,
     reset_step: Option<&'static str>,
     player_stats: bool,
+    game_command: bool,
     overview: bool,
     activity: &'static str,
     progress: mpsc::Receiver<world_reset::Progress>,
@@ -156,11 +158,13 @@ impl Pending {
             _ => None,
         };
         let player_stats = matches!(&request, Request::PlayerStats { .. });
+        let game_command = matches!(&request, Request::GameCommand { .. });
         let activity = match &request {
             Request::Overview(..) => "Обновляем обзор",
             Request::WorldReset(action) if action.mutating() => "Проверяем состояние мира",
             Request::WorldReset(_) => "Читаем список миров",
             Request::Invite => "Создаём приглашение",
+            Request::GameCommand { .. } => "Выполняем игровую команду",
             Request::PlayerStats { .. } => "Загружаем статистику игрока",
             Request::Restrictions => "Загружаем баны и муты",
             Request::ClientReports => "Читаем краш-отчёты",
@@ -180,7 +184,8 @@ impl Pending {
         let overview = matches!(&request, Request::Overview(..));
         let mutating = matches!(&request, Request::WorldReset(a) if a.mutating())
             || matches!(&request, Request::Console { command, .. } if matches!(command.as_str(), "save" | "backup-create" | "server-start" | "server-stop"))
-            || matches!(&request, Request::Moderation(..) | Request::Invite);
+            || matches!(&request, Request::Moderation(..) | Request::Invite)
+            || game_command;
         let cancel = Arc::new(AtomicBool::new(false));
         let c = cancel.clone();
         let (sender, receiver) = mpsc::channel();
@@ -206,6 +211,7 @@ impl Pending {
             mutating,
             reset_step,
             player_stats,
+            game_command,
             overview,
             activity,
             progress,
@@ -517,6 +523,12 @@ fn interactive(
                             next_refresh = Instant::now();
                             app.show_detail(format!("{} · {message}", v.server_id.to_uppercase()));
                         }
+                        Ok(Reply::Console(v)) if work.game_command => {
+                            app.failed = !v.ok;
+                            if let Some(panel) = &mut app.game_console {
+                                panel.finish(v);
+                            }
+                        }
                         Ok(Reply::Console(v)) => {
                             app.failed = !v.ok;
                             if matches!(v.command.as_str(), "roster" | "backup-status") {
@@ -567,6 +579,12 @@ fn interactive(
                                 Instant::now(),
                             );
                         }
+                        Err(_) if work.game_command => {
+                            app.failed = true;
+                            if let Some(panel) = &mut app.game_console {
+                                panel.lost_reply();
+                            }
+                        }
                         Err(error) => {
                             app.failed = true;
                             let message = request_error(&error, work, reports);
@@ -599,7 +617,11 @@ fn interactive(
                         work,
                         reports,
                     );
-                    if work.overview {
+                    if work.game_command {
+                        if let Some(panel) = &mut app.game_console {
+                            panel.lost_reply();
+                        }
+                    } else if work.overview {
                         app.set_menu_message(message);
                     } else if let Some(panel) = &mut app.client_reports {
                         panel.error(message);
@@ -812,6 +834,16 @@ fn interactive(
                     }
                     _ => {}
                 }
+            } else if let Some(panel) = &mut app.game_console {
+                if pending.as_ref().is_none_or(|work| work.overview)
+                    && let Some(line) = panel.key(key.code)
+                {
+                    drop(pending.take());
+                    request = Some(Request::GameCommand {
+                        server: panel.server.clone(),
+                        line,
+                    });
+                }
             } else if let Some(form) = &mut app.save_world {
                 if let Some(server) = form.key(key.code) {
                     let command = form.command;
@@ -970,6 +1002,18 @@ fn interactive(
                                 )),
                             ));
                             next_refresh = Instant::now() + Duration::from_secs(5);
+                        }
+                    }
+                    KeyCode::Char('v')
+                        if app.server_view
+                            && pending.as_ref().is_none_or(|work| work.overview)
+                            && !app.demo =>
+                    {
+                        if let Some(server) = app
+                            .server()
+                            .filter(|server| !matches!(*server, "horizon" | "pumpkin"))
+                        {
+                            app.game_console = Some(game_console::Panel::new(server.into()));
                         }
                     }
                     KeyCode::Char(c @ ('k' | 'b' | 'm' | 's'))
@@ -1203,6 +1247,7 @@ fn shortcut_key(code: KeyCode) -> KeyCode {
         'л' => 'k',
         'и' => 'b',
         'ь' => 'm',
+        'м' => 'v',
         'г' => 'u',
         'т' => 'n',
         'а' => 'f',

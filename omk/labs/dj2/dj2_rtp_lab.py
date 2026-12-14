@@ -364,6 +364,20 @@ class RtpScenario:
             # Let empty dimensions unload while the server is still running.
             time.sleep(5)
 
+    def atum(self, actor, name):
+        """Check that the shipped policy lands a regular player in Atum."""
+        self.transfer(actor, name, 17)
+        self.response(actor, "/rtp", "stand_still")
+
+        def landed():
+            if actor.position is None or actor.dimension != 17:
+                return False
+            x, y, z = actor.position[:3]
+            return 8 <= y <= 253 and 384 <= (x * x + z * z) ** 0.5 <= 5000
+
+        actor.wait(landed, timeout=90)
+        self.expect(True, "native_ftb_lands_on_atum_surface")
+
     def native(self, client, session, session2, mods):
         """Check the shipped range, the full cooldown, and reconnect in Forge."""
 
@@ -403,7 +417,7 @@ class RtpScenario:
                 "fourth_call_is_delayed_five_minutes",
             )
         with LabPlayer(client, session2, 25576, mods) as second:
-            self.response(second, "/rtp", "stand_still")
+            self.atum(second, SECOND)
             self.expect(True, "attempt_budget_is_per_player")
         with LabPlayer(client, session, 25576, mods) as first:
             self.response(first, "/rtp", "RTP будет доступен через")

@@ -32,6 +32,7 @@ pub struct Backend {
 pub enum Request {
     Overview(Option<String>, TpsWindow),
     Console { server: String, command: String },
+    GameCommand { server: String, line: String },
     PlayerStats { server: String, player: String },
     Restrictions,
     Moderation(crate::moderation::Action, Option<String>),
@@ -452,6 +453,20 @@ impl Backend {
                     command.args(["--server", server]);
                 }
             }
+            Request::GameCommand { server, line } => {
+                if !valid_server(server) || line.len() > crate::game_console::MAX_LINE_BYTES {
+                    return Err("Неверная игровая команда".into());
+                }
+                command.args([
+                    "console",
+                    "--server",
+                    server,
+                    "--command",
+                    "game-command",
+                    "--confirm-command",
+                    &format!("--line={line}"),
+                ]);
+            }
             Request::Console {
                 server,
                 command: action,
@@ -487,6 +502,7 @@ impl Backend {
             }
         }
         let timeout = match &request {
+            Request::Console { command, .. } if command == "save" => 75,
             Request::Console { command, .. }
                 if matches!(
                     command.as_str(),
@@ -594,6 +610,11 @@ impl Backend {
             }
             Request::Console { server, command } => {
                 let value = ConsoleResult::parse(&bytes, &server, &command)?;
+                let ok = value.ok;
+                (Reply::Console(value), ok)
+            }
+            Request::GameCommand { server, .. } => {
+                let value = ConsoleResult::parse(&bytes, &server, "game-command")?;
                 let ok = value.ok;
                 (Reply::Console(value), ok)
             }

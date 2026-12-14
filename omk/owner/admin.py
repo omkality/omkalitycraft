@@ -478,7 +478,7 @@ def _add_console_parsers(actions):
     overview.add_argument(
         "--project", action="store_true", help="Include every game's metrics"
     )
-    console = actions.add_parser("console", help="Fixed owner RCON commands")
+    console = actions.add_parser("console", help="Private owner console")
     console.add_argument("--server", required=True, type=_console_server)
     console.add_argument(
         "--command",
@@ -498,11 +498,14 @@ def _add_console_parsers(actions):
             "backup-create",
             "server-start",
             "server-stop",
+            "game-command",
         ],
     )
     console.add_argument("--confirm-save", action="store_true")
     console.add_argument("--confirm-backup", action="store_true")
     console.add_argument("--confirm-power", action="store_true")
+    console.add_argument("--line", dest="console_line")
+    console.add_argument("--confirm-command", action="store_true")
 
 
 def add_admin_commands(sub):
@@ -719,9 +722,16 @@ def _run_tui_action(args):
             "backup-create": "confirm_backup",
             "server-start": "confirm_power",
             "server-stop": "confirm_power",
+            "game-command": "confirm_command",
         }.get(args.console_command, "confirm_save")
         confirmed = getattr(args, flag, False)
-        return run(args.config, args.server, args.console_command, confirmed=confirmed)
+        return run(
+            args.config,
+            args.server,
+            args.console_command,
+            confirmed=confirmed,
+            line=args.console_line,
+        )
     if args.admin_action == "overview":
         from omk.owner.panels.owner_overview import run  # noqa: PLC0415
 
