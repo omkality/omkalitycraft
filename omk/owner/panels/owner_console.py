@@ -14,6 +14,7 @@ from omk.game.project_permanent_bans import (
     USERS,
     load as load_permanent_bans,
 )
+from omk.labs.recovery.recovery_console import GAMEPLAY_ADAPTERS, normalize_game_command
 from omk.owner import server_power
 from omk.owner.admin import (
     _client,
@@ -70,12 +71,20 @@ class ConsoleResult(BaseModel):
         "backup-create",
         "server-start",
         "server-stop",
+        "game-command",
     ]
     ok: bool
     effect: Literal["none", "unknown"]
     output: str = Field(default="", max_length=MAX_ROSTER_LENGTH)
     error: (
-        Literal["invalid_configuration", "console_unavailable", "backup_failed"] | None
+        Literal[
+            "invalid_configuration",
+            "console_unavailable",
+            "backup_failed",
+            "invalid_game_command",
+            "unsupported_game_console",
+        ]
+        | None
     ) = None
     invitations: list[InvitationEntry] | None = Field(
         default=None, exclude_if=lambda rows: rows is None
@@ -230,10 +239,62 @@ def _power(path, server, action, confirmed):
     return ConsoleResult(**reply).model_dump(mode="json")
 
 
-def run(path, server, action, *, confirmed=False):
-    """Return fixed private owner console output or a project account view."""
-    handler = _power if action in server_power.ACTIONS else _console
-    return handler(path, server, action, confirmed)
+def run(path, server, action, *, confirmed=False, line=None):
+    """Return private console output, a project view or a power receipt."""
+    if action in server_power.ACTIONS:
+        return _power(path, server, action, confirmed)
+    if action == "game-command":
+        return _game_command(path, server, line, confirmed)
+    return _console(path, server, action, confirmed)
+
+
+def _safe_output(output, limit, credential=None):
+    if len(output) > limit or (credential is not None and credential in output):
+        raise ValueError("Invalid console output")
+    return "".join(
+        char
+        for char in output
+        if char == "\n" or not unicodedata.category(char).startswith("C")
+    )
+
+
+def _game_command(path, server, line, confirmed):
+    reply = {
+        "server_id": server,
+        "command": "game-command",
+        "ok": False,
+        "effect": "none",
+    }
+    try:
+        config = load_operator_config(path)
+        if confirmed is not True or server not in config.servers:
+            raise ValueError("Explicit confirmation required")
+    except Exception:
+        reply["error"] = "invalid_configuration"
+    else:
+        try:
+            text = normalize_game_command(line)
+        except ValueError:
+            reply["error"] = "invalid_game_command"
+        else:
+            _send_game_command(config, server, text, reply)
+    return ConsoleResult(**reply).model_dump(mode="json")
+
+
+def _send_game_command(config, server, line, reply):
+    from omk.labs.recovery.recovery_console import owner_game_command  # noqa: PLC0415
+
+    try:
+        endpoint, credential = game_credential(config, server)
+        if endpoint.adapter not in GAMEPLAY_ADAPTERS:
+            reply["error"] = "unsupported_game_console"
+            return
+        # A mutation can reach the game before the transport loses its reply.
+        reply["effect"] = "unknown"
+        output = owner_game_command(endpoint, credential, line)
+        reply.update(ok=True, output=_safe_output(output, 8192, credential))
+    except Exception:
+        reply["error"] = "console_unavailable"
 
 
 def _console(path, server, action, confirmed):
@@ -260,7 +321,7 @@ def _console(path, server, action, confirmed):
             error="invalid_configuration",
         ).model_dump(mode="json")
     try:
-        # From this point a save may have reached the server, even on lost reply.
+        # A mutation can reach the game before the transport loses its reply.
         effect = "unknown" if action in {"save", "backup-create"} else "none"
         invitations = None
         backups = None
@@ -288,14 +349,7 @@ def _console(path, server, action, confirmed):
             "roster": MAX_ROSTER_LENGTH,
             "player-names": MAX_PLAYER_NAMES * 17 - 1,
         }.get(action, 8192)
-        if len(output) > limit or (action in COMMANDS and password in output):
-            raise ValueError("Invalid console output")
-        # Terminal escape sequences must never be interpreted by the UI.
-        output = "".join(
-            char
-            for char in output
-            if char == "\n" or not unicodedata.category(char).startswith("C")
-        )
+        output = _safe_output(output, limit, password if action in COMMANDS else None)
         return ConsoleResult(
             server_id=server,
             command=action,

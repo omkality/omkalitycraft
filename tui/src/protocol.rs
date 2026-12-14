@@ -426,11 +426,12 @@ impl ConsoleResult {
                     | "backup-create"
                     | "server-start"
                     | "server-stop"
+                    | "game-command"
             )
             || !matches!(v.effect.as_str(), "none" | "unknown")
             || (!matches!(
                 command,
-                "save" | "backup-create" | "server-start" | "server-stop"
+                "save" | "backup-create" | "server-start" | "server-stop" | "game-command"
             ) && v.effect != "none")
             || if matches!(command, "backups" | "backup-create") && v.ok {
                 !v.backups.as_ref().is_some_and(|rows| {
@@ -466,7 +467,9 @@ impl ConsoleResult {
                         matches!(
                             e,
                             "invalid_configuration" | "console_unavailable" | "backup_failed"
-                        )
+                        ) || (command == "game-command"
+                            && v.effect == "none"
+                            && matches!(e, "invalid_game_command" | "unsupported_game_console"))
                     })
             }
         {

@@ -48,6 +48,75 @@ def test_lost_save_reply_keeps_effect_unknown_without_retry(tmp_path, monkeypatc
     assert "private details" not in str(result) and command.call_count == 1
 
 
+@pytest.mark.parametrize("line", ["/give Alex minecraft:stone 1", "tp Alex 0 70 0"])
+def test_confirmed_game_command_reaches_private_forge_console(
+    tmp_path, monkeypatch, line
+):
+    _, path = config(tmp_path)
+    endpoint = ConsoleConfig(25577, "rcon.json", adapter="forge120-rcon-v1")
+    credential = "synthetic-private-password"
+    monkeypatch.setattr(console, "game_credential", lambda *_: (endpoint, credential))
+    command = Mock(return_value="Server receipt")
+    monkeypatch.setattr(
+        "omk.labs.recovery.recovery_console.owner_game_command", command, raising=False
+    )
+    result = console.run(path, "dj2", "game-command", line=line, confirmed=True)
+    assert result["ok"] and result["output"] == "Server receipt"
+    assert result["effect"] == "unknown"
+    command.assert_called_once_with(endpoint, credential, line.removeprefix("/"))
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["stop", "minecraft:save-off", "op Alex", "execute run stop", "tp Alex\nstop"],
+)
+def test_game_command_rejects_lifecycle_and_nested_commands(
+    tmp_path, monkeypatch, line
+):
+    _, path = config(tmp_path)
+    credential = Mock(side_effect=AssertionError("must not access credentials"))
+    monkeypatch.setattr(console, "game_credential", credential)
+    receipt = console.run(path, "dj2", "game-command", line=line, confirmed=True)
+    assert receipt["error"] == "invalid_game_command"
+    assert receipt["effect"] == "none"
+    credential.assert_not_called()
+
+
+def test_game_command_cannot_run_without_confirmation(tmp_path, monkeypatch):
+    _, path = config(tmp_path)
+    credential = Mock(side_effect=AssertionError("must not access credentials"))
+    monkeypatch.setattr(console, "game_credential", credential)
+    receipt = console.run(path, "dj2", "game-command", line="tp Alex 0 70 0")
+    assert receipt["error"] == "invalid_configuration"
+    assert receipt["effect"] == "none"
+    credential.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("response", "saved"),
+    [
+        ("Saving the game (this may take a moment!)Saved the game", True),
+        ("Saving the game (this may take a moment!)", False),
+        ("The game could not be saved", False),
+    ],
+)
+def test_forge120_save_requires_final_acknowledgement(
+    tmp_path, monkeypatch, response, saved
+):
+    _, path = config(tmp_path)
+    endpoint = ConsoleConfig(25577, "rcon.json", adapter="forge120-rcon-v1")
+    credential = "synthetic-private-password"
+    monkeypatch.setattr(console, "game_credential", lambda *_: (endpoint, credential))
+    command = Mock(return_value=response)
+    monkeypatch.setattr("omk.labs.recovery.recovery_console.command", command)
+
+    receipt = console.run(path, "dj2", "save", confirmed=True)
+
+    assert receipt["ok"] is saved
+    assert receipt["effect"] == "unknown"
+    command.assert_called_once_with(endpoint, credential, "save-all flush", timeout=60)
+
+
 def test_terminal_controls_and_credential_echo_are_not_forwarded(tmp_path, monkeypatch):
     _, path = config(tmp_path)
     monkeypatch.setattr(

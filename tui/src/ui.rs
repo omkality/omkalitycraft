@@ -22,7 +22,7 @@ const STATS_ERROR_DURATION: Duration = Duration::from_secs(5);
 pub const ROSTER_UNAVAILABLE: &str = "Игроки проекта\n\nСписок игроков временно недоступен.";
 const MAIN_MENU: &str = "1  Игроки проекта\n4  Ограничения игроков\n5  Резервные копии\n6  Краш-отчёты игроков\n7  Зеркала CDN\n\nk  Кик   b  Бан   m  Выдать мут\ns  Статистика игрока\ni  Выдать приглашение\nl  Активные приглашения\n\n←/→  Выбрать сервер   Enter  Открыть";
 
-const SERVER_MENU: &str = "2  TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\na  Запустить сервер\nx  Остановить с бэкапом\nt  Период истории TPS\n\nEsc  К проекту";
+const SERVER_MENU: &str = "2  TPS по мирам\n3  Сохранить мир\n5  Резервные копии\nv  Командная строка\nw  Вайп мира\na  Запустить сервер\nx  Остановить с бэкапом\nt  Период истории TPS\n\nEsc  К проекту";
 const NATIVE_MENU: &str = "2  TPS сервера\n3  Сохранить мир\n5  Резервные копии\nw  Вайп мира\na  Запустить сервер\nx  Остановить с бэкапом\nt  Период истории TPS\n\nEsc  К проекту";
 
 pub enum Confirmation {
@@ -71,6 +71,7 @@ pub struct App {
     pub demo: bool,
     pub confirm: Option<Confirmation>,
     pub save_world: Option<save_world::Form>,
+    pub game_console: Option<crate::game_console::Panel>,
     pub moderation: Option<crate::moderation::Form>,
     pub invitation_form: Option<crate::invitations::Form>,
     pub restrictions: Option<crate::restrictions::Panel>,
@@ -106,6 +107,7 @@ impl App {
             demo,
             confirm: None,
             save_world: None,
+            game_console: None,
             moderation: None,
             invitation_form: None,
             restrictions: None,
@@ -277,6 +279,12 @@ impl App {
     }
 
     pub fn dismiss_dialog(&mut self) -> bool {
+        if let Some(panel) = &mut self.game_console {
+            if !panel.dismiss() {
+                self.game_console = None;
+            }
+            return true;
+        }
         if let Some(panel) = &mut self.backups {
             if !panel.dismiss() {
                 self.backups = None;
@@ -346,6 +354,7 @@ impl App {
             && self.detail.is_none()
             && self.confirm.is_none()
             && self.save_world.is_none()
+            && self.game_console.is_none()
             && self.range_picker.is_none()
             && self.moderation.is_none()
             && self.invitation_form.is_none()
@@ -645,6 +654,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     if let Some(form) = &mut app.save_world {
         form.draw(frame);
+    }
+    if let Some(panel) = &app.game_console {
+        panel.draw(frame);
     }
     if let Some(panel) = &app.client_reports {
         panel.draw(frame, app.loading);
