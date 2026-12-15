@@ -1,4 +1,4 @@
-"""Retry the macOS owner and startup checks if GitHub could not start them."""
+"""Retry macOS checks when GitHub could not assign a hosted runner."""
 
 import json
 import os
@@ -8,7 +8,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-JOB_NAMES = ("Portable startup (macos-15)", "Owner TUI (macos-15)")
+JOB_NAMES = (
+    "Portable startup (macos-15)",
+    "Owner TUI (macos-15)",
+    "Desktop UI (macos-15)",
+)
 RUNNER_ERROR = "The job was not acquired by Runner of type hosted"
 RESULT_RECHECK_DELAYS = (2, 4, 8, 16, 30)
 
@@ -47,7 +51,7 @@ def _wait_for_attempt_jobs(run, api, pause):
             return original, current
     missing_attempt = 1 if original is None else run["run_attempt"]
     raise TimeoutError(
-        f"GitHub has not published both macOS jobs for run {run['id']}, "
+        f"GitHub has not published all macOS jobs for run {run['id']}, "
         f"attempt {missing_attempt}"
     )
 
@@ -115,9 +119,9 @@ def retry_missing_runners(
         or (run.get("head_repository") or {}).get("full_name") != repository
         or (
             run["conclusion"] != "failure"
-            and (run["run_attempt"], run["conclusion"]) != (2, "cancelled")
+            and not (run["run_attempt"] > 1 and run["conclusion"] == "cancelled")
         )
-        or run["run_attempt"] not in (1, 2)
+        or not 1 <= run["run_attempt"] <= len(JOB_NAMES)
     ):
         return {}
 
@@ -133,11 +137,16 @@ def retry_missing_runners(
     if name is None:
         return {}
     # A copied cancellation can set the entire attempt's conclusion to cancelled.
-    # Continue only when the other runner failure already received a real retry.
-    if run["conclusion"] == "cancelled" and not any(
-        _retry_finished(original[other], current[other], repository, api)
-        for other in JOB_NAMES
-        if other != name
+    # Account for every prior retry. An earlier success must not hide a later
+    # manual cancellation when three jobs originally lacked runners.
+    if (
+        run["conclusion"] == "cancelled"
+        and sum(
+            _retry_finished(original[other], current[other], repository, api)
+            for other in JOB_NAMES
+            if other != name
+        )
+        != run["run_attempt"] - 1
     ):
         return {}
 
@@ -150,7 +159,7 @@ def retry_missing_runners(
     ):
         return {}
 
-    # The next completion can handle the other job without retrying unrelated jobs.
+    # The next completion can handle another job without retrying unrelated jobs.
     job_id = current[name]["id"]
     api("POST", f"actions/jobs/{job_id}/rerun")
     return {name: job_id}
