@@ -74,6 +74,14 @@ macOS выполняются локально на Apple Silicon. Одна ко�
 uv run --locked --all-groups python -m scripts.release.check_macos
 ```
 
+Для [выпуска с Mac](https://github.com/omkality/omkalitycraft/blob/dev/docs/RELEASES.md#подпись-и-публикация-с-mac)
+команда `python -m scripts.release.stage_macos fetch` сохраняет проверенные
+метаданные TUF и профили Horizon. Затем владелец отключает сеть и подписывает
+игровой пакет или проверенный архив лаунчера действующими ключами.
+Ключ корневой роли TUF остаётся на хранении. После отключения носителя
+владелец возвращает сеть, повторно сверяет версии через `verify-current`
+и публикует только файлы нужного назначения. Публикация выполняется вручную.
+
 ## Публикация
 
 GitHub Actions собирает сайт на изменениях в pull request. После push в
