@@ -6,8 +6,8 @@ from pathlib import Path
 
 from launcher.pack.client_defaults import (
     _CTE2_BINDINGS,
+    _CTE2_DISPLAY_OPTIONS,
     _CTE2_OPTIONS,
-    _DISPLAY_OPTIONS,
 )
 from launcher.releases import inside
 from scripts.release.cte2_early_window import style_early_window
@@ -48,9 +48,12 @@ def apply(root: Path) -> None:
     )
     _replace_options(
         inside(root, REPLACED_FILES[1]),
-        {"lang": "ru_ru", **_CTE2_OPTIONS, **_DISPLAY_OPTIONS},
+        {"lang": "ru_ru", **_CTE2_OPTIONS, **_CTE2_DISPLAY_OPTIONS},
         ":",
     )
+    reset = inside(root, "config/defaultoptions/options_defaults.txt")
+    if reset.is_file():
+        _replace_options(reset, {"guiScale": _CTE2_DISPLAY_OPTIONS["guiScale"]}, ":")
     _replace_options(
         inside(root, REPLACED_FILES[2]),
         {key: value + ":NONE" for key, value in _CTE2_BINDINGS.items()},

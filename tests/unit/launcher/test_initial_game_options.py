@@ -8,6 +8,7 @@ import pytest
 from launcher.pack.client_defaults import prepare_client_defaults
 from launcher.pack.client_policy import ClientDefaults
 from launcher.releases import Release, ReleaseError
+from scripts.release.apply_cte2_client_defaults import apply as apply_cte2_defaults
 from tests.fixtures.unit.launcher.client_defaults import setup
 
 OPTIONS = {
@@ -107,6 +108,7 @@ def test_cte2_defaults_skip_the_warning_and_start_with_quiet_music(tmp_path):
     for line in (
         "version:3465",
         "autoJump:false",
+        "guiScale:3",
         "lang:ru_ru",
         "skipMultiplayerWarning:true",
         "darkMojangStudiosBackground:true",
@@ -117,6 +119,56 @@ def test_cte2_defaults_skip_the_warning_and_start_with_quiet_music(tmp_path):
     ):
         assert line + "\n" in text
     assert text.count("version:") == 1
+
+
+@pytest.mark.parametrize("platform", ["macos-arm64", "windows-x64", "linux-x64"])
+def test_cte2_uses_scale_three_over_old_template_only(tmp_path, platform):
+    folder, release = setup(tmp_path)
+    release = replace(release, pack_id="cte2", minecraft="1.20.1", platform=platform)
+    template = folder / "config/defaultoptions/options.txt"
+    template.parent.mkdir(parents=True)
+    template.write_bytes(b"version:3465\nguiScale:2\nfullscreen:false\nfov:0.0\n")
+    path = folder / "options.txt"
+    prepare_client_defaults(release, folder)
+    initial = path.read_text(encoding="utf-8")
+    assert initial.count("guiScale:") == 1 and "guiScale:3\n" in initial
+    assert "fullscreen:true\n" in initial and "fov:0.25\n" in initial
+    assert "guiScale:2" in template.read_text(encoding="utf-8")
+    for scale in ("0", "1", "2", "4"):
+        personal = initial.replace("guiScale:3", f"guiScale:{scale}")
+        path.write_text(personal, encoding="utf-8")
+        prepare_client_defaults(release, folder)
+        assert path.read_text(encoding="utf-8") == personal
+
+
+def test_existing_cte2_scale_two_without_migration_record_is_personal(tmp_path):
+    folder, release = setup(tmp_path)
+    release = replace(release, pack_id="cte2", minecraft="1.20.1")
+    path = folder / "options.txt"
+    path.write_bytes(b"guiScale:2\n")
+    prepare_client_defaults(release, folder)
+    assert "guiScale:2\n" in path.read_text(encoding="utf-8")
+
+
+def test_cte2_release_preparation_updates_both_scale_templates(tmp_path):
+    defaults = tmp_path / "config/defaultoptions"
+    defaults.mkdir(parents=True)
+    (defaults.parent / "shouldersurfing-client.toml").write_text(
+        'default_perspective = "THIRD_PERSON_BACK"\nremember_last_perspective = true\n'
+    )
+    (defaults / "keybindings.txt").write_text(
+        "key_key.ftbquests.quests:key.keyboard.u\nkey_key.ftbultimine:key.keyboard.x\n"
+    )
+    (defaults / "options.txt").write_text(
+        "version:3465\nlang:en_us\nfullscreen:false\nfov:0.0\nguiScale:2\n"
+        "skipMultiplayerWarning:false\ndarkMojangStudiosBackground:false\n"
+        "soundCategory_music:1\nsoundCategory_ambient:1\nsoundCategory_record:1\n"
+    )
+    (defaults / "options_defaults.txt").write_bytes(b"guiScale:2\r\n")
+    apply_cte2_defaults(tmp_path)
+    apply_cte2_defaults(tmp_path)
+    for name in ("options.txt", "options_defaults.txt"):
+        assert "guiScale:3" in (defaults / name).read_text().splitlines()
 
 
 @pytest.mark.parametrize(
