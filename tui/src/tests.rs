@@ -10,6 +10,26 @@ fn parse(v: &serde_json::Value) -> bool {
 }
 
 #[test]
+fn bedrock_header_pairs_two_texture_rows_per_terminal_row() {
+    use ratatui::{layout::Rect, style::Color};
+
+    let mut terminal = Terminal::new(TestBackend::new(18, 10)).unwrap();
+    terminal
+        .draw(|frame| crate::branding::draw(frame, Rect::new(1, 1, 16, 8)))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(1, 1)].fg, Color::Rgb(99, 99, 99));
+    assert_eq!(buffer[(1, 1)].bg, Color::Rgb(51, 51, 51));
+    assert_eq!(buffer[(16, 8)].bg, Color::Rgb(99, 99, 99));
+    for y in 0..10 {
+        for x in 0..18 {
+            let inside = (1..=16).contains(&x) && (1..=8).contains(&y);
+            assert_eq!(buffer[(x, y)].symbol(), if inside { "▀" } else { " " });
+        }
+    }
+}
+
+#[test]
 fn overview_accepts_dj2_first_and_rejects_duplicate_servers() {
     let mut value = demo();
     value["server_ids"] = serde_json::json!(["dj2", "cte2"]);

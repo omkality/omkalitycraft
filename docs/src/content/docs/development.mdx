@@ -12,6 +12,11 @@ description: Связь между рабочим кодом, моделями L
 | `deploy/`, `mods/`, `profiles/` | Развёртывание, адаптеры Forge, Pumpkin и Horizon, декларации сборок. |
 | `docs/architecture/`, `docs/src/content/docs/` | Модель LikeC4 и статьи этого сайта. |
 
+Шапка TUI и значок Windows EXE терминала используют одну текстуру бедрока
+из `tui/assets/bedrock.png`. Генератор `scripts/tui_branding.py` создаёт
+ряды пикселей для Ratatui и значок Windows. В CI ключ `--check` проверяет
+каждый размер значка и соответствие пикселей исходнику.
+
 ## Локальный просмотр
 
 Локальный стенд Drasl работает в Linux-контейнере. На Apple Silicon

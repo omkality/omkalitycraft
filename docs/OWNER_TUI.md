@@ -244,7 +244,15 @@ cargo +1.93.1 run --manifest-path tui/Cargo.toml --locked -- --demo
 (`schema_version=1`, поля `repo`, `python` и `config`) или получить их при сборке
 через `OMK_TUI_EMBEDDED_DEFAULTS`. Встроенная конфигурация содержит только пути.
 `--snapshot <file.svg>` сохраняет отрисовку без открытия терминала.
-`--compact-header` включает компактную шапку. [Тестовый Docker-стенд](../deploy/tui-lab/README.md)
+В обычной шапке текстура бедрока занимает 16 × 8 ячеек. Ключ
+`--compact-header` скрывает её. Для значка Windows EXE используется та же
+текстура на гранях блока. [Тестовый Docker-стенд](../deploy/tui-lab/README.md)
+
+Исходник значка хранится в `tui/assets/bedrock.png`. После замены текстуры
+обновите её происхождение в `tui/assets/provenance.json` и выполните
+`uv run python scripts/tui_branding.py`. Команда обновит данные для Rust
+и все размеры `bedrock.ico`. Проверка `scripts/check_owner_tui.py` сверяет
+их с исходником перед сборкой.
 
 Приватный каталог Unix имеет права `700`, закрытые JSON — `600`. На Windows
 CLI проверяет владельца и ACL перед чтением данных. Настройте
