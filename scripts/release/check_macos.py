@@ -20,6 +20,8 @@ from scripts.release.build_launcher import build
 from scripts.release.release_materials import verify_materials
 from scripts.release.smoke_bundle import prepare, smoke_archive, smoke_finder
 
+CHECKS = ("owner_tui", "unit", "desktop_ui", "qt_gc", "launch_services", "tuf_handoff")
+
 
 def _revision() -> tuple[str, bool]:
     def git(*args: str) -> str:
@@ -139,14 +141,11 @@ def check_macos(output: Path, candidate: dict | None = None) -> Path:
                 "dirty": dirty,
                 "checked_at": datetime.now(UTC).isoformat(),
                 "kind": "candidate" if candidate is not None else "loopback",
-                "checks": [
-                    "owner_tui",
-                    "unit",
-                    "desktop_ui",
-                    "qt_gc",
-                    "launch_services",
-                    "tuf_handoff",
-                ],
+                "checks": CHECKS,
+                "tuf_root_sha256": candidate["tuf_root_sha256"] if candidate else None,
+                "minimum_pack_generations": candidate["minimum_pack_generations"]
+                if candidate
+                else {},
                 "manual_game_checks": "pending",
             },
             indent=2,

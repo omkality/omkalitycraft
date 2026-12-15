@@ -1,4 +1,4 @@
-"""Exercise the local Mac gate and the manual-only hosted runner policy."""
+"""Exercise the local Mac checks and the Windows and Linux workflow matrix."""
 
 import json
 from unittest.mock import Mock
@@ -78,7 +78,12 @@ def test_mac_candidate_checks_pinned_root_and_profile_generation(
     if horizon:
         mac_candidate["minimum_pack_generations"]["horizon"] = 2
     report = mac.check_macos(tmp_path / "candidate", mac_candidate)
-    assert json.loads(report.read_bytes())["kind"] == "candidate"
+    record = json.loads(report.read_bytes())
+    assert record["kind"] == "candidate"
+    assert record["tuf_root_sha256"] == mac_candidate["tuf_root_sha256"]
+    assert (
+        record["minimum_pack_generations"] == mac_candidate["minimum_pack_generations"]
+    )
     args = mac_build.build.call_args
     assert args.args[2:4] == (mac_candidate["origin"],) * 2
     assert args.kwargs["include_horizon"] is horizon
