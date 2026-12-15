@@ -51,6 +51,7 @@ _CTE2_OPTIONS = {
     "soundCategory_record": "0.5",
 }
 _DISPLAY_OPTIONS = {"fullscreen": "true", "fov": "0.25"}  # (80 - 70) / 40
+_CTE2_DISPLAY_OPTIONS = {**_DISPLAY_OPTIONS, "guiScale": "3"}
 _CTE2_OPTIONS_DATA_VERSION = "3465"  # Minecraft 1.20.1 uses names for key codes.
 _CTE2_PREVIOUS_OPTIONS = {
     "skipMultiplayerWarning": {"false"},
@@ -132,6 +133,8 @@ def _previous_keys(record: Path) -> set[str]:
 
 def initial_platform_options(release: Release) -> dict[str, str]:
     """Return the launcher defaults for this game version and platform."""
+    if release.pack_id == "cte2" and release.minecraft == "1.20.1":
+        return dict(_CTE2_DISPLAY_OPTIONS)
     display = (
         _DISPLAY_OPTIONS
         if release.pack_id in {"dj2", "cte2", "horizon", "pumpkin"}
@@ -212,10 +215,12 @@ def _options(
         for binding, code in defaults.initial_keybindings
         if binding not in previous_keys and "key_" + binding not in options
     )
+    # A shipped DefaultOptions template may still specify the old scale. Only
+    # an existing player's options.txt takes precedence over display defaults.
     changed.update(
         (key, value)
         for key, value in platform_options.items()
-        if key not in options or (not exists and key in _DISPLAY_OPTIONS)
+        if not exists or key not in options
     )
     if cte2_first_use is not None:
         changed.update(_cte2_options(options, first_use=cte2_first_use))
