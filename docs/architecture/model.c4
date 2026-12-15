@@ -64,7 +64,7 @@ model {
     }
     auth = container 'Авторизация' {
       technology 'Drasl / Yggdrasil'
-      description 'Управляет приглашениями и профилями. Подтверждает игровые сессии лаунчера, Forge и приёмника отчётов.'
+      description 'Управляет приглашениями и профилями. Подтверждает игровые сессии лаунчера, Forge и приёмника отчётов. Linux-образ выбирает ресурсы Drasl для amd64 или arm64 при сборке.'
     }
     status = container 'Статус серверов' {
       technology 'Litestar / Granian'
