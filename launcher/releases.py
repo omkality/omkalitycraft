@@ -18,8 +18,8 @@ from packaging.version import Version
 
 from launcher.horizon_profile import (
     HORIZON,
-    HORIZON_MINIMUM,
     horizon_address,
+    horizon_minimum,
     horizon_programs,
 )
 from launcher.pack.client_policy import JOURNEYMAP_PREFERENCES_CONFIGS, ClientDefaults
@@ -298,7 +298,7 @@ def _validate_horizon(
         or payload["minecraft"] != HORIZON.minecraft
         or generation is None
         or minimum is None
-        or Version(minimum) < Version(HORIZON_MINIMUM)
+        or Version(minimum) < Version(horizon_minimum(payload["platform"]))
         or set(launch) != {"server"}
         or not {
             binary,

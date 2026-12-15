@@ -11,9 +11,11 @@ from omk.shared.profiles import (
 )
 
 HORIZON_MINIMUM = "0.3.14.dev1"
+HORIZON_MACOS_MINIMUM = "0.3.23.dev1"
 HORIZON_BINARIES = {
     "windows-x64": "horizon/horizon-client.exe",
     "linux-x64": "horizon/horizon-client",
+    "macos-arm64": "horizon/horizon-client",
 }
 HORIZON = ServerProfile(
     id="horizon",
@@ -31,16 +33,23 @@ HORIZON = ServerProfile(
     requirements=SystemRequirements(
         state="preliminary",
         scope="Ориентир для 720p и 6 чанков.",
-        platforms=PlatformRequirements(windows="10 и 11, x64", linux="x64"),
+        platforms=PlatformRequirements(
+            windows="10 и 11, x64", linux="x64", macos="Apple Silicon"
+        ),
         note="Лаунчер установит Java 25 для первой подготовки ресурсов.",
         recommended=HardwareTier(
-            cpu="Core i7-7500U",
+            cpu="Core i7-7500U / Apple Silicon",
             ram_gb=8,
-            graphics="Vulkan или DirectX 12",
+            graphics="Vulkan, DirectX 12 или Metal",
             storage_gb=4,
         ),
     ),
 )
+
+
+def horizon_minimum(platform: str) -> str:
+    """Return the first launcher with a native client for the selected platform."""
+    return HORIZON_MACOS_MINIMUM if platform == "macos-arm64" else HORIZON_MINIMUM
 
 
 def horizon_programs(platform: str) -> tuple[str, str, str]:

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 import socket
 import subprocess
@@ -39,6 +40,9 @@ def _service(
         subprocess.Popen(
             argv,
             cwd=cwd,
+            # The join assertion depends on Pumpkin's INFO log, even if a
+            # developer or the runner normally suppresses it with RUST_LOG.
+            env={**os.environ, "RUST_LOG": "info"},
             stdin=subprocess.PIPE,
             stdout=stream,
             stderr=subprocess.STDOUT,

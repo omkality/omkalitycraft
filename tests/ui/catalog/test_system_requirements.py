@@ -47,9 +47,11 @@ def test_each_card_opens_its_requirements_without_touching_installation(qtbot):
 
     assert "Rosetta 2" in platforms["dj2"]
     assert "Apple M1" in platforms["cte2"] and "Rosetta" not in platforms["cte2"]
-    assert "Linux x64" in platforms["horizon"] and "macOS" not in platforms["horizon"]
+    assert "Linux x64" in platforms["horizon"]
+    assert "macOS Apple Silicon" in platforms["horizon"]
     assert "macOS 12" in platforms["pumpkin"]
-    assert "Core i7-7500U" in labels["horizon"]
+    assert "Core i7-7500U / Apple Silicon" in labels["horizon"]
+    assert "Vulkan, DirectX 12 или Metal" in labels["horizon"]
     assert "8 ГБ / 12 ГБ со встроенной графикой" in labels["pumpkin"]
 
     button = card.findChild(QPushButton, "openSystemRequirements")

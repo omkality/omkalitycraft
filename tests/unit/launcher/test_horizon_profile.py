@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from launcher import horizon_game
+from launcher.horizon_profile import HORIZON_MACOS_MINIMUM, horizon_programs
 from launcher.releases import Release, ReleaseError, read_release
 from launcher.session import Session
 from omk.distribution.release_cli import add_release_commands, prepare_release
@@ -53,13 +54,21 @@ def test_native_manifest_requires_preparation_inputs():
         Release.parse(payload, {})
 
 
-def test_native_manifest_is_published_by_the_common_release_command(tmp_path):
+@pytest.mark.parametrize("platform", ["windows-x64", "linux-x64", "macos-arm64"])
+def test_native_manifest_is_published_by_the_common_release_command(tmp_path, platform):
     parser = argparse.ArgumentParser()
     add_release_commands(parser.add_subparsers(required=True))
     payload = _payload()
+    payload["platform"] = platform
+    if platform == "macos-arm64":
+        payload["minimum_launcher_version"] = HORIZON_MACOS_MINIMUM
     files = tmp_path / "files"
     for row in payload["files"]:
-        path = files / row["path"]
+        path = files / (
+            row["path"]
+            if platform == "windows-x64"
+            else row["path"].removesuffix(".exe")
+        )
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"fixture")
     profile, keys, manifest = (
@@ -99,11 +108,36 @@ def test_native_manifest_is_published_by_the_common_release_command(tmp_path):
     assert prepare_release(args)["ok"]
     signed = read_release(manifest.read_bytes(), json.loads(keys.read_bytes()))
     assert signed.launch == payload["launch"]
-    assert {file.path for file in signed.files if file.executable} == {
-        "horizon/horizon-client.exe",
-        "horizon/horizon-prepare.exe",
-        "horizon/java/bin/java.exe",
-    }
+    assert {file.path for file in signed.files if file.executable} == set(
+        horizon_programs(platform)
+    )
+    if platform == "macos-arm64":
+        with pytest.raises(ReleaseError, match="обновление"):
+            signed.require_launcher("0.3.22")
+        command = horizon_game.command(signed, files)
+        assert command[0] == str(files / "horizon/horizon-client")
+        assert command[-3:] == [
+            "--server",
+            "game.example.test:25575",
+            "--session-stdin",
+        ]
+
+
+def test_horizon_mac_requires_supported_bootstrap_and_native_names():
+    payload = _payload()
+    payload["platform"] = "macos-arm64"
+    payload["minimum_launcher_version"] = HORIZON_MACOS_MINIMUM
+    with pytest.raises(ReleaseError):
+        Release.parse(payload, {})
+    for row in payload["files"]:
+        row["path"] = row["path"].removesuffix(".exe")
+    assert Release.parse(payload, {}).platform == "macos-arm64"
+    payload["minimum_launcher_version"] = "0.3.22"
+    with pytest.raises(ReleaseError):
+        Release.parse(payload, {})
+    payload["platform"] = "macos-x64"
+    with pytest.raises(ReleaseError):
+        Release.parse(payload, {})
 
 
 def test_horizon_gets_only_the_project_game_session():

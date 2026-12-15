@@ -11,7 +11,7 @@ from pathlib import Path
 
 from launcher.files import local_file
 from launcher.horizon_inputs import originals
-from launcher.horizon_profile import HORIZON_BINARIES
+from launcher.horizon_profile import horizon_programs
 from launcher.install import Progress
 from launcher.pack.client_defaults import prepare_client_defaults
 from launcher.releases import Release, ReleaseError, inside, sha256_file
@@ -20,10 +20,8 @@ from omk.accounts.drasl import DraslClient
 
 
 def _binaries(release: Release, folder: Path) -> tuple[Path, Path]:
-    path = HORIZON_BINARIES[release.platform]
-    return inside(folder, path), inside(
-        folder, path.replace("horizon-client", "horizon-prepare")
-    )
+    client, preparer, _ = horizon_programs(release.platform)
+    return inside(folder, client), inside(folder, preparer)
 
 
 def _resources(release: Release, folder: Path) -> Path:
@@ -151,7 +149,7 @@ def _prepare_process(argv, options, log, cancel):
 def command(release: Release, folder: Path) -> list[str]:
     """Use only the signed executable and address with the native launch API."""
     runtime, _ = _binaries(release, folder)
-    name = HORIZON_BINARIES[release.platform]
+    name, _, _ = horizon_programs(release.platform)
     sealed = next(artifact for artifact in release.files if artifact.path == name)
     if sha256_file(runtime) != sealed.sha256:
         raise ReleaseError("Проверка клиента Horizon не пройдена.")

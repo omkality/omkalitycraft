@@ -24,6 +24,35 @@ Horizon выше Pumpkin. В подписанном профиле указан�
 добавляет нативный клиент с авторизацией Drasl, Temurin 25 и библиотеки звука.
 Пакет передаётся игроку в том же формате подписанного манифеста, что и Windows.
 
+## Сборка для Apple Silicon
+
+Подготовьте на Mac инструменты разработчика Apple, Git и rustup с версией
+Rust из `tools/ci/rust-version` закреплённого исходника (1.99.1 для
+`11cd443`). Используйте `horizon-source.tar.gz` и
+`horizon-linux-x86_64.tar.gz` одной версии из
+[upstream.json](../deploy/game/horizon/upstream.json), манифест Minecraft 26.3
+и архив Temurin JRE 25 для macOS ARM64. Пример для локальной проверки
+с одноразовым миром на loopback приведён ниже.
+
+```sh
+uv run python -m scripts.release.build_vanilla_unix \
+  --minecraft version.json --java temurin25-mac.tar.gz --output mac-pack \
+  horizon --platform macos-arm64 --source horizon-source.tar.gz \
+  --upstream horizon-linux-x86_64.tar.gz --server 127.0.0.1:26843
+```
+
+Сборщик сверяет входные файлы и применяет клиентские патчи проекта.
+Он компилирует `horizon-client` и `horizon-prepare` для `aarch64-apple-darwin`,
+проверяет архитектуру через `lipo` и добавляет переносимую Java. Из Linux-архива
+берутся общие ресурсы, экспортёры, WASM и лицензии. Клиент использует Metal.
+
+Для стенда подпишите `mac-pack/files` с `mac-pack/launch.json` тестовым ключом.
+Укажите `--platform macos-arm64 --loader horizon`, положительное поколение
+и `--minimum-launcher-version 0.3.23.dev1` или новее. Проверьте подготовку
+ресурсов, повторный запуск и вход с обычной учётной записью. Для игроков
+соберите отдельный пакет с рабочим адресом, подпишите его офлайн и следуйте
+[порядку выпуска](RELEASES.md). Тестовый пакет остаётся на стенде.
+
 ## Служба и общие операции
 
 Используйте [шаблон службы](../deploy/game/horizon/omk-horizon@.service).
