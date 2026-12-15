@@ -2,11 +2,15 @@
 
 import argparse
 import json
+import os
+import platform
 import shutil
+import subprocess
 import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from launcher.horizon_profile import horizon_address
 from launcher.releases import inside, read_release, sha256_file
 from omk.shared.profiles import PROJECT_ROOT
 from scripts.release.build_cte2_unix_client import download_library
@@ -33,7 +37,6 @@ NATIVES = {
 }
 HORIZON_ROOT = {
     "LICENSE",
-    "horizon-prepare",
     "horizon-wasm-std.wasm",
     "research-lock.json",
 }
@@ -132,22 +135,24 @@ def _pumpkin(args, files: Path) -> dict:
     return launch
 
 
-def _horizon(args, files: Path) -> dict:
-    lock = json.loads((PROJECT_ROOT / "deploy/game/horizon/upstream.json").read_bytes())
-    package = lock["assets"]["horizon-linux-x86_64.tar.gz"]
+def _check_archive(path: Path, lock: dict, name: str) -> None:
+    package = lock["assets"][name]
     if (
-        args.upstream.stat().st_size != package["bytes"]
-        or sha256_file(args.upstream) != package["sha256"]
+        path.stat().st_size != package["bytes"]
+        or sha256_file(path) != package["sha256"]
     ):
-        raise ValueError("The Horizon Linux archive does not match its signed pin")
-    original_version(args.minecraft, "horizon")
-    runtime = files / "horizon"
-    runtime.mkdir()
-    with tarfile.open(args.upstream, "r:gz") as archive:
+        raise ValueError(f"{name} does not match its signed pin")
+
+
+def _horizon_resources(upstream: Path, runtime: Path, *, linux: bool) -> None:
+    # The pinned nightly ships precompiled Java exporters in the Linux archive.
+    # On macOS only the portable data is shared. Both programs are built locally.
+    required = HORIZON_ROOT | ({"horizon-prepare"} if linux else set())
+    with tarfile.open(upstream, "r:gz") as archive:
         for entry in archive:
             relative = entry.name.removeprefix("horizon-linux-x86_64/")
             if not entry.isfile() or not (
-                relative in HORIZON_ROOT or relative.startswith(HORIZON_DIRECTORIES)
+                relative in required or relative.startswith(HORIZON_DIRECTORIES)
             ):
                 continue
             target = inside(runtime, relative)
@@ -155,17 +160,19 @@ def _horizon(args, files: Path) -> dict:
             with archive.extractfile(entry) as source, target.open("wb") as stream:
                 shutil.copyfileobj(source, stream)
             target.chmod(entry.mode & 0o755)
-    if not all((runtime / name).is_file() for name in HORIZON_ROOT):
-        raise ValueError(
-            "The Linux resource preparer or its supporting files are missing"
-        )
+    if (
+        not all((runtime / name).is_file() for name in required)
+        or not (runtime / "exporters").is_dir()
+    ):
+        raise ValueError("The Horizon resource preparation files are missing")
+
+
+def _horizon_linux(args, runtime: Path) -> None:
     with args.client.open("rb") as binary:
         header = binary.read(20)
     if not header.startswith(b"\x7fELF\x02\x01") or header[18:20] != b"\x3e\x00":
         raise ValueError("Expected the patched Linux x86-64 Horizon client")
     shutil.copyfile(args.client, runtime / "horizon-client").chmod(0o755)
-    shutil.copyfile(args.minecraft, runtime / "version.json")
-    portable_java(args.java, runtime / "java", "linux-x64")
 
     audio = args.alsa / "usr/lib/x86_64-linux-gnu/libasound.so.2.0.0"
     if sha256_file(audio) != ALSA_SHA256:
@@ -179,7 +186,93 @@ def _horizon(args, files: Path) -> dict:
     shutil.copytree(
         args.alsa / "usr/share/alsa", library / "alsa", ignore_dangling_symlinks=True
     )
-    return {"server": args.server}
+
+
+def _stage_macos_program(binary: Path, runtime: Path) -> None:
+    subprocess.run(["lipo", binary, "-verify_arch", "arm64"], check=True)
+    shutil.copyfile(binary, runtime / binary.name).chmod(0o755)
+
+
+def _horizon_macos(source: Path, lock: dict, runtime: Path) -> None:
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        raise ValueError("Build the Horizon macOS client on Apple Silicon")
+    _check_archive(source, lock, "horizon-source.tar.gz")
+    patches = PROJECT_ROOT / "deploy/game/horizon"
+    with TemporaryDirectory(prefix="omk-horizon-") as directory:
+        work = Path(directory).resolve()
+        with tarfile.open(source, "r:gz") as archive:
+            archive.extractall(work, filter="data")
+        tree = work / ("horizon-" + lock["revision"][:7])
+        subprocess.run(
+            [
+                "git",
+                "apply",
+                "--no-index",
+                patches / "project-session.patch",
+                patches / "branding.patch",
+                patches / "player-experience.patch",
+                patches / "discord-presence.patch",
+            ],
+            cwd=tree,
+            env={**os.environ, "GIT_CEILING_DIRECTORIES": str(work)},
+            check=True,
+        )
+        target = work / "target"
+        rust = (tree / "tools/ci/rust-version").read_text(encoding="utf-8").strip()
+        subprocess.run(
+            [
+                "cargo",
+                f"+{rust}",
+                "build",
+                "--locked",
+                "--release",
+                "--target-dir",
+                target,
+                "--target",
+                "aarch64-apple-darwin",
+                "-p",
+                "horizon-game",
+                "--bin",
+                "horizon-client",
+                "-p",
+                "horizon-prepare",
+                "--bin",
+                "horizon-prepare",
+            ],
+            cwd=tree,
+            env={
+                **os.environ,
+                "RUSTFLAGS": "",
+                "HORIZON_VERSION": lock["tag"],
+                "HORIZON_GAME_BUILD_ID": lock["revision"],
+            },
+            check=True,
+        )
+        for name in ("horizon-client", "horizon-prepare"):
+            binary = target / "aarch64-apple-darwin/release" / name
+            _stage_macos_program(binary, runtime)
+
+
+def _horizon(args, files: Path) -> dict:
+    linux = args.platform == "linux-x64"
+    if linux and (not args.alsa or not args.client or args.source):
+        raise ValueError("Linux requires --client and --alsa")
+    if not linux and (not args.source or args.client or args.alsa):
+        raise ValueError("macOS requires --source instead of --client and --alsa")
+    server = horizon_address(args.server)
+    lock = json.loads((PROJECT_ROOT / "deploy/game/horizon/upstream.json").read_bytes())
+    _check_archive(args.upstream, lock, "horizon-linux-x86_64.tar.gz")
+    original_version(args.minecraft, "horizon")
+    runtime = files / "horizon"
+    runtime.mkdir()
+    _horizon_resources(args.upstream, runtime, linux=linux)
+    shutil.copyfile(args.minecraft, runtime / "version.json")
+    portable_java(args.java, runtime / "java", args.platform)
+    if linux:
+        _horizon_linux(args, runtime)
+    else:
+        _horizon_macos(args.source, lock, runtime)
+    return {"server": server}
 
 
 def main() -> None:
@@ -195,8 +288,12 @@ def main() -> None:
     pumpkin.add_argument("--cache", required=True, type=Path)
     horizon = commands.add_parser("horizon")
     horizon.add_argument("--upstream", required=True, type=Path)
-    horizon.add_argument("--client", required=True, type=Path)
-    horizon.add_argument("--alsa", required=True, type=Path)
+    horizon.add_argument("--platform", choices=NATIVES, default="linux-x64")
+    horizon.add_argument("--client", type=Path, help="Patched Linux x64 client")
+    horizon.add_argument("--alsa", type=Path, help="Linux ALSA runtime")
+    horizon.add_argument(
+        "--source", type=Path, help="Pinned source archive for Apple Silicon"
+    )
     horizon.add_argument("--server", required=True)
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():

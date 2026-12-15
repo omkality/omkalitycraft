@@ -253,15 +253,17 @@ jobs:
           from scripts.release.build_launcher import build
 
           origin = os.environ["RELEASE_ORIGIN"]
+          generations = json.loads(os.environ["RELEASE_PACK_GENERATIONS"])
           print(build(
               Path(".local/mac-release"),
               Path(".local/tuf-root.json"),
               origin,
               origin,
               os.environ["RELEASE_VERSION"],
-              minimum_pack_generations=json.loads(os.environ["RELEASE_PACK_GENERATIONS"]),
+              minimum_pack_generations=generations,
               download_mirrors=json.loads(os.environ["RELEASE_MIRRORS"]),
               include_pumpkin=True,
+              include_horizon="horizon" in generations,
               send_client_reports=True,
           ))
           PY

@@ -10,9 +10,11 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from secrets import token_hex
@@ -36,6 +38,7 @@ from launcher.update.update_sources import github_asset_redirect, github_asset_u
 from omk.accounts.drasl import DraslClient
 from omk.shared.fs import resolved
 
+PARALLEL_MINIMUM = 8 * 1024**2
 MAX_ARCHIVE = 512 * 1024**2
 MAX_EXPANDED = 2 * 1024**3
 INSTALL_INDEX = ".omk-update-files.json"
@@ -94,46 +97,131 @@ class PortableFetcher(FetcherInterface):
         }
         self.github_asset = (url, target.length)
 
-    def _github_asset(self, url: str, expected_length: int) -> Iterator[bytes]:
+    def _open_github(self, url: str, interval: tuple[int, int] | None = None):
+        headers = {
+            "Accept": "application/octet-stream",
+            "User-Agent": "OmkalityCraft-Updater",
+        }
+        if interval is not None:
+            headers["Range"] = f"bytes={interval[0]}-{interval[1]}"
         visited = set()
-        try:
-            for _ in range(4):
-                if url in visited:
-                    raise UpdateError("Зацикленное перенаправление обновления.")
-                visited.add(url)
-                request = Request(
-                    url,
-                    headers={
-                        "Accept": "application/octet-stream",
-                        "User-Agent": "OmkalityCraft-Updater",
-                    },
-                )
-                try:
-                    response = self.github._opener.open(request, timeout=15)
-                except HTTPError as error:
-                    status, location = error.code, error.headers.get("Location")
-                    error.close()
-                    if status in {301, 302, 303, 307, 308} and location:
-                        try:
-                            if any(
-                                ord(char) <= 32 or char == "\\" for char in location
-                            ):
-                                raise ValueError("Invalid redirect characters")
-                            url = github_asset_redirect(urljoin(url, location))
-                        except ValueError:
-                            raise UpdateError(
-                                "Недопустимое перенаправление обновления."
-                            ) from None
-                        continue
+        for _ in range(4):
+            if url in visited:
+                raise UpdateError("Зацикленное перенаправление обновления.")
+            visited.add(url)
+            try:
+                return self.github._opener.open(
+                    Request(url, headers=headers), timeout=15
+                ), url
+            except HTTPError as error:
+                status, location = error.code, error.headers.get("Location")
+                error.close()
+                if status not in {301, 302, 303, 307, 308} or not location:
                     raise GitHubAssetUnavailable("GitHub asset unavailable") from None
-                with response:
-                    if response.status != 200:
-                        raise GitHubAssetUnavailable("GitHub asset unavailable")
-                    count = yield from self._read_archive(response.read)
-                    if count < expected_length:
+                try:
+                    if any(ord(char) <= 32 or char == "\\" for char in location):
+                        raise ValueError("Invalid redirect characters")
+                    url = github_asset_redirect(urljoin(url, location))
+                except ValueError:
+                    raise UpdateError(
+                        "Недопустимое перенаправление обновления."
+                    ) from None
+        raise UpdateError("Слишком много перенаправлений обновления.")
+
+    def _github_asset(self, url: str, expected_length: int) -> Iterator[bytes]:
+        try:
+            response, _ = self._open_github(url)
+            with response:
+                if response.status != 200:
+                    raise GitHubAssetUnavailable("GitHub asset unavailable")
+                count = yield from self._read_archive(response.read)
+                if count < expected_length:
+                    raise GitHubAssetUnavailable("GitHub asset interrupted")
+        except OSError, http.client.HTTPException:
+            raise GitHubAssetUnavailable("GitHub asset unavailable") from None
+
+    @staticmethod
+    def _range_blocks(
+        response: http.client.HTTPResponse,
+        interval: tuple[int, int],
+        length: int,
+        stopped: threading.Event,
+    ) -> Iterator[tuple[int, bytes]]:
+        start, end = interval
+        if (
+            response.status != 206
+            or response.headers.get("Content-Range") != f"bytes {start}-{end}/{length}"
+        ):
+            raise UpdateError("Сервер вернул неверный диапазон обновления.")
+        offset = start
+        while not stopped.is_set():
+            block = response.read(min(256 * 1024, end - offset + 2))
+            if not block:
+                if offset != end + 1:
+                    raise GitHubAssetUnavailable("GitHub asset interrupted")
+                return
+            if offset + len(block) > end + 1:
+                raise exceptions.DownloadLengthMismatchError("Oversized update range")
+            yield offset, block
+            offset += len(block)
+
+    def _download_ranges(self, url: str, length: int, output: BinaryIO) -> None:
+        """Write disjoint segments to one private file for TUF to verify as a whole."""
+        rate = DownloadRate()
+        lock = threading.Lock()
+        stopped = threading.Event()
+        received = 0
+        next_report = 0.0
+        width = (length + 3) // 4
+        intervals = [
+            (start, min(start + width, length) - 1) for start in range(0, length, width)
+        ]
+
+        def copy(response, interval: tuple[int, int]) -> None:
+            nonlocal received, next_report
+            for offset, block in self._range_blocks(
+                response, interval, length, stopped
+            ):
+                with lock:
+                    output.seek(offset)
+                    output.write(block)
+                    received += len(block)
+                    rate.record(len(block))
+                    now = time.monotonic()
+                    if now >= next_report or received == length:
+                        self._report_download(received, rate)
+                        next_report = now + 0.1
+
+        def remaining(interval: tuple[int, int]) -> None:
+            response, _ = self._open_github(resolved_url, interval)
+            with response:
+                copy(response, interval)
+
+        try:
+            # Resolve the approved redirect once. A server ignoring Range already
+            # returned the full stream, so do not open three more connections.
+            first, resolved_url = self._open_github(url, intervals[0])
+            with first:
+                if first.status == 200:
+                    for block in self._read_archive(first.read):
+                        if output.tell() + len(block) > length:
+                            raise exceptions.DownloadLengthMismatchError(
+                                "Oversized update"
+                            )
+                        output.write(block)
+                    if output.tell() < length:
                         raise GitHubAssetUnavailable("GitHub asset interrupted")
                     return
-            raise UpdateError("Слишком много перенаправлений обновления.")
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    futures = [pool.submit(copy, first, intervals[0])]
+                    futures.extend(
+                        pool.submit(remaining, interval) for interval in intervals[1:]
+                    )
+                    try:
+                        for future in as_completed(futures):
+                            future.result()
+                    finally:
+                        stopped.set()
         except OSError, http.client.HTTPException:
             raise GitHubAssetUnavailable("GitHub asset unavailable") from None
 
@@ -166,6 +254,16 @@ class PortableFetcher(FetcherInterface):
     def download_file(self, url: str, max_length: int) -> Generator[BinaryIO]:
         """Yield a seekable temporary download after enforcing the signed length limit."""
         with tempfile.TemporaryFile(dir=self.temporary) as output:
+            if (
+                self.github_asset is not None
+                and url in self.github_target_urls
+                and max_length == self.github_asset[1]
+                and max_length >= PARALLEL_MINIMUM
+            ):
+                self._download_ranges(self.github_asset[0], max_length, output)
+                output.seek(0)
+                yield output
+                return
             count = 0
             for chunk in self.fetch(url):
                 count += len(chunk)

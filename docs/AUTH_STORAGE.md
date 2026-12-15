@@ -1,7 +1,7 @@
 # Постоянное состояние Drasl и проверка восстановления
 
 Drasl на VPS и в локальном стенде использует общий Linux runtime:
-[`service.yaml`](../deploy/auth/service.yaml), образ `omkalitycraft-drasl:4.0.0-omk.3`,
+[`service.yaml`](../deploy/auth/service.yaml), образ `omkalitycraft-drasl:4.0.0-omk.4`,
 один процесс и именованный Docker volume на `/var/lib/drasl`. База находится на
 Linux-файловой системе Docker, не в Windows bind mount. В tmpfs остаётся только `/tmp`.
 Версии upstream, исправления и сборочные проверки закреплены в
