@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import time
 from collections.abc import Generator
@@ -33,9 +34,9 @@ from launcher.update.update_sources import github_asset_url as validate_github_a
 from launcher.updater import MAX_ARCHIVE, LauncherUpdater
 
 
-def _signer(folder: Path, role: str) -> CryptoSigner:
+def _signer(folder: Path, role: str, *, create: bool = True) -> CryptoSigner:
     path = folder / f"{role}.pem"
-    if not path.exists():
+    if create and not path.exists():
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         key = Ed25519PrivateKey.generate()
         # mkstemp opens exclusively with mode 0600. A concurrent reader sees
@@ -67,7 +68,7 @@ def _publication_lock(repository: Path) -> Generator[None]:
     # Keep one stable inode beside the public tree, including on first publish.
     repository.parent.mkdir(parents=True, exist_ok=True)
     with repository.with_name(f".{repository.name}.publish.lock").open("a+b") as lock:
-        if os.name == "nt":
+        if sys.platform == "win32":
             import msvcrt  # noqa: PLC0415
 
             deadline = time.monotonic() + 900
@@ -154,8 +155,9 @@ def publish_update(
     platform: str | None = None,
     now: datetime | None = None,
     github_asset_url: str | None = None,
+    trusted_root_sha256: str | None = None,
 ) -> Path:
-    """Sign one platform bundle while retaining targets for other platforms."""
+    """Retain other targets. A pinned root requires an existing channel and role keys."""
     import zipfile  # noqa: PLC0415
 
     repository = repository.resolve()
@@ -173,7 +175,52 @@ def publish_update(
             raise ValueError("Entrypoint missing from bundle")
     now = now or datetime.now(UTC)
     with _publication_lock(repository):
-        return _publish(repository, keys, archive, version, platform, now, custom)
+        return _publish(
+            repository,
+            keys,
+            archive,
+            version,
+            platform,
+            now,
+            custom,
+            trusted_root_sha256,
+        )
+
+
+def _signing_context(
+    metadata: Path, keys: Path, now: datetime, trusted_root_sha256: str | None
+) -> tuple[Path, dict[str, CryptoSigner], int, dict[str, TargetFile]]:
+    if trusted_root_sha256 is None:
+        signers = {
+            role: _signer(keys, role)
+            for role in ["root", "targets", "snapshot", "timestamp"]
+        }
+        root_path = _root(metadata, signers, now)
+    else:
+        # A routine offline release must never initialize a new channel, generate
+        # missing keys or require the private root key on the signing machine.
+        root_path = metadata / "1.root.json"
+        if (
+            set(metadata.glob("*.root.json")) != {root_path}
+            or sha256_file(root_path) != trusted_root_sha256
+        ):
+            raise ValueError("Expected the pinned, unrotated TUF root")
+        signers = {
+            role: _signer(keys, role, create=False)
+            for role in ["targets", "snapshot", "timestamp"]
+        }
+    root = Metadata.from_file(str(root_path))
+    if not root.signed.consistent_snapshot:
+        raise ValueError("TUF publication requires consistent snapshots")
+    counter, retained = _published_targets(metadata, root)
+    if trusted_root_sha256 is not None:
+        if not retained or root.signed.is_expired(now):
+            raise ValueError("Expected an existing channel and valid TUF root")
+        for role, signer in signers.items():
+            spec = root.signed.roles[role]
+            if spec.threshold != 1 or signer.public_key.keyid not in spec.keyids:
+                raise ValueError(f"Untrusted TUF signer for {role}")
+    return root_path, signers, counter, retained
 
 
 def _publish(
@@ -184,18 +231,13 @@ def _publish(
     platform: str,
     now: datetime,
     custom: dict[str, str],
+    trusted_root_sha256: str | None,
 ) -> Path:
-    signers = {
-        role: _signer(keys, role)
-        for role in ["root", "targets", "snapshot", "timestamp"]
-    }
     metadata = repository / "metadata"
     metadata.mkdir(parents=True, exist_ok=True)
-    root_path = _root(metadata, signers, now)
-    root = Metadata.from_file(str(root_path))
-    if not root.signed.consistent_snapshot:
-        raise ValueError("TUF publication requires consistent snapshots")
-    counter, retained = _published_targets(metadata, root)
+    root_path, signers, counter, retained = _signing_context(
+        metadata, keys, now, trusted_root_sha256
+    )
     target_name = f"{platform}/launcher.zip"
     digest = sha256_file(archive)
     _validate_version(retained.get(target_name), version, digest)
