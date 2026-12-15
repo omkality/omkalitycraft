@@ -48,13 +48,11 @@ push в `dev`. [GitHub Pages](https://omkality.github.io/omkalitycraft/)
 
 ## Проверки GitHub Actions
 
-При push в `dev` и `master` и в пул-реквестах GitHub Actions запускает
-проверки Windows и Linux. Для macOS откройте
-[Development checks](https://github.com/omkality/omkalitycraft/actions/workflows/checks.yml),
-выберите ветку и нажмите **Run workflow**. Оставьте версию пустой для
-тестового архива. Одно задание на Apple Silicon последовательно проверяет
-Owner TUI, Python, интерфейс Qt, запуск приложения и передачу управления
-при обновлении. Ручной запуск и автоматическая проверка ветки независимы.
+При push в `dev` и `master`, в пул-реквестах и при ручном запуске
+Development checks GitHub Actions проверяет Windows и Linux. Все проверки
+macOS выполняются локально на Apple Silicon. Одна команда последовательно
+проверяет Owner TUI, Python, интерфейс Qt, запуск приложения и передачу
+управления при обновлении.
 
 Перед выпуском лаунчера выполните локальную проверку на физическом Mac
 по [инструкции для выпуска](https://github.com/omkality/omkalitycraft/blob/dev/docs/RELEASES.md#локальная-проверка-macos).

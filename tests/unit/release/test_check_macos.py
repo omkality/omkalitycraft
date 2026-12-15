@@ -13,40 +13,22 @@ from tests.fixtures.unit.release.macos_check import (
 )
 
 
-def test_one_manual_mac_does_not_cancel_automatic_checks():
+def test_macos_checks_are_local_for_all_workflow_events():
     root = mac.PROJECT_ROOT / ".github/workflows"
     workflow = yaml.load((root / "checks.yml").read_bytes(), Loader=yaml.BaseLoader)
     assert set(workflow["on"]) == {"push", "pull_request", "workflow_dispatch"}
-    assert "github.event_name" in workflow["concurrency"]["group"]
-    jobs = workflow["jobs"]
+    assert not workflow["on"]["workflow_dispatch"]
     for name in ("owner_tui", "desktop", "portable"):
-        assert jobs[name]["strategy"]["matrix"]["os"] == [
+        assert workflow["jobs"][name]["strategy"]["matrix"]["os"] == [
             "windows-2025",
             "ubuntu-24.04",
         ]
-    for name, job in jobs.items():
-        if name != "macos":
-            assert job["if"] == "github.event_name != 'workflow_dispatch'"
-            assert not job["runs-on"].startswith("macos")
-    manual = jobs["macos"]
-    assert manual["if"] == "github.event_name == 'workflow_dispatch'"
-    assert manual["runs-on"] == "macos-15"
-    commands = "\n".join(step.get("run", "") for step in manual["steps"])
-    assert "from scripts.release.check_macos import check_macos" in commands
-    assert "smoke_pumpkin_macos" in commands
-    outputs = {
-        step["with"]["name"]: step
-        for step in manual["steps"]
-        if "upload-artifact" in step.get("uses", "")
-    }
-    assert "owner-tui-macos-15" in outputs
-    assert "macos-verification" in outputs
-    release = next(
-        step
-        for name, step in outputs.items()
-        if name.startswith("macos-arm64-launcher-")
-    )
-    assert release["if"] == "inputs.macos_release_version != ''"
+    for path in root.glob("*.yml"):
+        for job in yaml.load(path.read_bytes(), Loader=yaml.BaseLoader)[
+            "jobs"
+        ].values():
+            assert "macos" not in str(job.get("runs-on", "")).lower()
+            assert "macos" not in str(job.get("strategy", {})).lower()
     assert not (root / "retry-macos-startup.yml").exists()
 
 

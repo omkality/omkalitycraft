@@ -1,4 +1,4 @@
-"""Build and check one macOS ARM64 launcher on a local Mac or a manual CI runner."""
+"""Build and check one macOS ARM64 launcher on a local Mac."""
 
 import argparse
 import hashlib
