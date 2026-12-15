@@ -25,8 +25,9 @@ from omk.shared.profiles import PROJECT_ROOT
 from tests.fixtures.http import serve
 
 
-def prepare() -> None:
-    folder = PROJECT_ROOT / ".local/packaging-fixture"
+def prepare(folder: Path | None = None) -> None:
+    """Create the disposable TUF repository and keys for a packaging check."""
+    folder = folder or PROJECT_ROOT / ".local/packaging-fixture"
     folder.mkdir(parents=True, exist_ok=True)
     archive = folder / "fixture.zip"
     with zipfile.ZipFile(archive, "w") as bundle:
@@ -160,12 +161,14 @@ def _handoff(updater: LauncherUpdater, update: PreparedUpdate) -> None:
                 process.wait(timeout=10)
 
 
-def smoke_archive(archive: Path, *, version: str = VERSION) -> None:
+def smoke_archive(
+    archive: Path, *, version: str = VERSION, fixture: Path | None = None
+) -> None:
     """Deliver the actual ZIP over loopback TUF, then start its extracted binary."""
     archive = archive.resolve()
     if archive.is_dir():
         archive /= f"OmkalityCraft-{version}-{current_platform()}.zip"
-    fixture = PROJECT_ROOT / ".local/packaging-fixture"
+    fixture = fixture or PROJECT_ROOT / ".local/packaging-fixture"
     bootstrap = (fixture / "repository/metadata/1.root.json").read_bytes()
     digest = sha256_file(archive)
     entrypoint = bundle_entrypoint(current_platform())

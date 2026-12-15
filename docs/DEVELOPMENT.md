@@ -48,12 +48,20 @@ push в `dev`. [GitHub Pages](https://omkality.github.io/omkalitycraft/)
 
 ## Проверки GitHub Actions
 
-После push в `dev` или `master` GitHub Actions может повторить
-`Portable startup (macos-15)`, `Owner TUI (macos-15)` и `Desktop UI (macos-15)`.
-У каждого задания одна повторная попытка, если GitHub подтвердил нехватку
-раннера до начала работы и проверяемый коммит всё ещё текущий в своей ветке.
-При нескольких таких отменах задания повторяются по очереди. Ручная отмена
-и падение теста не служат основанием для повтора.
+При push в `dev` и `master`, в пул-реквестах и при ручном запуске
+Development checks GitHub Actions проверяет Windows и Linux. Все проверки
+macOS выполняются локально на Apple Silicon. Одна команда последовательно
+проверяет Owner TUI, Python, интерфейс Qt, запуск приложения и передачу
+управления при обновлении.
+
+Перед выпуском лаунчера выполните локальную проверку на физическом Mac
+по [инструкции для выпуска](https://github.com/omkality/omkalitycraft/blob/dev/docs/RELEASES.md#локальная-проверка-macos).
+Для проверки изменений с тестовыми адресами используйте ту же команду
+без файла настроек выпуска.
+
+```console
+uv run --locked --all-groups python -m scripts.release.check_macos
+```
 
 ## Локальная проверка
 
