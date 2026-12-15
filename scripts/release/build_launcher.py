@@ -17,7 +17,7 @@ from PIL import Image
 from tuf.api.metadata import Metadata, Root
 
 from launcher.download_mirrors import mirror_origins
-from launcher.horizon_profile import HORIZON_MINIMUM
+from launcher.horizon_profile import horizon_minimum
 from launcher.install import current_platform
 from launcher.paths import MACOS_APP, MACOS_RUNTIME, bundle_entrypoint
 from launcher.pumpkin_preview import PREVIEW_MINIMUM, check_preview
@@ -105,7 +105,7 @@ def _preview_keys(
             or auth.scheme != "http"
             or auth.hostname != "127.0.0.1"
             or keys is None
-            or Version(version) < Version(HORIZON_MINIMUM)
+            or Version(version) < Version(horizon_minimum(current_platform()))
         ):
             raise ValueError(
                 "Horizon preview requires loopback and separate public keys"
@@ -126,7 +126,7 @@ def _preview_keys(
 def _check_live_profiles(auth_url, api_url, version, preview, *, pumpkin, horizon):
     for enabled, profile, minimum in (
         (pumpkin, "Pumpkin", PREVIEW_MINIMUM),
-        (horizon, "Horizon", HORIZON_MINIMUM),
+        (horizon, "Horizon", horizon_minimum(current_platform())),
     ):
         if enabled and (
             preview

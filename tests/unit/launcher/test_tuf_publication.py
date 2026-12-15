@@ -10,11 +10,44 @@ from pathlib import Path
 import pytest
 from tuf.ngclient import Updater
 
-from omk.distribution.updates import _signer
+from launcher.updater import LauncherUpdater
+from omk.distribution.updates import _signer, publish_update
 from tests.fixtures.http import serve
 from tests.fixtures.unit.launcher.launcher_updates import updates
 
 __all__ = ["updates"]
+
+
+def test_staggered_release_preserves_the_previous_mac_target(updates, monkeypatch):
+    directory, repository, keys, archive, root = updates
+    mac = "macos-arm64"
+    monkeypatch.setattr("launcher.updater.current_platform", lambda: mac)
+
+    def publish(platform, version):
+        publish_update(
+            repository, keys, archive, version, "OmkalityCraft", platform=platform
+        )
+
+    publish(mac, "1.1.0")
+    publish("windows-x64", "1.2.0")
+    publish("linux-x64", "1.2.0")
+    with serve(directory / "cdn") as (url, requests):
+        current = LauncherUpdater(directory / "current", url, root, "1.1.0")
+        assert current.prepare(lambda _: None) is None
+        assert not any("/targets/" in path for path, _ in requests)
+
+        older = LauncherUpdater(directory / "older", url, root, "1.0.0")
+        update = older.prepare(lambda _: None)
+        assert update is not None and update.version == "1.1.0"
+        assert any("/targets/macos-arm64/" in path for path, _ in requests)
+
+        publish(mac, "1.2.0")
+        update = current.prepare(lambda _: None)
+        assert update is not None and update.version == "1.2.0"
+        assert not any(
+            "/targets/" in path and "/targets/macos-arm64/" not in path
+            for path, _ in requests
+        )
 
 
 def _process(directory, platform, mode):

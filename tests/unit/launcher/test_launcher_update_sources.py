@@ -119,7 +119,23 @@ def github_wire(payload, mode="ok", location=None) -> Generator[list[str]]:
                 data = bytes([payload[0] ^ 1]) + payload[1:]
             elif mode == "oversize":
                 data += b"unexpected"
-            self.send_response(200)
+            if mode.startswith("range"):
+                begin, end = map(
+                    int, self.headers["Range"].removeprefix("bytes=").split("-")
+                )
+                data = data[begin : end + 1]
+                if begin and mode == "range-hash":
+                    data = bytes([data[0] ^ 1]) + data[1:]
+                if begin and mode == "range-short":
+                    data = data[:-1]
+                if begin and mode == "range-long":
+                    data += b"!"
+                if begin and mode == "range-offset":
+                    begin -= 1
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {begin}-{end}/{len(payload)}")
+            else:
+                self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data[: len(data) // 2] if mode == "drop" else data)
@@ -207,6 +223,52 @@ def test_unavailable_or_interrupted_github_restarts_on_verified_mirror(release, 
     assert update.entrypoint.read_bytes() == b"test executable, never executed"
     assert personal.read_bytes() == b"test session, preserved"
     assert github and sum("/targets/" in path for path, _ in mirror) == 1
+    assert not list((portable / "userdata/updates/tmp").iterdir())
+
+
+@pytest.mark.parametrize("mode,requests", [("range", 5), ("ok", 2), ("range-short", 5)])
+def test_parallel_update_verifies_combined_file_and_handles_fallback(
+    release, monkeypatch, mode, requests
+):
+    temporary, repository, root, payload = release
+    portable = temporary / "portable"
+    monkeypatch.setattr("launcher.updater.PARALLEL_MINIMUM", 1)
+    with (
+        serve(repository.parent) as (origin, mirror),
+        github_wire(payload, mode) as github,
+    ):
+        progress = []
+        update = LauncherUpdater(portable, origin, root, "1.0").prepare(progress.append)
+    assert update.entrypoint.read_bytes() == b"test executable, never executed"
+    assert github.count(asset()) == 1
+    assert len(github) == requests
+    assert sum("/targets/" in path for path, _ in mirror) == (mode == "range-short")
+    assert any("Обновляем" in line for line in progress)
+    assert not list((portable / "userdata/updates/tmp").iterdir())
+
+
+@pytest.mark.parametrize(
+    "mode,error",
+    [
+        ("range-offset", UpdateError),
+        ("range-long", exceptions.DownloadLengthMismatchError),
+        ("range-hash", exceptions.LengthOrHashMismatchError),
+    ],
+)
+def test_parallel_update_rejects_bad_ranges_before_extraction(
+    release, monkeypatch, mode, error
+):
+    temporary, repository, root, payload = release
+    portable = temporary / "portable"
+    monkeypatch.setattr("launcher.updater.PARALLEL_MINIMUM", 1)
+    with (
+        serve(repository.parent) as (origin, mirror),
+        github_wire(payload, mode),
+        pytest.raises(error),
+    ):
+        LauncherUpdater(portable, origin, root, "1.0").prepare(lambda _: None)
+    assert not any("/targets/" in path for path, _ in mirror)
+    assert not (portable / "app_versions").exists()
     assert not list((portable / "userdata/updates/tmp").iterdir())
 
 
