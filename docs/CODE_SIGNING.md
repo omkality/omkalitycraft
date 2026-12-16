@@ -1,7 +1,7 @@
 # Code signing policy
 
-OmkalityCraft готовит заявку в [SignPath Foundation](https://signpath.org/)
-на бесплатную подпись Windows-лаунчера. Подпись SignPath ещё не подключена.
+Для бесплатной подписи Windows-лаунчера OmkalityCraft планирует использовать
+[SignPath Foundation](https://signpath.org/). Подпись SignPath ещё не подключена.
 В выпуске 0.3.25 встроенной подписи издателя Windows нет. Участие в программе
 зависит от [решения фонда](https://signpath.org/terms).
 
