@@ -24,6 +24,7 @@ from launcher.pumpkin_preview import PUMPKIN, check_preview
 from launcher.storage import FileSessionStore
 from launcher.ui.startup import StartupWindow
 from launcher.ui.theme import ASSETS, install_font
+from launcher.update.portable import bootstrap_processes
 from launcher.updater import LauncherUpdater, acknowledge_health
 from launcher.version import VERSION
 from omk.accounts.drasl import DraslClient
@@ -168,6 +169,22 @@ def _create_window(root: Path, config: dict, update_warning: str) -> LauncherWin
     )
 
 
+def _finish_startup(updater: LauncherUpdater, args, app: QApplication):
+    root = updater.root
+    event(root, "launcher_window_painted", version=VERSION, qt=app.platformName())
+    if args.health_file is None:
+        return None
+    parents = bootstrap_processes(root)
+    acknowledge_health(root, args.health_file, args.health_nonce or "")
+    cleanup = threading.Thread(
+        target=updater.cleanup_after_start,
+        args=(parents,),
+        name="launcher-update-cleanup",
+    )
+    cleanup.start()
+    return cleanup
+
+
 def main() -> int:
     args = _arguments()
     root = args.root.resolve()
@@ -194,6 +211,7 @@ def main() -> int:
             return 0
         QMessageBox.information(None, "OmkalityCraft", "Лаунчер уже открыт.")
         return 2
+    cleanup = None
     try:
         config = json.loads((ASSETS / "deployment.json").read_text(encoding="utf-8"))
         updater = LauncherUpdater(
@@ -208,16 +226,8 @@ def main() -> int:
         window.setWindowTitle(f"OmkalityCraft · {VERSION}")
 
         def window_ready():
-            event(
-                root, "launcher_window_painted", version=VERSION, qt=app.platformName()
-            )
-            if args.health_file is not None:
-                acknowledge_health(root, args.health_file, args.health_nonce or "")
-            threading.Thread(
-                target=updater.cleanup_after_start,
-                name="launcher-update-cleanup",
-                daemon=True,
-            ).start()
+            nonlocal cleanup
+            cleanup = _finish_startup(updater, args, app)
 
         window.first_painted.connect(window_ready)
         listen_for_activation(window, window.show_existing_window)
@@ -241,6 +251,8 @@ def main() -> int:
         )
         return 2
     finally:
+        if cleanup is not None:
+            cleanup.join()
         if lock is not None:
             lock.unlock()
         if bootstrap_lock is not None:

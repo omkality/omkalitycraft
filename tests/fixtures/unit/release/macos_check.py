@@ -26,6 +26,7 @@ def mac_build_fixture(tmp_path, monkeypatch):
         "_native_tests",
         "prepare",
         "smoke_archive",
+        "smoke_upgrade",
         "smoke_finder",
     ):
         monkeypatch.setattr(mac, name, getattr(ops, name))

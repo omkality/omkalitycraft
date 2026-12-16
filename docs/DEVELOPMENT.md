@@ -54,6 +54,11 @@ macOS выполняются локально на Apple Silicon. Одна ко�
 проверяет Owner TUI, Python, интерфейс Qt, запуск приложения и передачу
 управления при обновлении.
 
+В задаче Portable startup на Windows и Linux и при локальной проверке
+на Mac без параметров выпуска тест `scripts.release.smoke_upgrade` открывает
+две версии через один путь в чистой папке. Тест сверяет исходное приложение
+с обновлением, проверяет сохранность профиля и единственную загрузку ZIP.
+
 Для Desktop UI и Portable startup на Ubuntu 24.04 команда
 `bash scripts/ci/install_qt_ubuntu.sh` устанавливает `libegl1` и `libopengl0`.
 Оба вызова APT читают только `/etc/apt/sources.list.d/ubuntu.sources`

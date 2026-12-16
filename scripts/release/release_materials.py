@@ -12,7 +12,7 @@ from importlib import metadata
 from pathlib import Path, PurePosixPath
 
 from launcher.install import current_platform
-from launcher.paths import MACOS_APP
+from launcher.paths import MACOS_APP, runtime_directory
 from launcher.releases import sha256_file
 from launcher.updater import LauncherUpdater
 from launcher.version import VERSION
@@ -242,6 +242,11 @@ def prepare_notices(
 def archive_inventory(archive: Path) -> list[dict]:
     with zipfile.ZipFile(archive) as zipped:
         LauncherUpdater._validate_zip(zipped.infolist())
+        if "release-info.json" not in zipped.namelist():
+            raise ValueError("Launcher release materials are missing")
+        runtime = runtime_directory(
+            json.loads(zipped.read("release-info.json"))["version"]
+        )
         records = []
         for info in sorted(zipped.infolist(), key=lambda member: member.filename):
             path = PurePosixPath(info.filename)
@@ -254,6 +259,7 @@ def archive_inventory(archive: Path) -> list[dict]:
                 "OmkalityCraft.exe",
                 MACOS_APP,
                 "_internal",
+                runtime,
                 "licenses",
                 "components.json",
                 "THIRD_PARTY_NOTICES.txt",

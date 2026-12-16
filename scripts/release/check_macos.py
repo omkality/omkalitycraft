@@ -19,6 +19,7 @@ from omk.shared.profiles import PROJECT_ROOT
 from scripts.release.build_launcher import build
 from scripts.release.release_materials import verify_materials
 from scripts.release.smoke_bundle import prepare, smoke_archive, smoke_finder
+from scripts.release.smoke_upgrade import smoke_upgrade
 
 CHECKS = ("owner_tui", "unit", "desktop_ui", "qt_gc", "launch_services", "tuf_handoff")
 
@@ -126,6 +127,8 @@ def check_macos(output: Path, candidate: dict | None = None) -> Path:
         materials = verify_materials(archive, version, current_platform())
         smoke_finder(archive, version)
         smoke_archive(archive, version=version, fixture=fixture)
+        if candidate is None:
+            smoke_upgrade(archive, version, fixture)
         if sha256_file(archive) != materials["sha256"]:
             raise RuntimeError("The tested archive changed during verification")
     if _revision() != (revision, dirty):

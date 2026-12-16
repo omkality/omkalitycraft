@@ -67,6 +67,9 @@ def test_loopback_uses_fresh_keys_and_records_exact_archive(tmp_path, mac_build)
     mac_build.smoke_archive.assert_called_once_with(
         mac_build.build.return_value, version=mac.VERSION, fixture=fixture
     )
+    mac_build.smoke_upgrade.assert_called_once_with(
+        mac_build.build.return_value, mac.VERSION, fixture
+    )
     with pytest.raises(FileExistsError):
         mac.check_macos(tmp_path / "local")
 
@@ -89,6 +92,7 @@ def test_mac_candidate_checks_pinned_root_and_profile_generation(
     assert args.kwargs["include_horizon"] is horizon
     assert args.kwargs["include_pumpkin"] and args.kwargs["send_client_reports"]
     assert args.kwargs["download_mirrors"] == mac_candidate["download_mirrors"]
+    mac_build.smoke_upgrade.assert_not_called()
 
 
 @pytest.mark.parametrize(

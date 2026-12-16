@@ -1,5 +1,6 @@
 """Locate launcher data independently of the current working directory."""
 
+import re
 import sys
 from pathlib import Path
 
@@ -19,6 +20,13 @@ def bundle_entrypoint(platform: str) -> str:
     if platform.startswith("macos-"):
         return f"{MACOS_APP}/Contents/MacOS/OmkalityCraft"
     return "OmkalityCraft"
+
+
+def runtime_directory(version: str) -> str:
+    """Keep the former executable's libraries intact until the new one takes over."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,79}", version):
+        raise ValueError("Invalid launcher runtime version")
+    return f"_internal-{version}"
 
 
 def default_data_dir() -> Path:
