@@ -3,14 +3,17 @@
 import io
 import json
 import shutil
+import zipfile
 from urllib.error import HTTPError
 
 import pytest
 from tuf.api import exceptions as tuf_errors
 from tuf.ngclient import Updater
 
+from launcher.paths import bundle_entrypoint
 from launcher.releases import ReleaseError, read_release, sha256_file
 from omk.distribution.publish import signing_key
+from omk.distribution.updates import publish_update
 from scripts.release import stage_macos as mac
 from tests.fixtures.http import serve
 from tests.fixtures.unit.release.macos_stage import (
@@ -113,6 +116,58 @@ def test_mac_delta_works_for_real_tuf_clients_without_private_root(
         assert target.hashes["sha256"] == c.digest
     with pytest.raises(FileExistsError):
         _launcher(c)
+
+
+def test_one_timestamp_releases_all_platforms_from_mac_delta(tmp_path, mac_channel):
+    c = mac_channel
+    _launcher(c)
+    channel = tmp_path / "full-channel"
+    shutil.copytree(c.out / "cdn/updates", channel)
+    root = c.public / "root.json"
+    shutil.copyfile(root, channel / "metadata/1.root.json")
+    version = c.values["version"]
+    archives = {mac.MAC: c.archive}
+    for platform in ("windows-x64", "linux-x64"):
+        archive = tmp_path / f"OmkalityCraft-{version}-{platform}.zip"
+        entry = bundle_entrypoint(platform)
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(entry, platform.encode())
+        publish_update(
+            channel,
+            c.keys,
+            archive,
+            version,
+            entry,
+            platform=platform,
+            trusted_root_sha256=c.values["tuf_root_sha256"],
+        )
+        archives[platform] = archive
+
+    # Stage only new files. A client must see the old release until the final switch.
+    metadata = c.repository / "metadata"
+    for path in (channel / "metadata").glob("*.json"):
+        if path.name not in {"1.root.json", "timestamp.json"}:
+            shutil.copyfile(path, metadata / path.name)
+    shutil.copytree(channel / "targets", c.repository / "targets", dirs_exist_ok=True)
+    cache = tmp_path / "client"
+    cache.mkdir()
+    with serve(c.repository) as (origin, _):
+        for expected in ("1.0.0", version):
+            if expected == version:
+                shutil.copyfile(
+                    channel / "metadata/timestamp.json", metadata / "timestamp.json"
+                )
+            client = Updater(
+                str(cache), origin + "/metadata/", bootstrap=root.read_bytes()
+            )
+            client.refresh()
+            for platform, archive in archives.items():
+                target = client.get_targetinfo(platform + "/launcher.zip")
+                assert target.custom["version"] == expected
+                if expected == version:
+                    assert target.custom["entrypoint"] == bundle_entrypoint(platform)
+                    assert target.hashes["sha256"] == sha256_file(archive)
+    assert not (c.keys / "root.pem").exists()
 
 
 @pytest.mark.parametrize(
