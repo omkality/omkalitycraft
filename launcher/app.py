@@ -59,6 +59,7 @@ from launcher.tasks import Task
 from launcher.ui.crash_dialog import CrashDialog
 from launcher.ui.macos_dock import set_launcher_dock_visible
 from launcher.ui.nickname import NicknameField
+from launcher.ui.privacy import PrivacyDialog
 from launcher.ui.social import SocialFooter
 from launcher.ui.theme import ASSETS, STYLE, install_font
 from launcher.version import VERSION
@@ -250,7 +251,7 @@ class LauncherWindow(QMainWindow):
         root = QWidget()
         layout = QVBoxLayout(root)
         layout.setContentsMargins(30, 24, 30, 24)
-        layout.addLayout(title_header())
+        layout.addLayout(self._privacy_header(runner))
         self.pages = QStackedWidget()
         self.auth_page = self._auth_page()
         self.home_page = self._home_page(
@@ -278,6 +279,31 @@ class LauncherWindow(QMainWindow):
         self._setup_installation(installer, runner)
         if auto_restore:
             QTimer.singleShot(0, self._restore)
+
+    def _privacy_header(self, runner: GameRunner | None) -> QHBoxLayout:
+        header = title_header()
+        privacy = QPushButton("Конфиденциальность")
+        privacy.setObjectName("openPrivacy")
+        privacy.setProperty("quiet", True)
+        header.addWidget(privacy)
+        origin = getattr(runner, "report_origin", None)
+        self.privacy: PrivacyDialog | None = None
+
+        def apply_choice(enabled: bool) -> None:
+            if runner is not None and origin:
+                runner.report_origin = origin if enabled else None
+
+        def show_policy() -> None:
+            if self.privacy is None:
+                self.privacy = PrivacyDialog(
+                    self, self.preferences, available=bool(origin)
+                )
+                self.privacy.changed.connect(apply_choice)
+            self.privacy.open()
+
+        apply_choice(self.preferences.send_reports)
+        privacy.clicked.connect(show_policy)
+        return header
 
     @override
     def paintEvent(self, paint: QPaintEvent) -> None:

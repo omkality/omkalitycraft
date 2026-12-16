@@ -1,6 +1,7 @@
 import json
 import zipfile
 from importlib import metadata
+from pathlib import Path
 
 import pytest
 from PyInstaller.building.build_main import Analysis
@@ -9,6 +10,7 @@ from launcher.install import current_platform
 from launcher.releases import ReleaseError
 from launcher.version import VERSION
 from scripts.release import release_materials as materials
+from scripts.release.build_launcher import _windows_version_file
 from tests.fixtures.unit.release.release_materials import bundle
 
 __all__ = ["bundle"]
@@ -52,7 +54,7 @@ def test_only_collected_distribution_not_all_installed_gets_notices(bundle, tmp_
         bundle, [("used", str(source), "PYMODULE")], distributions=[unused, used]
     )
     names = {c["name"] for c in report["components"]}
-    assert names == {"used", "CPython", "Launcher fonts"}
+    assert names == {"used", "CPython", "Launcher fonts", "OmkalityCraft Launcher"}
     assert (
         bundle / "licenses/used/000-LICENSE"
     ).read_bytes() == b"exact upstream license bytes\r\n"
@@ -200,3 +202,41 @@ def test_locked_analysis_format_preserves_expected_runtime_modules(tmp_path):
     path.write_text(repr(tuple(values[:-1])), encoding="utf-8")
     with pytest.raises(ValueError, match="analysis format"):
         materials.analysis_entries(path)
+
+
+def test_launcher_license_covers_exact_shared_sources_and_public_version(bundle):
+    info = materials.prepare_notices(
+        bundle, [], distributions=[], launcher_version="1.2.3"
+    )
+    (component,) = [
+        c for c in info["components"] if c["name"] == "OmkalityCraft Launcher"
+    ]
+    assert component["version"] == "1.2.3"
+    assert component["declared_license"] == "GPL-3.0-only"
+    assert "launcher-v1.2.3" in (bundle / "THIRD_PARTY_NOTICES.txt").read_text()
+    folder = bundle / "licenses/omkalitycraft"
+    text = (folder / "LICENSE.md").read_text(encoding="utf-8")
+    assert (folder / "GPL-3.0.txt").read_bytes() == materials.pinned_licenses()[
+        "GPL-3.0.txt"
+    ]
+    assert (folder / "PRIVACY.md").read_bytes() == (
+        Path(__file__).resolve().parents[3] / "launcher/assets/PRIVACY.md"
+    ).read_bytes()
+    assert {
+        line.strip().split("`")[1]
+        for line in text.splitlines()
+        if line.strip().startswith("- `omk/")
+    } == {"omk/" + s for s in materials.SHARED_SOURCES}
+    assert "omk" in materials.FIRST_PARTY
+    assert "omk.owner" not in materials.FIRST_PARTY
+
+
+def test_windows_version_resource_matches_build_and_does_not_claim_a_signer(tmp_path):
+    resource = _windows_version_file(tmp_path, "1.7.23.dev4").read_text()
+    assert "StringStruct('ProductName', 'OmkalityCraft')" in resource
+    assert "StringStruct('ProductVersion', '1.7.23.dev4')" in resource
+    assert "StringStruct('OriginalFilename', 'OmkalityCraft.exe')" in resource
+    assert "filevers=(1, 7, 23, 0)" in resource
+    assert "SignPath" not in resource
+    with pytest.raises(ValueError, match="16 bits"):
+        _windows_version_file(tmp_path, "65536.1.1")
