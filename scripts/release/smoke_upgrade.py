@@ -48,19 +48,25 @@ def _open(root: Path, expected: list[str], digest: str) -> None:
     log = root / "userdata/logs/launcher.jsonl"
     before = len(_events(log))
     entry = root / bundle_entrypoint(current_platform())
+    process = None
     if sys.platform == "darwin":
         subprocess.run(
             ["/usr/bin/open", "-ng", root / MACOS_APP], check=True, timeout=15
         )
         entry = entry.with_name(MACOS_RUNTIME)
     else:
-        subprocess.Popen([entry], cwd=root)
+        process = subprocess.Popen([entry], cwd=root)
     try:
         for _ in range(300):
             time.sleep(0.25)
+            if process is not None:
+                process.poll()
             events = _events(log)[before:]
-            if any(row.get("context") == "launcher_bootstrap_update" for row in events):
-                raise RuntimeError("Could not promote the healthy launcher")
+            for row in events:
+                if row.get("context") == "launcher_bootstrap_update":
+                    raise RuntimeError(
+                        f"Promotion failed: {row.get('error_type')} {row.get('errno')} {row.get('frames')}"
+                    )
             if not any(
                 row["event"] == "launcher_window_painted"
                 and row.get("version") == expected[-1]

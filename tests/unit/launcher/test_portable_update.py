@@ -105,6 +105,19 @@ def test_retries_locked_entry_point_without_downloading_again(
     assert not case.zip.exists() and not case.old.exists()
 
 
+def test_exited_but_unreaped_parent_does_not_block_update(
+    portable_upgrade, monkeypatch
+):
+    case = portable_upgrade
+    case.parents[0].status.return_value = portable.psutil.STATUS_ZOMBIE
+    monkeypatch.setattr(
+        portable.psutil, "wait_procs", lambda procs, timeout: ([], procs)
+    )
+    case.child.cleanup_after_start(case.parents)
+    assert case.executable.read_bytes() == b"new application"
+    assert not case.zip.exists()
+
+
 def test_linked_runtime_is_not_followed(portable_upgrade):
     case = portable_upgrade
     try:

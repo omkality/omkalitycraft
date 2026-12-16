@@ -179,6 +179,22 @@ def _install_program(ready: Path, root: Path, platform: str, version: str) -> No
             time.sleep(0.25)
 
 
+def _wait_for_exit(parents: tuple[psutil.Process, ...]) -> None:
+    # A Linux desktop shell may not reap an exited child immediately. A zombie
+    # keeps its PID, but has already released its code and file mappings.
+    waiting = list(parents)
+    for _ in range(40):
+        _, alive = psutil.wait_procs(waiting, timeout=0.25)
+        waiting = []
+        for proc in alive:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                if proc.status() != psutil.STATUS_ZOMBIE:
+                    waiting.append(proc)
+        if not waiting:
+            return
+    raise ReleaseError("Original launcher is still running")
+
+
 def promote(
     updater: LauncherUpdater,
     current: PreparedUpdate,
@@ -207,9 +223,7 @@ def promote(
         if old["platform"] != platform or Version(old["version"]) >= updater.version:
             raise ReleaseError("Not an upgrade of this installation")
         previous = runtime_directory(old["version"])
-    _, alive = psutil.wait_procs(parents, timeout=10)
-    if alive:
-        raise ReleaseError("Original launcher is still running")
+    _wait_for_exit(parents)
     with tempfile.TemporaryDirectory(
         dir=current.folder.parent, prefix=".promote-", ignore_cleanup_errors=True
     ) as scratch:
