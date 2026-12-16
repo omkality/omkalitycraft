@@ -94,6 +94,10 @@ Read `docs/DEVELOPMENT.md` and `CHANGELOG.md` before changing the architecture.
 - Use bounded `-n 4 --dist=loadfile` for `tests/unit`; keep Qt/GC tests (`-n 0`) and real game lifecycle labs sequential. Do not enable global parallel pytest defaults or `-n auto` on a shared host.
 - Keep CHANGELOG.md and owner/player documentation in Russian; commit subjects and AGENTS.md remain English.
 - Public GitHub Releases are player launcher distributions, not source-only development checkpoints. Attach only tested portable launcher bundles and their release integrity/license material; never upload the backend, repository source bundles, server data or modpack payloads. Git history/tags track development checkpoints independently. Do not publish loopback previews as player releases.
+- Publish each stable launcher version for Windows x64, Linux x64 and macOS Apple Silicon
+  together from one commit. Keep the release in draft until all three native archives pass
+  acceptance, including local Mac checks. Stage all targets in one TUF repository and
+  activate only the final timestamp. Verify all three updates and Latest links.
 - After launcher UI changes, show the actual UI state as a PNG and provide a link to the tested local executable bundle for review. Never substitute a GitHub screenshot for launcher visual validation.
 - Use a new screenshot filename for every shared UI revision; never overwrite a PNG after linking it in chat, because the app may cache it.
 - Prefer validated environment overrides with documented defaults for deployment policy; do not require source edits for operational limits. Keep security/trust keys and release integrity outside arbitrary player overrides.
