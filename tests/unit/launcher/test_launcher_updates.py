@@ -25,7 +25,7 @@ __all__ = ["updates"]
 
 
 def test_real_tuf_download_and_versioned_staging_preserves_data(updates):
-    temporary, repository, _, _, root = updates
+    temporary, repository, _, archive, root = updates
     portable = temporary / "portable"
     (portable / "userdata").mkdir(parents=True)
     session = portable / "userdata/session.json"
@@ -38,7 +38,11 @@ def test_real_tuf_download_and_versioned_staging_preserves_data(updates):
         assert update.entrypoint.read_bytes() == b"test executable payload"
         assert update.folder.is_relative_to(portable / "app_versions")
         assert session.read_text() == "test session only"
-        assert any("Обновляем" in message for message in progress)
+        size = archive.stat().st_size
+        assert [(p.done, p.total) for p in progress if p.total] == [
+            (0, size),
+            (size, size),
+        ]
         assert (
             LauncherUpdater(temporary / "current", url, root, "1.1.0").prepare(
                 lambda _: None
