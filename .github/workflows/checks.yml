@@ -111,10 +111,9 @@ jobs:
       - uses: astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca # v6.0.1
         with:
           version: "0.11.12"
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libopengl0
+      - name: Install Qt libraries from the Ubuntu archive
+        if: runner.os == 'Linux'
+        run: bash scripts/ci/install_qt_ubuntu.sh
       - run: uv sync --locked --all-groups
       - name: Unit tests across four workers
         run: uv run --no-sync pytest tests/unit -q -n 4 --dist=loadfile
@@ -180,10 +179,9 @@ jobs:
       - uses: astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca # v6.0.1
         with:
           version: "0.11.12"
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libopengl0
+      - name: Install Qt libraries from the Ubuntu archive
+        if: runner.os == 'Linux'
+        run: bash scripts/ci/install_qt_ubuntu.sh
       - run: uv sync --locked --all-groups
       - run: uv run --no-sync python scripts/smoke_bundle.py --prepare
       - run: uv run --no-sync python scripts/build_launcher.py --output .local/portable-ci --root-metadata .local/packaging-fixture/repository/metadata/1.root.json --auth-url http://127.0.0.1:9 --api-url http://127.0.0.1:9
