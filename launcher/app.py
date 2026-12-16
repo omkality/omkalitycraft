@@ -144,6 +144,7 @@ class PasswordDialog(QDialog):
         notice.setWordWrap(False)
         layout.addWidget(notice)
         form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(12)
         form.setLabelAlignment(
@@ -337,6 +338,7 @@ class LauncherWindow(QMainWindow):
             form_page.setProperty("authForm", True)
         signup_layout, login_layout = QFormLayout(signup), QFormLayout(login)
         for form in (signup_layout, login_layout):
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
             form.setFormAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
             )

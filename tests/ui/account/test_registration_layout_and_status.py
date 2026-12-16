@@ -2,7 +2,7 @@ import threading
 
 import pytest
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QLabel, QTabWidget
+from PySide6.QtWidgets import QLabel, QPushButton, QTabWidget
 
 from launcher.accounts import AccountError
 from launcher.app import LauncherWindow
@@ -64,6 +64,32 @@ def test_nickname_typing_accepts_legacy_java_alphabet_and_limits_length(window):
     with pytest.raises(AccountError):
         window.service.prepare_registration(
             name.text(), "lab-invitation", "fixture-passphrase"
+        )
+
+
+@pytest.mark.parametrize("tab", [0, 1])
+def test_account_fields_fill_available_width_and_fit_placeholders(qtbot, window, tab):
+    window.resize(1020, 680)
+    window.auth_tabs.setCurrentIndex(tab)
+    fields = (
+        (
+            window.signup_name,
+            window.signup_password,
+            window.signup_repeat,
+            window.invitation,
+        )
+        if tab
+        else (window.login_name, window.login_password)
+    )
+    button = (
+        window.register_button if tab else window.findChild(QPushButton, "loginButton")
+    )
+    qtbot.waitUntil(lambda: button.isVisible() and button.width() > 200)
+    for edit in fields:
+        assert edit.geometry().right() == button.geometry().right()
+        assert (
+            edit.width()
+            >= edit.fontMetrics().horizontalAdvance(edit.placeholderText()) + 32
         )
 
 

@@ -30,9 +30,9 @@ from tuf.ngclient import Updater
 from tuf.ngclient.config import UpdaterConfig
 from tuf.ngclient.fetcher import FetcherInterface
 
-from launcher.download_progress import DownloadRate, format_download_speed
+from launcher.download_progress import DownloadRate
 from launcher.files import atomic_write
-from launcher.install import current_platform
+from launcher.install import Progress, current_platform
 from launcher.releases import ReleaseError, inside, safe_path, sha256_file
 from launcher.update.update_sources import github_asset_redirect, github_asset_url
 from omk.accounts.drasl import DraslClient
@@ -59,7 +59,7 @@ class PortableFetcher(FetcherInterface):
     """Use the launcher's transport and its own temporary folder, including TUF."""
 
     def __init__(
-        self, origin: str, temporary: Path, progress: Callable[[str], None]
+        self, origin: str, temporary: Path, progress: Callable[[Progress], None]
     ) -> None:
         self.transport = DraslClient(origin, timeout=15)
         self.github = DraslClient("https://github.com", timeout=15)
@@ -76,11 +76,8 @@ class PortableFetcher(FetcherInterface):
             return
         try:
             with self.transport._opener.open(url, timeout=15) as response:
-                if "/targets/" in url:
-                    yield from self._read_archive(response.read)
-                else:
-                    while chunk := response.read(256 * 1024):
-                        yield chunk
+                while chunk := response.read(256 * 1024):
+                    yield chunk
         except HTTPError as error:
             status = error.code
             error.close()
@@ -134,7 +131,10 @@ class PortableFetcher(FetcherInterface):
             with response:
                 if response.status != 200:
                     raise GitHubAssetUnavailable("GitHub asset unavailable")
-                count = yield from self._read_archive(response.read)
+                count = 0
+                while chunk := response.read(256 * 1024):
+                    count += len(chunk)
+                    yield chunk
                 if count < expected_length:
                     raise GitHubAssetUnavailable("GitHub asset interrupted")
         except OSError, http.client.HTTPException:
@@ -165,32 +165,25 @@ class PortableFetcher(FetcherInterface):
             yield offset, block
             offset += len(block)
 
-    def _download_ranges(self, url: str, length: int, output: BinaryIO) -> None:
+    def _download_ranges(
+        self, url: str, length: int, output: BinaryIO, record: Callable[[int], None]
+    ) -> None:
         """Write disjoint segments to one private file for TUF to verify as a whole."""
-        rate = DownloadRate()
         lock = threading.Lock()
         stopped = threading.Event()
-        received = 0
-        next_report = 0.0
         width = (length + 3) // 4
         intervals = [
             (start, min(start + width, length) - 1) for start in range(0, length, width)
         ]
 
         def copy(response, interval: tuple[int, int]) -> None:
-            nonlocal received, next_report
             for offset, block in self._range_blocks(
                 response, interval, length, stopped
             ):
                 with lock:
                     output.seek(offset)
                     output.write(block)
-                    received += len(block)
-                    rate.record(len(block))
-                    now = time.monotonic()
-                    if now >= next_report or received == length:
-                        self._report_download(received, rate)
-                        next_report = now + 0.1
+                    record(len(block))
 
         def remaining(interval: tuple[int, int]) -> None:
             response, _ = self._open_github(resolved_url, interval)
@@ -203,12 +196,13 @@ class PortableFetcher(FetcherInterface):
             first, resolved_url = self._open_github(url, intervals[0])
             with first:
                 if first.status == 200:
-                    for block in self._read_archive(first.read):
+                    while block := first.read(256 * 1024):
                         if output.tell() + len(block) > length:
                             raise exceptions.DownloadLengthMismatchError(
                                 "Oversized update"
                             )
                         output.write(block)
+                        record(len(block))
                     if output.tell() < length:
                         raise GitHubAssetUnavailable("GitHub asset interrupted")
                     return
@@ -225,53 +219,51 @@ class PortableFetcher(FetcherInterface):
         except OSError, http.client.HTTPException:
             raise GitHubAssetUnavailable("GitHub asset unavailable") from None
 
-    def _read_archive(
-        self, read: Callable[[int], bytes]
-    ) -> Generator[bytes, None, int]:
-        rate = DownloadRate()
-        count = reported = 0
-        next_report = 0.0
-        while chunk := read(256 * 1024):
-            count += len(chunk)
-            rate.record(len(chunk))
-            now = time.monotonic()
-            if now >= next_report:
-                self._report_download(count, rate)
-                reported = count
-                next_report = now + 0.1
-            yield chunk
-        if count > reported:
-            self._report_download(count, rate)
-        return count
-
-    def _report_download(self, count: int, rate: DownloadRate) -> None:
-        message = f"Обновляем лаунчер · {count / 1024**2:.1f} МБ"
-        if speed := format_download_speed(rate.sample()):
-            message += f" · {speed}"
-        self.progress(message)
-
     @contextlib.contextmanager
     def download_file(self, url: str, max_length: int) -> Generator[BinaryIO]:
         """Yield a seekable temporary download after enforcing the signed length limit."""
+        # TUF supplies the signed target length here. Metadata requests only
+        # have a size limit. Each retry starts its own counter, including on CDN.
+        archive = url.startswith(self.transport.base_url + "/updates/targets/")
+        received = 0
+        rate = DownloadRate()
+        next_report = 0.0
+
+        def record(size: int) -> None:
+            nonlocal received, next_report
+            received += size
+            rate.record(size)
+            now = time.monotonic()
+            if now >= next_report or received == max_length:
+                self.progress(
+                    Progress(
+                        "Обновляем лаунчер",
+                        received,
+                        max_length,
+                        bytes_per_second=rate.sample(),
+                    )
+                )
+                next_report = now + 0.1
+
         with tempfile.TemporaryFile(dir=self.temporary) as output:
+            if archive:
+                record(0)
             if (
                 self.github_asset is not None
                 and url in self.github_target_urls
                 and max_length == self.github_asset[1]
                 and max_length >= PARALLEL_MINIMUM
             ):
-                self._download_ranges(self.github_asset[0], max_length, output)
-                output.seek(0)
-                yield output
-                return
-            count = 0
-            for chunk in self.fetch(url):
-                count += len(chunk)
-                if count > max_length:
-                    raise exceptions.DownloadLengthMismatchError(
-                        "Update exceeds its declared size"
-                    )
-                output.write(chunk)
+                self._download_ranges(self.github_asset[0], max_length, output, record)
+            else:
+                for chunk in self.fetch(url):
+                    if output.tell() + len(chunk) > max_length:
+                        raise exceptions.DownloadLengthMismatchError(
+                            "Update exceeds its declared size"
+                        )
+                    output.write(chunk)
+                    if archive:
+                        record(len(chunk))
             output.seek(0)
             yield output
 
@@ -363,7 +355,7 @@ class LauncherUpdater:
         update = self._record(self._state())
         return update if update is not None and self._ready(update) else None
 
-    def recover(self, progress: Callable[[str], None]) -> PreparedUpdate | None:
+    def recover(self, progress: Callable[[Progress], None]) -> PreparedUpdate | None:
         """Use the accepted version or finish a repair from an interrupted download."""
         update = self._record(self._state())
         if update is None or self._ready(update):
@@ -375,7 +367,7 @@ class LauncherUpdater:
                 or sha256_file(archive) != update.digest
             ):
                 return None
-            progress("Восстанавливаем файлы лаунчера…")
+            progress(Progress("Восстанавливаем файлы лаунчера…", 0, 0))
             self._extract(
                 archive,
                 update.folder,
@@ -387,9 +379,9 @@ class LauncherUpdater:
             pass
         return None
 
-    def prepare(self, progress: Callable[[str], None]) -> PreparedUpdate | None:
+    def prepare(self, progress: Callable[[Progress], None]) -> PreparedUpdate | None:
         """Prepare the verified target in a separate version directory."""
-        progress("Проверяем обновления лаунчера…")
+        progress(Progress("Проверяем обновления лаунчера…", 0, 0))
         metadata = self.cache / "metadata"
         targets = self.cache / "downloads"
         for folder in [metadata, targets]:
@@ -442,7 +434,7 @@ class LauncherUpdater:
         ):
             return active
         archive = self._download_archive(updater, fetcher, target, asset)
-        progress("Распаковываем обновление лаунчера…")
+        progress(Progress("Распаковываем обновление лаунчера…", 0, 0))
         folder = inside(self.root, f"app_versions/{version}-{digest[:12]}")
         # Never trust a leftover extracted directory: recreate from the verified archive.
         self._extract(archive, folder, entrypoint=entrypoint)
