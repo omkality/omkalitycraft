@@ -132,7 +132,8 @@ Windows, Linux или macOS используйте действующие клю
 
 ### Выкладка
 
-1. Подготовьте TUF-цель командой `omk release launcher` для каждой платформы.
+1. Начните с [подписи проверенного ZIP для Mac](#архив-лаунчера).
+   Подготовьте цели Windows и Linux командой `omk release launcher`.
    Передайте `--repository`, `--keys-dir`, `--trusted-root-sha256`, `--archive`,
    `--version`, `--platform`, `--entrypoint` и `--github-asset-url`. Имя файла —
    `OmkalityCraft-<версия>-<платформа>.zip`, entrypoint на Windows —
@@ -385,7 +386,24 @@ Launch Services и передачу управления через времен
   --output .local/signed-launcher
 ```
 
-Извлеките носитель, верните сеть и ещё раз сверьте публичные данные.
+Команда экспортирует изменения для Mac без публичного корня. Для подписи
+остальных архивов создайте отдельную рабочую копию и добавьте в неё
+проверенный корень из исходных данных. Используйте новый путь для каждого
+выпуска. При ошибке любой команды остановитесь.
+
+```sh
+CHANNEL="$PWD/.local/full-channel"
+mkdir "$CHANNEL" &&
+  cp -R .local/signed-launcher/cdn/updates/. "$CHANNEL/" &&
+  cp .local/public-before-launcher/root.json "$CHANNEL/metadata/1.root.json"
+```
+
+По очереди подготовьте проверенные ZIP Windows и Linux через
+`omk release launcher` с `--repository "$CHANNEL"`, тем же номером версии
+и закреплённым `--trusted-root-sha256` из отчёта. [Параметры команды](#выкладка).
+Сохраните `previous_timestamp_sha256` из `.local/signed-launcher/acceptance.json`
+для сверки с сервером. Закройте хранилище, извлеките носитель, если он
+использовался, и ещё раз сверьте публичные данные с исходными.
 
 ```sh
 .venv/bin/python -m scripts.release.stage_macos verify-current \
@@ -393,9 +411,9 @@ Launch Services и передачу управления через времен
 ```
 
 Положите четыре файла из `.local/signed-launcher/github/` в черновик
-релиза с тегом проверенного коммита. Продолжайте подготовку целей Windows
-и Linux в том же каталоге `.local/signed-launcher/cdn/updates/`.
-Сохраните исходный `previous_timestamp_sha256` для сверки с сервером.
-После приёмки всех архивов выполните [общую выкладку](#выкладка).
-Ключи, каталог входных данных, локальные отчёты и файлы игры в GitHub
-Release не входят.
+релиза с тегом проверенного коммита. Добавьте по четыре файла для Windows
+и Linux. Для [общей выкладки](#выкладка) возьмите новые ZIP из
+`$CHANNEL/targets/` и новые метаданные из `$CHANNEL/metadata/`.
+Не заменяйте действующий `1.root.json`. На сервер отправьте только итоговый
+`timestamp.json` из `$CHANNEL/metadata/`. Ключи, каталог входных данных,
+локальные отчёты и файлы игры в GitHub Release не входят.
