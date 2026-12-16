@@ -191,8 +191,13 @@ def _signing_context(
     metadata: Path, keys: Path, now: datetime, trusted_root_sha256: str | None
 ) -> tuple[Path, dict[str, CryptoSigner], int, dict[str, TargetFile]]:
     if trusted_root_sha256 is None:
+        # Only a new channel may generate keys. A second signing machine can
+        # use the independently pinned public root instead of the private one.
+        initialize = not any(metadata.glob("*.json"))
+        if not initialize and not (keys / "root.pem").is_file():
+            raise ValueError("Use --trusted-root-sha256 for an existing TUF channel")
         signers = {
-            role: _signer(keys, role)
+            role: _signer(keys, role, create=initialize)
             for role in ["root", "targets", "snapshot", "timestamp"]
         }
         root_path = _root(metadata, signers, now)

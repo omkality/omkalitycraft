@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+import hashlib
 import json
 import threading
 import zipfile
@@ -448,11 +449,11 @@ def test_unavailable_primary_and_corrupt_mirror_preserve_user_files(release):
     )
 
 
-def test_release_cli_signs_versioned_source_in_existing_tuf_flow(release):
+def _launcher_args(release, *extra, platform=None):
     temporary, repository, _, _ = release
     parser = argparse.ArgumentParser()
     add_release_commands(parser.add_subparsers(required=True))
-    args = parser.parse_args(
+    return parser.parse_args(
         [
             "release",
             "launcher",
@@ -467,11 +468,17 @@ def test_release_cli_signs_versioned_source_in_existing_tuf_flow(release):
             "--entrypoint",
             "OmkalityCraft",
             "--platform",
-            current_platform(),
+            platform or current_platform(),
             "--github-asset-url",
-            asset("1.2.0"),
+            asset("1.2.0", platform),
+            *extra,
         ]
     )
+
+
+def test_release_cli_signs_versioned_source_in_existing_tuf_flow(release):
+    args = _launcher_args(release)
+    repository = args.repository
     assert prepare_release(args)["deployed"] is False
     targets = Metadata.from_file(
         str(repository / "metadata/targets.json")
@@ -479,6 +486,59 @@ def test_release_cli_signs_versioned_source_in_existing_tuf_flow(release):
     assert targets[f"{current_platform()}/launcher.zip"].custom[
         "github_asset_url"
     ] == asset("1.2.0")
+
+
+def test_release_cli_preserves_other_targets_with_only_three_keys(release):
+    temporary, repository, root, _ = release
+    other = "linux-x64" if current_platform() == "windows-x64" else "windows-x64"
+    keys = temporary / "keys"
+    (keys / "root.pem").unlink()
+    args = _launcher_args(
+        release,
+        "--trusted-root-sha256",
+        hashlib.sha256(root).hexdigest(),
+        platform=other,
+    )
+    assert prepare_release(args)["deployed"] is False
+    targets = Metadata.from_file(
+        str(repository / "metadata/targets.json")
+    ).signed.targets
+    assert targets[f"{current_platform()}/launcher.zip"].custom["version"] == "1.1.0"
+    assert targets[f"{other}/launcher.zip"].custom["version"] == "1.2.0"
+    assert not (keys / "root.pem").exists()
+    assert (repository / "metadata/1.root.json").read_bytes() == root
+
+
+@pytest.mark.parametrize(
+    "reason", ["no_pin", "wrong_pin", "missing_role", "legacy_missing_role"]
+)
+def test_release_cli_never_replaces_missing_keys_on_an_existing_channel(
+    release, reason
+):
+    temporary, repository, root, _ = release
+    keys = temporary / "keys"
+    if reason != "legacy_missing_role":
+        (keys / "root.pem").unlink()
+    if reason in {"missing_role", "legacy_missing_role"}:
+        (keys / "snapshot.pem").unlink()
+    extra = []
+    if reason in {"wrong_pin", "missing_role"}:
+        digest = "0" * 64 if reason == "wrong_pin" else hashlib.sha256(root).hexdigest()
+        extra = ["--trusted-root-sha256", digest]
+    args = _launcher_args(release, *extra)
+
+    def state():
+        return {
+            p: p.read_bytes()
+            for d in (keys, repository)
+            for p in d.rglob("*")
+            if p.is_file()
+        }
+
+    before = state()
+    with pytest.raises((ValueError, FileNotFoundError)):
+        prepare_release(args)
+    assert state() == before
 
 
 def test_invalid_publisher_source_does_not_create_keys_or_repository(tmp_path):
