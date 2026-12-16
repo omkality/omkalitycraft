@@ -1,4 +1,4 @@
-//! Download receipts from the Windows SSH companion.
+//! Download receipts from the desktop SSH companion.
 
 use std::{
     path::Path,
@@ -64,7 +64,7 @@ impl Phase {
     fn text(self, spinner: char) -> String {
         match self {
             Self::Waiting => format!("{spinner} Открываем выбор папки…"),
-            Self::Choosing => format!("{spinner} Выберите папку в Windows"),
+            Self::Choosing => format!("{spinner} Выберите папку на компьютере"),
             Self::Opening => format!("{spinner} Подключаемся к файлу…"),
             Self::Copying { received, total } if received == total => {
                 format!("{spinner} Сохраняем файл…")
@@ -87,11 +87,11 @@ impl Phase {
             }
             Self::Done => "Файл сохранён в выбранную папку".into(),
             Self::Cancelled => "Скачивание отменено".into(),
-            Self::Busy => "В Windows уже идёт скачивание".into(),
+            Self::Busy => "Уже идёт скачивание".into(),
             Self::Failed => "Не удалось скачать или сохранить файл".into(),
             Self::Corrupt => "Целостность архива не подтверждена".into(),
             Self::Timeout => "Сервер слишком долго не передавал данные".into(),
-            Self::Unconfirmed => "Windows не подтвердил результат скачивания".into(),
+            Self::Unconfirmed => "Нет подтверждения скачивания".into(),
         }
     }
 }
