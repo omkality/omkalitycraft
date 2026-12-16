@@ -31,6 +31,7 @@ from launcher.version import VERSION
 from omk.accounts.drasl import DraslClient
 from omk.shared.profiles import PROJECT_ROOT
 from scripts.release.release_materials import (
+    SHARED_SOURCES,
     analysis_entries,
     json_file,
     prepare_notices,
@@ -49,6 +50,34 @@ def packaging_icon(source: Path, stage: Path) -> Path:
         target = stage / "app-icon.png"
         canvas.save(target)
     return target
+
+
+def _windows_version_file(stage: Path, version: str) -> Path:
+    """Describe the exact launcher release in the PE version resource before signing."""
+    parsed = Version(version)
+    numbers = (parsed.major, parsed.minor, parsed.micro, 0)
+    if max(numbers) > 65535:
+        raise ValueError("Windows version fields must fit in 16 bits")
+    path = stage / "version-info.txt"
+    path.write_text(
+        f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={numbers}, prodvers={numbers}, fileType=1),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+        StringStruct('ProductName', 'OmkalityCraft'),
+        StringStruct('ProductVersion', {version!r}),
+        StringStruct('FileDescription', 'OmkalityCraft Launcher'),
+        StringStruct('FileVersion', {version!r}),
+        StringStruct('OriginalFilename', 'OmkalityCraft.exe'),
+        StringStruct('InternalName', 'OmkalityCraft')
+    ])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+""",
+        encoding="utf-8",
+    )
+    return path
 
 
 def _stage_macos_app(dist: Path, bundle: Path, platform: str) -> None:
@@ -195,22 +224,7 @@ def build(
                 .parts
             )
         ],
-        "omk": [
-            "__init__.py",
-            "accounts/__init__.py",
-            "accounts/drasl.py",
-            "game/__init__.py",
-            "game/minecraft_status.py",
-            "observability/__init__.py",
-            "observability/diagnostics.py",
-            "observability/incident_delivery.py",
-            "observability/incidents.py",
-            "shared/__init__.py",
-            "shared/content_policy.py",
-            "shared/fs.py",
-            "shared/nbt.py",
-            "shared/profiles.py",
-        ],
+        "omk": SHARED_SOURCES,
     }.items():
         for name in names:
             destination = stage / package / name
@@ -229,6 +243,7 @@ def build(
         "checkmark.svg",
         "forge-1.12.2-log4j2.xml",
         "theme.qss",
+        "PRIVACY.md",
         "social-youtube.svg",
         "social-twitch.svg",
         "social-kick.svg",
@@ -340,6 +355,11 @@ def build(
             "--onefile" if macos else "--onedir",
             *([] if macos else ["--contents-directory", runtime_directory(version)]),
             "--windowed",
+            *(
+                ["--version-file", str(_windows_version_file(stage, version))]
+                if sys.platform == "win32"
+                else []
+            ),
             "--name",
             "OmkalityCraft",
             *(["--icon", str(icon)] if sys.platform in {"win32", "darwin"} else []),
@@ -377,7 +397,9 @@ def build(
     if not (bundle / bundle_entrypoint(platform)).is_file():
         raise ValueError("Built launcher entrypoint is missing")
     entries = analysis_entries(stage / "work/OmkalityCraft/Analysis-00.toc")
-    prepare_notices(bundle, entries, embedded_fonts=assets / "fonts")
+    prepare_notices(
+        bundle, entries, embedded_fonts=assets / "fonts", launcher_version=version
+    )
     json_file(
         bundle / "release-info.json",
         {

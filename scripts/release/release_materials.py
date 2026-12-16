@@ -17,21 +17,25 @@ from launcher.releases import sha256_file
 from launcher.updater import LauncherUpdater
 from launcher.version import VERSION
 
+SHARED_SOURCES = (
+    "__init__.py",
+    "accounts/__init__.py",
+    "accounts/drasl.py",
+    "game/__init__.py",
+    "game/minecraft_status.py",
+    "observability/__init__.py",
+    "observability/diagnostics.py",
+    "observability/incident_delivery.py",
+    "observability/incidents.py",
+    "shared/__init__.py",
+    "shared/content_policy.py",
+    "shared/fs.py",
+    "shared/nbt.py",
+    "shared/profiles.py",
+)
 FIRST_PARTY = {
-    "omk",
-    "omk.accounts",
-    "omk.game",
-    "omk.game.minecraft_status",
-    "omk.observability",
-    "omk.shared",
-    "omk.accounts.drasl",
-    "omk.shared.profiles",
-    "omk.shared.fs",
-    "omk.observability.diagnostics",
-    "omk.observability.incident_delivery",
-    "omk.observability.incidents",
-    "omk.shared.content_policy",
-    "omk.shared.nbt",
+    ("omk/" + path).removesuffix("/__init__.py").removesuffix(".py").replace("/", ".")
+    for path in SHARED_SOURCES
 }
 FORBIDDEN_PACKAGES = {
     "litestar",
@@ -140,8 +144,32 @@ def _font_component(bundle: Path, embedded_fonts: Path | None) -> dict:
     }
 
 
+def _launcher_component(licenses: Path, pinned: dict[str, bytes], version: str) -> dict:
+    own = licenses / "omkalitycraft"
+    own.mkdir()
+    (own / "GPL-3.0.txt").write_bytes(pinned["GPL-3.0.txt"])
+    root = Path(__file__).resolve().parents[2]
+    shutil.copyfile(root / "LICENSE.md", own / "LICENSE.md")
+    shutil.copyfile(root / "launcher/assets/PRIVACY.md", own / "PRIVACY.md")
+    return {
+        "name": "OmkalityCraft Launcher",
+        "version": version,
+        "declared_license": "GPL-3.0-only",
+        "notices": [
+            "licenses/omkalitycraft/LICENSE.md",
+            "licenses/omkalitycraft/GPL-3.0.txt",
+            "licenses/omkalitycraft/PRIVACY.md",
+        ],
+    }
+
+
 def prepare_notices(
-    bundle: Path, entries, *, distributions=None, embedded_fonts: Path | None = None
+    bundle: Path,
+    entries,
+    *,
+    distributions=None,
+    embedded_fonts: Path | None = None,
+    launcher_version: str = VERSION,
 ) -> dict:
     """Select installed distributions by exact collected source files, not pip freeze."""
     sources = {Path(source).resolve() for _, source, _ in entries if source}
@@ -202,6 +230,7 @@ def prepare_notices(
         }
     )
     components.append(_font_component(bundle, embedded_fonts))
+    components.append(_launcher_component(licenses, pinned, launcher_version))
     shutil.copyfile(
         Path(__file__).with_name("release_licenses") / "sources.json",
         licenses / "sources.json",
@@ -223,6 +252,9 @@ def prepare_notices(
     json_file(bundle / "components.json", document)
     lines = [
         "OmkalityCraft: included components and license materials",
+        "OmkalityCraft Launcher (GPL-3.0-only) - Copyright (c) 2026 omkality. No warranty.",
+        "Release source: https://github.com/omkality/omkalitycraft/tree/launcher-v"
+        + launcher_version,
         "The installed wheel notices and pinned primary license texts are reproduced unchanged.",
         "This inventory is not a certification of all redistribution obligations.",
         "Review native dependencies and Qt third-party notices before a public release.",

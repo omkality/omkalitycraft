@@ -65,3 +65,26 @@ def test_malformed_preferences_and_absurd_values_are_not_used(tmp_path: Path):
     assert Preferences(path).memory == {}
     with pytest.raises(ValueError):
         Preferences(path).save_memory("dj2", 100000)
+
+
+def test_reports_are_opt_in_and_preserved_with_heap_choices(tmp_path):
+    path = tmp_path / "preferences.json"
+    preferences = Preferences(path)
+    assert not preferences.send_reports
+    preferences.save_memory("dj2", 4096)
+    assert not Preferences(path).send_reports
+    preferences.save_reports(True)
+    preferences.save_memory("cte2", 8192)
+    assert Preferences(path).send_reports
+    preferences.save_reports(False)
+    assert not Preferences(path).send_reports
+    assert Preferences(path).memory == {"dj2": 4096, "cte2": 8192}
+    with pytest.raises(ValueError):
+        preferences.save_reports(1)
+
+
+@pytest.mark.parametrize("value", ['"true"', "1", "[]", "null", "false"])
+def test_report_preference_does_not_coerce_truthy_values(tmp_path, value):
+    path = tmp_path / "preferences.json"
+    path.write_text('{"schema":1,"memory":{},"send_reports":' + value + "}")
+    assert not Preferences(path).send_reports
