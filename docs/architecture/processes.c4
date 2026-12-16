@@ -19,6 +19,8 @@ views {
     }
     opt 'Лаунчер собрал краш-отчёт' {
       project.launcher.runner -> project.launcher.diagnostics 'Передаёт локальные данные сбоя'
+    }
+    opt 'Есть новый отчёт, выпуск поддерживает отправку и игрок её разрешил' {
       project.launcher.diagnostics -> project.reports 'Отправляет краткий отчёт'
       project.reports -> project.auth 'Сверяет игрока с игровым токеном'
       project.reports -> project.incidents 'Сохраняет подтверждённый отчёт'

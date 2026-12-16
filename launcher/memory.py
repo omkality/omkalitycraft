@@ -78,6 +78,7 @@ class Preferences:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path
         self.memory: dict[str, int] = {}
+        self.send_reports = False
         if path is not None:
             try:
                 with path.open("rb") as file:
@@ -85,6 +86,7 @@ class Preferences:
                 if document.get("schema") == 1 and isinstance(
                     document.get("memory"), dict
                 ):
+                    self.send_reports = document.get("send_reports") is True
                     self.memory = {
                         key: value
                         for key, value in document["memory"].items()
@@ -100,8 +102,19 @@ class Preferences:
         if type(value) is not int or not MIN_MB <= value <= 16384:
             raise ValueError("Invalid heap setting")
         updated = {**self.memory, pack_id: value}
+        self._save(updated, self.send_reports)
+
+    def save_reports(self, enabled: bool) -> None:
+        """Store an explicit opt-in for this portable installation."""
+        if type(enabled) is not bool:
+            raise ValueError("Invalid reporting choice")
+        self._save(self.memory, enabled)
+
+    def _save(self, memory: dict[str, int], reports: bool) -> None:
         if self.path is not None:
-            atomic_write(
-                self.path, json.dumps({"schema": 1, "memory": updated}).encode()
-            )
-        self.memory = updated
+            data = {"schema": 1, "memory": memory}
+            if reports:
+                data["send_reports"] = True
+            atomic_write(self.path, json.dumps(data).encode())
+        self.memory = memory
+        self.send_reports = reports
