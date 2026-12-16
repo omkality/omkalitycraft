@@ -23,6 +23,7 @@ from urllib.error import HTTPError
 from urllib.parse import urljoin
 from urllib.request import Request
 
+import psutil
 from packaging.version import InvalidVersion, Version
 from tuf.api import exceptions
 from tuf.api.metadata import TargetFile
@@ -33,9 +34,12 @@ from tuf.ngclient.fetcher import FetcherInterface
 from launcher.download_progress import DownloadRate
 from launcher.files import atomic_write
 from launcher.install import Progress, current_platform
+from launcher.paths import bundle_entrypoint
 from launcher.releases import ReleaseError, inside, safe_path, sha256_file
+from launcher.update.portable import promote
 from launcher.update.update_sources import github_asset_redirect, github_asset_url
 from omk.accounts.drasl import DraslClient
+from omk.observability.diagnostics import failure
 from omk.shared.fs import resolved
 
 PARALLEL_MINIMUM = 8 * 1024**2
@@ -465,7 +469,11 @@ class LauncherUpdater:
         return archive
 
     def _extract(
-        self, archive: Path, destination: Path, *, entrypoint: str | None = None
+        self,
+        archive: Path | BinaryIO,
+        destination: Path,
+        *,
+        entrypoint: str | None = None,
     ) -> None:
         stage = destination.with_name(destination.name + ".staging")
         if stage.exists():
@@ -495,7 +503,8 @@ class LauncherUpdater:
                     if os.name != "nt":
                         executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
                     atomic_json(
-                        stage / INSTALL_INDEX, {"sha256": archive.stem, "files": layout}
+                        stage / INSTALL_INDEX,
+                        {"sha256": Path(archive.name).stem, "files": layout},
                     )
             if destination.exists():
                 self._remove_version(destination)
@@ -539,26 +548,39 @@ class LauncherUpdater:
         if path.exists():
             shutil.rmtree(path)
 
-    def cleanup_after_start(self) -> None:
-        """Let the active launcher clean up after the bootstrap commits the handoff."""
+    def cleanup_after_start(self, parents: tuple[psutil.Process, ...] = ()) -> None:
+        """Promote and prune only after the old application commits the handoff."""
         running = resolved(Path(sys.executable))
         if not running.is_relative_to(self.root / "app_versions"):
             return
+        pending = bool(parents) or (
+            getattr(sys, "frozen", False)
+            and (self.root / bundle_entrypoint(current_platform())).is_file()
+        )
+        keep_archive = None
         for _ in range(32):
             state = self._state()
             current = self._record(state, allow_current=True)
             if current is not None and running.is_relative_to(current.folder):
+                if pending:
+                    pending = False
+                    try:
+                        promote(self, current, parents)
+                    except Exception as error:
+                        # Leave this verified ZIP available for a retry on the next handoff.
+                        failure(self.root, "launcher_bootstrap_update", error)
+                        keep_archive = current.digest
                 try:
                     if "fallback" in state:
                         del state["fallback"]
                         atomic_json(self.state_file, state)
-                    if self._prune(current.folder):
+                    if self._prune(current.folder, keep_archive):
                         return
                 except OSError:
                     pass
             time.sleep(0.25)
 
-    def _prune(self, current: Path) -> bool:
+    def _prune(self, current: Path, keep_archive: str | None = None) -> bool:
         versions, downloads = self.root / "app_versions", self.cache / "downloads"
         complete = True
         if resolved(versions) == versions:
@@ -572,7 +594,9 @@ class LauncherUpdater:
                     complete = False
         if resolved(downloads) == downloads and downloads.is_dir():
             for path in downloads.iterdir():
-                if not re.fullmatch(r"[a-f0-9]{64}\.zip", path.name):
+                if path.stem == keep_archive or not re.fullmatch(
+                    r"[a-f0-9]{64}\.zip", path.name
+                ):
                     continue
                 try:
                     path.unlink(missing_ok=True)

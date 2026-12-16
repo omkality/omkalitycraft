@@ -19,7 +19,12 @@ from tuf.api.metadata import Metadata, Root
 from launcher.download_mirrors import mirror_origins
 from launcher.horizon_profile import horizon_minimum
 from launcher.install import current_platform
-from launcher.paths import MACOS_APP, MACOS_RUNTIME, bundle_entrypoint
+from launcher.paths import (
+    MACOS_APP,
+    MACOS_RUNTIME,
+    bundle_entrypoint,
+    runtime_directory,
+)
 from launcher.pumpkin_preview import PREVIEW_MINIMUM, check_preview
 from launcher.releases import generation_floors
 from launcher.version import VERSION
@@ -333,6 +338,7 @@ def build(
             "--clean",
             # The macOS one-file app needs no ZIP symlinks, including on 0.3.5 upgrades.
             "--onefile" if macos else "--onedir",
+            *([] if macos else ["--contents-directory", runtime_directory(version)]),
             "--windowed",
             "--name",
             "OmkalityCraft",
@@ -371,7 +377,7 @@ def build(
     if not (bundle / bundle_entrypoint(platform)).is_file():
         raise ValueError("Built launcher entrypoint is missing")
     entries = analysis_entries(stage / "work/OmkalityCraft/Analysis-00.toc")
-    prepare_notices(bundle, entries, embedded_fonts=assets / "fonts" if macos else None)
+    prepare_notices(bundle, entries, embedded_fonts=assets / "fonts")
     json_file(
         bundle / "release-info.json",
         {
