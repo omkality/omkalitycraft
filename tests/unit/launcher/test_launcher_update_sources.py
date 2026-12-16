@@ -191,6 +191,17 @@ def github_wire(payload, mode="ok", location=None) -> Generator[list[str]]:
         thread.join(timeout=2)
 
 
+def check_transfer(events, size, *, attempts):
+    downloads = [event for event in events if event.total]
+    assert all(event.stage == "Обновляем лаунчер" for event in downloads)
+    assert all(event.total == size and 0 <= event.done <= size for event in downloads)
+    assert sum(event.done == 0 for event in downloads) == attempts
+    assert downloads[0].done == 0
+    assert downloads[-1].done == size
+    assert downloads[-1].percent == 100
+    assert events[-1].stage.startswith("Распаковываем") and not events[-1].total
+
+
 @pytest.mark.parametrize("mode", ["ok", "direct"])
 def test_real_tuf_uses_github_and_verifies_before_extract(release, mode):
     temporary, repository, root, payload = release
@@ -206,7 +217,7 @@ def test_real_tuf_uses_github_and_verifies_before_extract(release, mode):
     assert github[0] == asset()
     assert len(github) == (2 if mode == "ok" else 1)
     assert not any("/targets/" in path for path, _ in mirror)
-    assert any("Обновляем" in text for text in progress)
+    check_transfer(progress, len(payload), attempts=1)
 
 
 @pytest.mark.parametrize("mode", ["404", "429", "503", "timeout", "drop"])
@@ -220,7 +231,9 @@ def test_unavailable_or_interrupted_github_restarts_on_verified_mirror(release, 
         serve(repository.parent) as (origin, mirror),
         github_wire(payload, mode) as github,
     ):
-        update = LauncherUpdater(portable, origin, root, "1.0").prepare(lambda _: None)
+        progress = []
+        update = LauncherUpdater(portable, origin, root, "1.0").prepare(progress.append)
+    check_transfer(progress, len(payload), attempts=2)
     assert update.entrypoint.read_bytes() == b"test executable, never executed"
     assert personal.read_bytes() == b"test session, preserved"
     assert github and sum("/targets/" in path for path, _ in mirror) == 1
@@ -244,7 +257,7 @@ def test_parallel_update_verifies_combined_file_and_handles_fallback(
     assert github.count(asset()) == 1
     assert len(github) == requests
     assert sum("/targets/" in path for path, _ in mirror) == (mode == "range-short")
-    assert any("Обновляем" in line for line in progress)
+    check_transfer(progress, len(payload), attempts=2 if mode == "range-short" else 1)
     assert not list((portable / "userdata/updates/tmp").iterdir())
 
 

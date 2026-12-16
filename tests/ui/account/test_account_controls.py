@@ -31,6 +31,12 @@ def test_password_labels_center_on_fields_and_buttons_fill_the_row(qtbot, window
     assert abs(save.width() - cancel.width()) <= 1
     assert save.geometry().left() == notice.geometry().left()
     assert cancel.geometry().right() == notice.geometry().right()
+    for edit in (dialog.old, dialog.new, dialog.repeat):
+        assert edit.geometry().right() == notice.geometry().right()
+        assert (
+            edit.width()
+            >= edit.fontMetrics().horizontalAdvance(edit.placeholderText()) + 32
+        )
 
 
 def test_reset_cancel_and_escape_never_change_skin(qtbot, window):

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from launcher.accounts import AccountService
 from launcher.activation import activate_existing, listen_for_activation
@@ -18,11 +18,12 @@ from launcher.branding import install_branding
 from launcher.discord_presence import APPLICATION_ID
 from launcher.game import GameRunner
 from launcher.horizon_profile import HORIZON, HORIZON_BINARIES
-from launcher.install import Installer, ReleaseClient, current_platform
+from launcher.install import Installer, Progress, ReleaseClient, current_platform
 from launcher.paths import default_data_dir
 from launcher.pumpkin_preview import PUMPKIN, check_preview
 from launcher.storage import FileSessionStore
-from launcher.ui.theme import ASSETS, STYLE, install_font
+from launcher.ui.startup import StartupWindow
+from launcher.ui.theme import ASSETS, install_font
 from launcher.updater import LauncherUpdater, acknowledge_health
 from launcher.version import VERSION
 from omk.accounts.drasl import DraslClient
@@ -30,12 +31,9 @@ from omk.observability.diagnostics import event, failure
 
 
 def _startup(app: QApplication, operation):
-    splash = QLabel("Проверяем обновления лаунчера…")
-    splash.setWindowTitle("OmkalityCraft")
-    splash.setStyleSheet(STYLE + "QLabel { padding:32px; }")
-    splash.resize(480, 100)
+    splash = StartupWindow()
     splash.show()
-    messages: queue.SimpleQueue = queue.SimpleQueue()
+    messages: queue.SimpleQueue[Progress] = queue.SimpleQueue()
     result: list = []
 
     def work():
@@ -48,7 +46,7 @@ def _startup(app: QApplication, operation):
     worker.start()
     while worker.is_alive():
         while not messages.empty():
-            splash.setText(messages.get())
+            splash.set_status(messages.get())
         app.processEvents()
         time.sleep(0.015)
     splash.close()
@@ -106,7 +104,7 @@ def _update_before_window(app: QApplication, updater: LauncherUpdater, lock):
         lock.unlock()
 
         def handoff(progress, target=update):
-            progress("Запускаем и проверяем новую версию…")
+            progress(Progress("Запускаем и проверяем новую версию…", 0, 0))
             return updater.handoff(target)
 
         outcome = _startup(app, handoff)
