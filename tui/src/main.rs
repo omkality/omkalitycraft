@@ -895,7 +895,7 @@ fn interactive(
                             #[cfg(not(windows))]
                             panel.notice(if let Some(socket) = clipboard_socket {
                                 if backend::queue_backup_path(socket, &path).unwrap_or(false) {
-                                    "Путь отправлен в буфер Windows."
+                                    "Путь отправлен в буфер обмена."
                                 } else {
                                     COPY_FAILED
                                 }
@@ -1196,7 +1196,7 @@ fn request_error(error: &str, work: &Pending, reports: &wipe_report::Destination
 fn clipboard_status(code: &str, socket: Option<&std::path::Path>) -> &'static str {
     if let Some(socket) = socket {
         return if backend::queue_clipboard(socket, code).unwrap_or(false) {
-            "Код отправлен в буфер Windows."
+            "Код отправлен в буфер обмена."
         } else {
             COPY_FAILED
         };

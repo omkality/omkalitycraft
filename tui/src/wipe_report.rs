@@ -49,7 +49,7 @@ impl Destination {
         }
         output.persist(&file)?;
         Ok(if self.export_dir.is_some() {
-            format!("Журнал рядом с Windows EXE\n.\\{FILE_NAME} · загрузка займёт несколько секунд")
+            format!("Журнал на компьютере\n{FILE_NAME} · загрузка займёт несколько секунд")
         } else {
             format!("Журнал\n{}", file.display())
         })

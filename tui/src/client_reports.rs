@@ -254,7 +254,7 @@ impl Panel {
             if self.windows {
                 let _ = writeln!(
                     message,
-                    "Рядом с EXE\nCrashReports\\{}",
+                    "На компьютере\nCrashReports/{}",
                     file_name(&entry.id, true)
                 );
             }
@@ -318,6 +318,6 @@ mod tests {
             .collect();
         assert!(output.contains("Запрос на скачивание отправлен."));
         assert!(output.contains("Путь выгрузки на сервере"));
-        assert!(output.contains(&format!("CrashReports\\{}", file_name(&other, true))));
+        assert!(output.contains(&format!("CrashReports/{}", file_name(&other, true))));
     }
 }
