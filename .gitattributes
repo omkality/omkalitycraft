@@ -1,3 +1,5 @@
+# Keep the bundled release verification keys identical across native builds.
+launcher/assets/release-keys.json text eol=lf
 # Preserve pinned font bytes and upstream license hashes on all supported OSes.
 launcher/assets/fonts/*.ttf -text
 launcher/assets/fonts/*.txt text eol=lf
