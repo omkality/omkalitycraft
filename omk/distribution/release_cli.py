@@ -23,6 +23,10 @@ def add_release_commands(subparsers) -> None:
     )
     launcher.add_argument("--repository", type=Path, required=True)
     launcher.add_argument("--keys-dir", type=Path, required=True)
+    launcher.add_argument(
+        "--trusted-root-sha256",
+        help="Pin the existing TUF root and sign with targets, snapshot and timestamp only",
+    )
     launcher.add_argument("--archive", type=Path, required=True)
     launcher.add_argument("--entrypoint", required=True)
     launcher.add_argument(
@@ -71,6 +75,7 @@ def prepare_release(args: argparse.Namespace) -> dict:
             args.entrypoint,
             platform=args.platform,
             github_asset_url=getattr(args, "github_asset_url", None),
+            trusted_root_sha256=getattr(args, "trusted_root_sha256", None),
         )
         return {"ok": True, "trusted_root": str(root), "deployed": False}
     if args.private_key.resolve().is_relative_to(args.files.resolve()):
