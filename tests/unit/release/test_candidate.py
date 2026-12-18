@@ -6,7 +6,6 @@ from dataclasses import replace
 import pytest
 import yaml
 
-from launcher.version import VERSION
 from omk.shared.profiles import PROJECT_ROOT
 from scripts.release import launcher_github as gh
 from scripts.release.candidate import WINDOWS, verify_set
@@ -16,7 +15,6 @@ from tests.fixtures.unit.release.launcher_set import (
     make_archive,
     release_set_fixture,  # noqa: F401
 )
-from tests.fixtures.unit.release.macos_stage import mac_channel_fixture  # noqa: F401
 
 
 def test_manual_run_cannot_write_or_reuse_tag_push(release_set):
@@ -26,12 +24,12 @@ def test_manual_run_cannot_write_or_reuse_tag_push(release_set):
     check_event(item, "push", "refs/tags/" + item.tag, payload, writing=True)
     for event, ref, data in [
         ("workflow_dispatch", "refs/heads/master", {}),
-        ("push", "refs/tags/launcher-v1.2.3", payload),
+        ("push", "refs/tags/launcher-v1.2.4", payload),
         ("push", "refs/tags/" + item.tag, {**payload, "forced": True}),
     ]:
         with pytest.raises(ValueError):
             check_event(item, event, ref, data, writing=True)
-    assert "Исходники" in item.notes(f"## Лаунчер {VERSION}\n- Обновление")
+    assert "Исходники" in item.notes(f"## Лаунчер {item.version}\n- Обновление")
     with pytest.raises(ValueError):
         item.notes("## Не выпущено\n- Обновление")
     preview = replace(item, version="1.2.3-dev.1")

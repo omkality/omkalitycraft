@@ -3,6 +3,7 @@
 import hashlib
 import ipaddress
 import json
+import plistlib
 import re
 import shutil
 import zipfile
@@ -178,11 +179,7 @@ class Candidate:
             if self.preview
             else "Переносимый лаунчер для Windows x64, Linux x64 и macOS Apple Silicon."
         )
-        signing = (
-            "Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)."
-            if self.policy.windows_signing == "signpath"
-            else "Windows EXE без подписи издателя."
-        )
+        signing = "Windows EXE без подписи издателя."
         return (
             f"{label}\n\n{entries[0]}\n\nСкачайте ZIP для своей системы и распакуйте целиком. "
             f"Сохраните папки userdata и instances.\n\n{signing} "
@@ -198,6 +195,13 @@ def _assets(archive: zipfile.ZipFile, platform: str, version: str) -> dict[str, 
             key: archive.read(f"{runtime_directory(version)}/launcher/assets/{key}")
             for key in names
         }
+    info = plistlib.loads(archive.read("OmkalityCraft.app/Contents/Info.plist"))
+    if (
+        info["OmkalityCraftVersion"] != version
+        or info["CFBundleShortVersionString"] != Version(version).base_version
+        or info["CFBundleVersion"] != Version(version).base_version
+    ):
+        raise ValueError("Wrong app bundle version")
     # Read the data table without executing a downloaded binary.
     with TemporaryDirectory() as work:
         binary = Path(work) / MACOS_RUNTIME

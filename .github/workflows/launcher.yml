@@ -74,7 +74,11 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: candidate-${{ matrix.platform }}
-          path: .local/candidates/*
+          path: |
+            .local/candidates/*.zip
+            .local/candidates/*.zip.sha256
+            .local/candidates/*.release.json
+          include-hidden-files: true
           compression-level: 0
           if-no-files-found: error
           retention-days: 7

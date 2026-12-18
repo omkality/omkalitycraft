@@ -1,21 +1,26 @@
 """Synthetic archives bound to an ephemeral TUF channel and a fake GitHub."""
 
 import json
+import plistlib
 from importlib.metadata import version
 from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
+from packaging.version import Version
 from PyInstaller.archive.writers import CArchiveWriter
 
 from launcher.paths import MACOS_RUNTIME, bundle_entrypoint, runtime_directory
 from launcher.releases import sha256_file
-from launcher.version import VERSION
-from scripts.release import launcher_github as gh
+from scripts.release import (
+    candidate,
+    launcher_github as gh,
+)
 from scripts.release.candidate import MAC, TRUST, Candidate, Policy
 from scripts.release.launcher_native import acceptance
 from scripts.release.record_deployment import PLATFORMS
 from scripts.release.release_materials import write_materials
+from tests.fixtures.unit.release.macos_stage import temporary_channel
 
 
 def make_archive(item, platform, files, root, work, *, identity=True, deployment=None):
@@ -46,6 +51,17 @@ def make_archive(item, platform, files, root, work, *, identity=True, deployment
             )
         ]
         if platform == MAC:
+            base = Version(item.version).base_version
+            archive.writestr(
+                "OmkalityCraft.app/Contents/Info.plist",
+                plistlib.dumps(
+                    {
+                        "OmkalityCraftVersion": item.version,
+                        "CFBundleShortVersionString": base,
+                        "CFBundleVersion": base,
+                    }
+                ),
+            )
             runtime = work / "test-runtime"
             CArchiveWriter(runtime, [(n, str(p), True, "x") for n, p in assets], "test")
             # The simulator can run on Windows. The embedded Mac paths are POSIX.
@@ -62,8 +78,15 @@ def make_archive(item, platform, files, root, work, *, identity=True, deployment
 
 
 @pytest.fixture(name="release_set")
-def release_set_fixture(mac_channel, tmp_path):
+def release_set_fixture(tmp_path, monkeypatch, request):
     """Three unique candidate archives and manual acceptance receipts."""
+    mac_channel = temporary_channel(tmp_path, "0.0.1")
+    source_version = getattr(request, "param", "1.2.3")
+    monkeypatch.setattr(candidate, "VERSION", source_version)
+    monkeypatch.setattr(gh, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "CHANGELOG.md").write_text(
+        f"## Лаунчер {source_version}\n- Проверка\n", encoding="utf-8"
+    )
     files = tmp_path / "assets"
     files.mkdir()
     root = mac_channel.public / "root.json"
@@ -75,7 +98,7 @@ def release_set_fixture(mac_channel, tmp_path):
         False,
         "unsigned",
     )
-    item = Candidate(VERSION, "a" * 40, policy)
+    item = Candidate(source_version, "a" * 40, policy)
     receipts = tmp_path / "receipts"
     receipts.mkdir()
     for platform in PLATFORMS:
@@ -98,6 +121,7 @@ class FakeGitHub:
 
     def __init__(self, item):
         self.item = item
+        self.token = "unused"
         self.branch = item.commit
         self.release = None
         self.writes = []

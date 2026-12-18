@@ -72,6 +72,8 @@ def main() -> None:
             if os.environ["EXPECTED_PLATFORM"] != current_platform():
                 raise ValueError("Wrong builder architecture")
             build_native(item, root, folder)
+            if _revision() != (commit, False):
+                raise ValueError("Source changed during packaging")
     else:
         assemble(item, folder)
         if args.step == "draft":

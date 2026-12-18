@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -80,10 +81,18 @@ def _windows_version_file(stage: Path, version: str) -> Path:
     return path
 
 
-def _stage_macos_app(dist: Path, bundle: Path, platform: str) -> None:
+def _stage_macos_app(dist: Path, bundle: Path, platform: str, version: str) -> None:
     bundle.mkdir(parents=True)
     app = bundle / MACOS_APP
     shutil.move(dist / MACOS_APP, app)
+    plist = app / "Contents/Info.plist"
+    info = plistlib.loads(plist.read_bytes())
+    info.update(
+        CFBundleShortVersionString=Version(version).base_version,
+        CFBundleVersion=Version(version).base_version,
+        OmkalityCraftVersion=version,
+    )
+    plist.write_bytes(plistlib.dumps(info))
     executable = bundle / bundle_entrypoint(platform)
     runtime = executable.with_name(MACOS_RUNTIME)
     executable.rename(runtime)
@@ -394,7 +403,7 @@ def build(
     )
     platform = current_platform()
     if macos:
-        _stage_macos_app(dist, bundle, platform)
+        _stage_macos_app(dist, bundle, platform, version)
     if not (bundle / bundle_entrypoint(platform)).is_file():
         raise ValueError("Built launcher entrypoint is missing")
     entries = analysis_entries(stage / "work/OmkalityCraft/Analysis-00.toc")
