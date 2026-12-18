@@ -30,14 +30,12 @@ from scripts.release.stage_macos import _fetch
 def check_packs(item: Candidate) -> None:
     """Check all enabled signed manifests. Extra game mirrors are best-effort only."""
     policy = item.policy
-    client = ReleaseClient(
-        policy.origin,
-        json.loads(TRUST.read_bytes()),
-        minimum_generations=policy.minimum_pack_generations,
-    )
+    trust = json.loads(TRUST.read_bytes())
     sample = None
     for platform in PLATFORMS:
-        for pack in policy.deployment(platform)["minimum_pack_generations"]:
+        floors = policy.deployment(platform)["minimum_pack_generations"]
+        client = ReleaseClient(policy.origin, trust, minimum_generations=floors)
+        for pack in floors:
             release = client.fetch(pack, platform)
             release.require_launcher(item.version)
             if sample is None:
