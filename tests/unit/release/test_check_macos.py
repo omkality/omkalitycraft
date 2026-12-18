@@ -16,7 +16,12 @@ from tests.fixtures.unit.release.macos_check import (
 def test_macos_checks_are_local_for_all_workflow_events():
     root = mac.PROJECT_ROOT / ".github/workflows"
     workflow = yaml.load((root / "checks.yml").read_bytes(), Loader=yaml.BaseLoader)
-    assert set(workflow["on"]) == {"push", "pull_request", "workflow_dispatch"}
+    assert set(workflow["on"]) == {
+        "push",
+        "pull_request",
+        "workflow_dispatch",
+        "workflow_call",
+    }
     assert not workflow["on"]["workflow_dispatch"]
     for name in ("owner_tui", "desktop", "portable"):
         assert workflow["jobs"][name]["strategy"]["matrix"]["os"] == [

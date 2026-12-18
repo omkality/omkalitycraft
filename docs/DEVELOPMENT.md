@@ -48,9 +48,30 @@ push в `dev`. [GitHub Pages](https://omkality.github.io/omkalitycraft/)
 
 ## Проверки GitHub Actions
 
-При push в `dev` и `master`, в пул-реквестах и при ручном запуске
-Development checks GitHub Actions проверяет Windows и Linux. Все проверки
-macOS выполняются локально на Apple Silicon. Одна команда последовательно
+На push в `dev` и в PR в `dev` задание `Select verification suites`
+сравнивает все коммиты push или ветку PR от общего предка. Переименование
+учитывается по обоим путям. Linux всегда проверяет Python, генераторы и тесты.
+Код дополнительно проходит Windows unit. Сайт и LikeC4 проверяются отдельно
+в `Architecture documentation`. Только push в `dev` и явный запуск документации
+на `dev` обновляют Pages.
+
+| Изменение | Дополнительные задания |
+| --- | --- |
+| Документация | Без сборки приложений |
+| API | Compose, запуск и остановка API, Drasl |
+| Интерфейс | Qt на Windows и Linux, три прогона с GC, вход через Drasl |
+| Установка, загрузчик, сборщик, обновление | Включая portable и переход с прежней версии |
+| Forge, TUI | Соответственно Gradle или Rust на Windows и Linux |
+| Общие модули, workflow, корневой lock, неизвестный путь или неполная история | Полная матрица |
+
+Для PR в `master`, push в `master`, ручного запуска и подготовки выпуска
+работает полная матрица. После успешного push в `master` отдельный workflow
+собирает образ API. Сервисы автоматически не перезапускаются.
+В правилах веток выбирайте `Required checks` и `Validate LikeC4 and build the site`
+для PR. Условные задания по отдельности выбирать не нужно. Итоговый статус
+сверяет каждый результат с планом, включая отмену и неожиданный пропуск.
+
+Обычный CI использует Windows и Linux. На Apple Silicon локальная команда
 проверяет Owner TUI, Python, интерфейс Qt, запуск приложения и передачу
 управления при обновлении.
 
@@ -59,7 +80,7 @@ macOS выполняются локально на Apple Silicon. Одна ко�
 две версии через один путь в чистой папке. Тест сверяет исходное приложение
 с обновлением, проверяет сохранность профиля и единственную загрузку ZIP.
 
-Для Desktop UI и Portable startup на Ubuntu 24.04 команда
+Для Desktop UI, Drasl и Portable startup на Ubuntu 24.04 команда
 `bash scripts/ci/install_qt_ubuntu.sh` устанавливает `libegl1` и `libopengl0`.
 Оба вызова APT читают только `/etc/apt/sources.list.d/ubuntu.sources`
 с проверкой подписей. Отсутствие файла или ошибка обновления индексов
