@@ -7,7 +7,7 @@ import plistlib
 import re
 import shutil
 import zipfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -53,6 +53,7 @@ class Policy:
     download_mirrors: list[str]
     horizon_macos: bool
     windows_signing: str
+    platform_minimums: dict[str, dict[str, int]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _origin(self.origin)
@@ -74,6 +75,22 @@ class Policy:
             raise ValueError(
                 "SignPath approval and post-signature packaging are not connected yet"
             )
+        if not isinstance(self.platform_minimums, dict):
+            raise ValueError("Expected platform-specific pack minimums")
+        for platform, floors in self.platform_minimums.items():
+            if platform not in PLATFORMS:
+                raise ValueError("Unsupported pack platform")
+            for pack, minimum in generation_floors(floors).items():
+                if (
+                    pack not in self.minimum_pack_generations
+                    or minimum < self.minimum_pack_generations[pack]
+                    or (
+                        platform == MAC and pack == "horizon" and not self.horizon_macos
+                    )
+                ):
+                    raise ValueError(
+                        "Cannot weaken a pack minimum or enable a disabled profile"
+                    )
         if list(mirror_origins(self.download_mirrors)) != self.download_mirrors:
             raise ValueError("Specify unique mirror origins")
         for mirror in self.download_mirrors:
@@ -95,7 +112,9 @@ class Policy:
 
     def deployment(self, platform: str) -> dict:
         """Expected values inside the executable, including per-platform profiles."""
-        floors = self.minimum_pack_generations.copy()
+        floors = self.minimum_pack_generations | self.platform_minimums.get(
+            platform, {}
+        )
         if platform == MAC and not self.horizon_macos:
             del floors["horizon"]
         return {

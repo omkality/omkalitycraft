@@ -205,3 +205,41 @@ def test_staged_origin_must_serve_each_immutable_zip(release_set, monkeypatch):
     bad = True
     with pytest.raises(ValueError, match="ZIP mismatch"):
         delivery.origin_files(s.item, final)
+
+
+def test_check_platform_floors_against_the_same_policy_as_the_zip(
+    release_set, monkeypatch
+):
+    item = release_set.item
+    overrides = {p: {"horizon": 2} for p in ("windows-x64", "linux-x64")}
+    policy = replace(item.policy, horizon_macos=True, platform_minimums=overrides)
+    client = Mock()
+    client.fetch.return_value.files = []
+    ctor = Mock(return_value=client)
+    monkeypatch.setattr(delivery, "ReleaseClient", ctor)
+    delivery.check_packs(replace(item, policy=policy))
+    assert client.fetch.call_count == 12
+    assert len(ctor.call_args_list) == len(delivery.PLATFORMS)
+    for platform, call in zip(delivery.PLATFORMS, ctor.call_args_list, strict=True):
+        expected = policy.deployment(platform)["minimum_pack_generations"]
+        assert call.kwargs["minimum_generations"] == expected
+        assert expected["horizon"] == (1 if platform == "macos-arm64" else 2)
+    assert policy.minimum_pack_generations["horizon"] == 1
+    assert (
+        item.identity
+        != replace(
+            item, policy=replace(item.policy, platform_minimums=overrides)
+        ).identity
+    )
+    for changes in (
+        {"other": {"horizon": 2}},
+        {"windows-x64": {"other": 2}},
+        {"macos-arm64": {"horizon": 2}},
+        {"linux-x64": {"dj2": False}},
+        {"windows-x64": {"horizon": 1}},
+    ):
+        floors = {**item.policy.minimum_pack_generations, "horizon": 2}
+        with pytest.raises(ValueError):
+            replace(
+                item.policy, minimum_pack_generations=floors, platform_minimums=changes
+            )
