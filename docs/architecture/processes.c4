@@ -1,4 +1,23 @@
 views {
+  dynamic view launcherRelease {
+    title 'Приёмка и выпуск лаунчера'
+    owner -> github 'Создаёт тег на проверенном коммите'
+    github -> owner 'Сверяет игровые профили каждой ОС и передаёт три архива и черновик'
+    owner -> github 'Сверяет хеши после проверки установки, игры и обновления'
+    alt {
+      when 'Предрелиз из dev' {
+        owner -> github 'Публикует предрелиз и проверяет прежний Latest'
+      }
+      else 'Стабильный выпуск из master' {
+        owner -> project.content 'Получает исходный снимок и подписывает три цели офлайн'
+        owner -> github 'Публикует проверенные ZIP без смены Latest'
+        owner -> project.content 'Проверяет резервные ZIP и переключает один timestamp'
+        project.launcher.updater -> project.content 'Проверяет подписи и новую версию'
+        project.launcher.updater -> github 'Получает версионный ZIP и сверяет SHA-256'
+        owner -> github 'После трёх обновлений проверяет Latest и регистрирует выкладку'
+      }
+    }
+  }
   dynamic view playerLaunch {
     title 'От входа в лаунчер до игры'
     player -> project.launcher.catalog 'Выбирает сборку и входит'

@@ -1,4 +1,5 @@
 import json
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,6 @@ from litestar.testing import TestClient
 
 from api.app import app
 from api.core.storage import instance_root, safe_resolve
-from launcher.version import VERSION
 from tests.fixtures.unit.api.cdn_api import cdn_root
 
 __all__ = ["cdn_root"]
@@ -16,7 +16,7 @@ __all__ = ["cdn_root"]
 def test_cdn_starts_without_account_services(cdn_root: Path) -> None:
     with TestClient(app=app) as client:
         assert client.get("/health").status_code == 200
-        assert client.get("/version").json()["version"] == VERSION
+        assert client.get("/version").json()["version"] == version("omkalitycraft-api")
         assert client.get("/instances").json() == []
         assert client.get("/auth/me").status_code == 404
 

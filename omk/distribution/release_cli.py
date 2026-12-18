@@ -7,9 +7,8 @@ import tempfile
 from pathlib import Path
 
 from launcher.install import current_platform
-from launcher.version import VERSION
 from omk.backups.backup_store import _sync_directory
-from omk.distribution.publish import build_release, signing_key
+from omk.distribution.publish import DEFAULT_PACK_MINIMUM, build_release, signing_key
 from omk.distribution.release_store import ReleaseStore, ReleaseStorePolicy
 from omk.distribution.updates import publish_update
 from omk.shared.fs import resolved
@@ -52,7 +51,7 @@ def add_release_commands(subparsers) -> None:
     )
     pack.add_argument(
         "--minimum-launcher-version",
-        default=VERSION,
+        default=DEFAULT_PACK_MINIMUM,
         help="Signed minimum launcher requirement",
     )
     pack.add_argument(
@@ -62,10 +61,14 @@ def add_release_commands(subparsers) -> None:
     )
     for command in [launcher, pack]:
         command.add_argument("--version", required=True)
-        command.add_argument("--platform", default=current_platform())
+        command.add_argument(
+            "--platform", help="Target platform (defaults to the current host)"
+        )
 
 
 def prepare_release(args: argparse.Namespace) -> dict:
+    """Resolve the native target only for releases without an explicit platform."""
+    platform = current_platform() if args.platform is None else args.platform
     if args.release_type == "launcher":
         root = publish_update(
             args.repository,
@@ -73,7 +76,7 @@ def prepare_release(args: argparse.Namespace) -> dict:
             args.archive,
             args.version,
             args.entrypoint,
-            platform=args.platform,
+            platform=platform,
             github_asset_url=getattr(args, "github_asset_url", None),
             trusted_root_sha256=getattr(args, "trusted_root_sha256", None),
         )
@@ -89,7 +92,7 @@ def prepare_release(args: argparse.Namespace) -> dict:
         pack_id=args.pack_id,
         version=args.version,
         minecraft=args.minecraft,
-        platform=args.platform,
+        platform=platform,
         launch=json.loads(args.launch_profile.read_text(encoding="utf-8")),
         key=key,
         minimum_launcher_version=getattr(args, "minimum_launcher_version", None),

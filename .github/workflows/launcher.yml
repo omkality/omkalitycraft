@@ -1,0 +1,125 @@
+name: Prepare launcher
+
+on:
+  push:
+    tags: ['launcher-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launcher-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LAUNCHER_POLICY: ${{ vars.LAUNCHER_POLICY }}
+  PYTHONUTF8: '1'
+
+jobs:
+  identity:
+    if: >-
+      github.repository == 'omkality/omkalitycraft' &&
+      github.actor == github.repository_owner &&
+      (github.event_name == 'workflow_dispatch' || github.event.created)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/launcher-env
+      - run: uv run --no-sync python -m scripts.release.launcher_ci validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAUNCHER_ROOT_BASE64: ${{ vars.LAUNCHER_ROOT_BASE64 }}
+
+  checks:
+    needs: identity
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/checks.yml
+
+  documentation:
+    needs: identity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-docs
+
+  build:
+    needs: identity
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2025, platform: windows-x64}
+          - {os: ubuntu-24.04, platform: linux-x64}
+          - {os: macos-15, platform: macos-arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/launcher-env
+      - if: runner.os == 'Linux'
+        run: bash scripts/ci/install_qt_ubuntu.sh
+      - run: uv run --no-sync python -m scripts.release.launcher_ci build
+        env:
+          QT_QPA_PLATFORM: offscreen
+          EXPECTED_PLATFORM: ${{ matrix.platform }}
+          LAUNCHER_ROOT_BASE64: ${{ vars.LAUNCHER_ROOT_BASE64 }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: candidate-${{ matrix.platform }}
+          path: |
+            .local/candidates/*.zip
+            .local/candidates/*.zip.sha256
+            .local/candidates/*.release.json
+          include-hidden-files: true
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  verify:
+    needs: [checks, documentation, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/launcher-env
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: candidate-*
+          path: .local/candidates
+          merge-multiple: true
+      - run: uv run --no-sync python -m scripts.release.launcher_ci verify
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/launcher-env
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: candidate-*
+          path: .local/candidates
+          merge-multiple: true
+      - run: uv run --no-sync python -m scripts.release.launcher_ci draft
+        env:
+          GH_TOKEN: ${{ github.token }}

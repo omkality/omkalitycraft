@@ -16,6 +16,7 @@ from omk.accounts import auth_state_browser
 from omk.accounts.auth_config import configure, render_config
 from omk.accounts.auth_restore_quarantine import quarantine
 from omk.accounts.auth_state_archive import integrity, restore, snapshot
+from omk.cli import main
 
 
 def state(root):
@@ -275,6 +276,15 @@ def test_bad_auth_number_never_reaches_cli_output_or_config(tmp_path, existing):
         assert output.read_bytes() == previous
     else:
         assert not output.exists()
+
+
+def test_auth_configure_does_not_depend_on_launcher_architecture(tmp_path, monkeypatch):
+    monkeypatch.setattr("launcher.install.platform.machine", lambda: "")
+    monkeypatch.setenv("OMK_AUTH_INTERNAL_PORT", "invalid")
+    output = tmp_path / "auth.toml"
+    with pytest.raises(ValueError, match=r"^Invalid OMK_AUTH_INTERNAL_PORT$"):
+        main(["auth", "configure", "--output", str(output)])
+    assert not output.exists()
 
 
 def test_bad_auth_number_preserves_existing_configuration(tmp_path, monkeypatch):

@@ -6,7 +6,6 @@ import pytest
 from launcher.game import GameRunner
 from launcher.install import Installer, ReleaseClient, current_platform
 from launcher.releases import ReleaseError, read_release, sign_release
-from launcher.version import VERSION
 from omk.distribution.release_cli import add_release_commands, prepare_release
 from tests.fixtures.http import serve
 from tests.fixtures.unit.launcher.launcher_requirements import requirements
@@ -95,7 +94,9 @@ def test_policy_tampering_is_rejected_and_verified_requirement_is_immutable(
 
 
 @pytest.mark.parametrize("override", [None, "0.3.0"])
-def test_pack_cli_signs_current_or_explicit_minimum(requirements, tmp_path, override):
+def test_pack_cli_preserves_compatibility_floor_or_explicit_minimum(
+    requirements, tmp_path, override
+):
     create, cdn, _key, _keys = requirements
     release = create(None)
     profile = tmp_path / "launch.json"
@@ -133,5 +134,5 @@ def test_pack_cli_signs_current_or_explicit_minimum(requirements, tmp_path, over
     assert result["ok"] and result["deployed"] is False
     assert signed.envelope["manifest"]["schema"] == 2
     assert signed.minimum_launcher_version == (
-        VERSION if override is None else override
+        "0.3.10" if override is None else override
     )
