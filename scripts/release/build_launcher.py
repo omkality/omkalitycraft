@@ -197,6 +197,7 @@ def build(
     include_horizon: bool = False,
     horizon_preview: bool = False,
     download_mirrors: tuple[str, ...] | list[str] = (),
+    candidate: dict[str, str] | None = None,
 ) -> Path:
     Version(version)
     floors = generation_floors(minimum_pack_generations or {})
@@ -408,12 +409,13 @@ def build(
             "platform": platform,
             "python": "3.14.2",
             "pyinstaller": installed_version("pyinstaller"),
+            **({"candidate": candidate} if candidate is not None else {}),
         },
     )
     archive = output / f"OmkalityCraft-{version}-{platform}.zip"
     _write_zip(archive, bundle, macos=macos)
     write_materials(archive, version, platform)
-    verify_materials(archive, version, platform)
+    verify_materials(archive, version, platform, candidate=candidate)
     return archive
 
 
