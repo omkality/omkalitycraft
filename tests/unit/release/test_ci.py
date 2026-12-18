@@ -1,5 +1,6 @@
 """Verify event ranges, conservative selection and the stable required status."""
 
+import ast
 import json
 import subprocess
 
@@ -103,6 +104,12 @@ def test_git_diff_includes_both_rename_paths_deletions_and_earlier_commits(
         assert plan("push", {**push, **changes}) == FULL
     pr["pull_request"]["base"]["ref"] = "master"
     assert plan("pull_request", pr) == plan("workflow_dispatch", {}) == FULL
+
+
+def test_planner_runs_before_uv_on_ubuntu_24():
+    ast.parse(
+        (PROJECT_ROOT / "scripts/ci/plan.py").read_bytes(), feature_version=(3, 12)
+    )
 
 
 def test_gate_verifies_every_job_and_skips_only_by_plan():

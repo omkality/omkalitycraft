@@ -35,7 +35,7 @@ RULES = (
         {"drasl", "operations", "owner_tui"},
     ),
     (
-        ("omk/backups/", "omk/observability/", "deploy/metrics/"),
+        ("omk/backups/", "deploy/metrics/"),
         {"operations", "drasl", "owner_tui"},
     ),
     (
@@ -149,8 +149,17 @@ def plan(event: str, payload: dict) -> frozenset[str]:
             return FULL
         diff = _git("diff", "--no-renames", "--name-only", "-z", base, head, "--")
         return select(diff.decode().removesuffix("\0").split("\0"))
-    except KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError:
-        print("Incomplete change history. Requiring all checks.", file=sys.stderr)
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        OSError,
+        subprocess.SubprocessError,
+    ) as error:
+        print(
+            f"Incomplete change history ({type(error).__name__}). Requiring all checks.",
+            file=sys.stderr,
+        )
         return FULL
 
 
