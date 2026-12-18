@@ -152,6 +152,8 @@ def test_draft_upload_retry_and_conflicts(release_set, monkeypatch):
     with pytest.raises(TimeoutError):
         gh.draft(git, item, release_set.files)
     assert git.release["draft"] and git.release["make_latest"] == "false"
+    assert "target_commitish" not in git.release
+    git.release["target_commitish"] = "master"
     monkeypatch.setattr(gh, "_upload", FakeGitHub.upload)
     for _ in range(2):
         assert gh.draft(git, item, release_set.files) == 1

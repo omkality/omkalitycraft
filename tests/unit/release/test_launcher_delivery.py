@@ -155,3 +155,53 @@ def test_follow_only_the_exact_latest_alias(release_set, monkeypatch):
     client._github_asset = lambda *args: [b"old"]
     with pytest.raises(ValueError, match="digest"):
         delivery.direct_links(s.item, s.work)
+
+
+def test_check_all_enabled_packs_and_tolerate_an_optional_mirror_failure(
+    release_set, monkeypatch, capsys
+):
+    item = release_set.item
+    policy = replace(item.policy, download_mirrors=["https://mirror.example.org"])
+    item = replace(item, policy=policy)
+    client = Mock()
+    manifest = client.fetch.return_value
+    manifest.files = [Mock(sha256="a" * 64, size=1)]
+    mirror = Mock(base_url=policy.download_mirrors[0])
+    mirror._opener.open.side_effect = TimeoutError
+    monkeypatch.setattr(delivery, "ReleaseClient", Mock(return_value=client))
+    monkeypatch.setattr(delivery, "DraslClient", Mock(return_value=mirror))
+    delivery.check_packs(item)
+    assert {call.args for call in client.fetch.call_args_list} == {
+        (pack, platform)
+        for platform in delivery.PLATFORMS
+        for pack in policy.minimum_pack_generations
+        if (pack, platform) != ("horizon", "macos-arm64")
+    }
+    assert manifest.require_launcher.call_count == 11
+    assert "остаётся основной CDN" in capsys.readouterr().out
+    client.fetch.side_effect = TimeoutError
+    with pytest.raises(TimeoutError):
+        delivery.check_packs(item)
+
+
+def test_staged_origin_must_serve_each_immutable_zip(release_set, monkeypatch):
+    s = release_set
+    sign(s.item, s.work, s.channel.keys)
+    final = delivery.verify_signed(s.item, s.work, accepted(s.item, s.work))
+    origin = s.item.policy.origin
+    remote = Mock(base_url=origin)
+    bad = False
+
+    def open_object(url, timeout):
+        path = url.removeprefix(origin + "/updates/")
+        assert timeout > 0 and not path.endswith("timestamp.json")
+        if bad and "/macos-arm64/" in path:
+            return io.BytesIO(b"short")
+        return (s.work / "signed" / path).open("rb")
+
+    remote._opener.open = open_object
+    monkeypatch.setattr(delivery, "DraslClient", Mock(return_value=remote))
+    delivery.origin_files(s.item, final)
+    bad = True
+    with pytest.raises(ValueError, match="ZIP mismatch"):
+        delivery.origin_files(s.item, final)

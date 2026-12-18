@@ -31,9 +31,10 @@ def verify_ref(git: GitHub, item: Candidate) -> None:
 
 
 def _description(item: Candidate) -> dict:
+    # GitHub ignores target_commitish for an existing tag and may report a
+    # default branch there. The annotated Git object is verified separately.
     return {
         "tag_name": item.tag,
-        "target_commitish": item.commit,
         "name": f"OmkalityCraft {item.version}",
         "body": item.notes((PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")),
         "prerelease": item.preview,

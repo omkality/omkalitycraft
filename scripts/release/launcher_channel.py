@@ -234,8 +234,11 @@ def activate(
 ) -> None:
     """Publish to a mounted origin. Validate external sources under lock before switching once."""
     digests = accepted(item, work)
-    final = verify_signed(item, work, digests)
     previous = baseline(item, work / "public")
+    stage = work / "signed"
+    final = _verify_delta(
+        item, stage, (work / "public/root.json").read_bytes(), previous, digests
+    )
     metadata = repository / "metadata"
     root = metadata / "1.root.json"
     if not repository.is_dir() or not root.is_file():
@@ -246,7 +249,6 @@ def activate(
         live = read_channel(item, root.read_bytes(), metadata)
         if live.stamp not in {previous.stamp, final.stamp}:
             raise ValueError("Concurrent publication or stale timestamp")
-        stage = work / "signed"
         for platform, digest in digests.items():
             relative = f"targets/{platform}/{digest}.launcher.zip"
             _place(stage / relative, repository / relative, digest)
@@ -264,6 +266,12 @@ def activate(
             or sha256_file(root) != item.policy.tuf_root_sha256
         ):
             raise ValueError("The live channel changed during verification")
+        # A long CDN probe must not allow expired metadata to go live.
+        if any(
+            Metadata.from_bytes(data).signed.is_expired()
+            for data in final.metadata.values()
+        ):
+            raise ValueError("Staged metadata expired during verification")
         if live.stamp != final.stamp:
             _publish_bytes(metadata / STAMP, final.metadata[STAMP])
             _sync_directory(metadata)
