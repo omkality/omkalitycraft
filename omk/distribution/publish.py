@@ -18,7 +18,9 @@ from launcher.releases import (
     sign_release,
     valid_generation,
 )
-from launcher.version import VERSION
+
+# Preserve the existing pack compatibility floor across unrelated launcher tags.
+DEFAULT_PACK_MINIMUM = "0.3.10"
 
 
 def signing_key(path: Path, public_keys_path: Path) -> Ed25519PrivateKey:
@@ -64,7 +66,7 @@ def build_release(
     if generation is not None:
         if not valid_generation(generation):
             raise ValueError("Invalid release generation")
-        minimum_launcher_version = minimum_launcher_version or VERSION
+        minimum_launcher_version = minimum_launcher_version or DEFAULT_PACK_MINIMUM
     schema = 3 if generation is not None else 2 if minimum_launcher_version else 1
     programs = horizon_programs(platform) if loader == "horizon" else (launch["java"],)
     files = []
