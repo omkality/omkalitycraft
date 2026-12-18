@@ -100,7 +100,10 @@ class GitHub:
             },
             method=method,
         )
-        request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+        if self.token:
+            request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+        elif method != "GET":
+            raise ValueError("Read-only GitHub client")
         with urlopen(request, timeout=20) as response:
             return json.load(response)
 

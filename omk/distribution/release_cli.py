@@ -7,9 +7,8 @@ import tempfile
 from pathlib import Path
 
 from launcher.install import current_platform
-from launcher.version import VERSION
 from omk.backups.backup_store import _sync_directory
-from omk.distribution.publish import build_release, signing_key
+from omk.distribution.publish import DEFAULT_PACK_MINIMUM, build_release, signing_key
 from omk.distribution.release_store import ReleaseStore, ReleaseStorePolicy
 from omk.distribution.updates import publish_update
 from omk.shared.fs import resolved
@@ -52,7 +51,7 @@ def add_release_commands(subparsers) -> None:
     )
     pack.add_argument(
         "--minimum-launcher-version",
-        default=VERSION,
+        default=DEFAULT_PACK_MINIMUM,
         help="Signed minimum launcher requirement",
     )
     pack.add_argument(

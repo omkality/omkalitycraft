@@ -18,7 +18,12 @@ from scripts.release.release_materials import write_materials
 
 
 @pytest.fixture(name="mac_channel")
-def mac_channel_fixture(tmp_path, monkeypatch):
+def mac_channel_fixture(tmp_path):
+    """Provide the original single-platform signing test channel."""
+    return temporary_channel(tmp_path, "1.0.0")
+
+
+def temporary_channel(tmp_path, previous_version: str):
     """Use a real portable ZIP and strip the root key before routine signing."""
     version = "1.1.0"
     archive = tmp_path / "bundle" / f"OmkalityCraft-{version}-{mac.MAC}.zip"
@@ -48,7 +53,7 @@ def mac_channel_fixture(tmp_path, monkeypatch):
             repository,
             keys,
             archive,
-            "1.0.0",
+            previous_version,
             bundle_entrypoint(mac.MAC),
             platform=platform,
         )

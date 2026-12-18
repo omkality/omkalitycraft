@@ -334,7 +334,14 @@ def write_materials(archive: Path, version: str, platform: str) -> None:
     )
 
 
-def verify_materials(archive: Path, version: str, platform: str) -> dict:
+def verify_materials(
+    archive: Path,
+    version: str,
+    platform: str,
+    *,
+    candidate: dict[str, str] | None = None,
+) -> dict:
+    """Recompute the ZIP inventory and require the exact expected embedded identity."""
     document = json.loads(
         archive.with_suffix(".release.json").read_text(encoding="utf-8")
     )
@@ -361,6 +368,7 @@ def verify_materials(archive: Path, version: str, platform: str) -> dict:
             "platform": platform,
             "python": "3.14.2",
             "pyinstaller": metadata.version("pyinstaller"),
+            **({"candidate": candidate} if candidate is not None else {}),
         }:
             raise ValueError("Embedded build identity differs")
     return {
