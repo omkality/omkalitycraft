@@ -39,7 +39,13 @@ RULES = (
         {"operations", "drasl", "owner_tui"},
     ),
     (
-        ("tui/", "scripts/check_owner_tui.py", "scripts/tui_", "deploy/tui-lab/"),
+        (
+            "tui/",
+            "scripts/check_owner_tui.py",
+            "scripts/macos_owner_tui.py",
+            "scripts/tui_",
+            "deploy/tui-lab/",
+        ),
         {"owner_tui"},
     ),
     (
@@ -50,6 +56,11 @@ RULES = (
     (
         (
             "launcher/ui/",
+            "launcher/__main__",
+            "launcher/activation",
+            "launcher/branding",
+            "launcher/discord_presence",
+            "launcher/server_status",
             "launcher/widgets",
             "launcher/controller",
             "launcher/dashboard",
@@ -125,6 +136,35 @@ def _commit(value: str) -> str:
     return value
 
 
+def _verified_dev_push(base: str) -> bool:
+    """Only reuse a completed green push of this exact tree on the same branch."""
+    repo = "omkality/omkalitycraft"
+    if os.environ.get("GITHUB_REPOSITORY") != repo:
+        return False
+    response = subprocess.check_output(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/actions/workflows/checks.yml/runs"
+            f"?event=push&branch=dev&head_sha={base}&per_page=1",
+        ],
+        timeout=15,
+    )
+    runs = json.loads(response)["workflow_runs"]
+    if not isinstance(runs, list) or len(runs) != 1:
+        return False
+    run = runs[0]
+    return (
+        run["repository"]["full_name"] == run["head_repository"]["full_name"] == repo
+        and run["path"] == ".github/workflows/checks.yml"
+        and run["head_branch"] == "dev"
+        and run["event"] == "push"
+        and run["head_sha"] == base
+        and run["status"] == "completed"
+        and run["conclusion"] == "success"
+    )
+
+
 def plan(event: str, payload: dict) -> frozenset[str]:
     """Use the whole push or PR diff, without API pagination or path limits."""
     try:
@@ -148,6 +188,17 @@ def plan(event: str, payload: dict) -> frozenset[str]:
         else:
             return FULL
         diff = _git("diff", "--no-renames", "--name-only", "-z", base, head, "--")
+        if not diff:
+            if (
+                event == "push"
+                and base != head
+                and _git("rev-parse", base + "^{tree}")
+                == _git("rev-parse", head + "^{tree}")
+                and _verified_dev_push(base)
+            ):
+                print("Verified unchanged dev tree from", base)
+                return frozenset({"python"})
+            return FULL
         return select(diff.decode().removesuffix("\0").split("\0"))
     except (
         KeyError,

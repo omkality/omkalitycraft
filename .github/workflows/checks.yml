@@ -19,6 +19,9 @@ concurrency:
 jobs:
   plan:
     name: Select verification suites
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -30,6 +33,8 @@ jobs:
           fetch-depth: 0
       - id: plan
         run: python3 scripts/ci/plan.py
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.token || '' }}
 
   owner_tui:
     needs: plan

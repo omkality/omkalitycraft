@@ -132,3 +132,62 @@ def test_gate_verifies_every_job_and_skips_only_by_plan():
     ):
         with pytest.raises(ValueError):
             gate({**results, job: {"result": state}})
+
+
+def test_empty_diff_needs_an_exact_successful_dev_push(monkeypatch):
+    repo = "omkality/omkalitycraft"
+    monkeypatch.setenv("GITHUB_REPOSITORY", repo)
+    base, head = "b" * 40, "a" * 40
+    push = {"ref": "refs/heads/dev", "forced": False, "before": base, "after": head}
+    pr = {"pull_request": {"base": {"sha": base, "ref": "dev"}, "head": {"sha": head}}}
+    run = {
+        "repository": {"full_name": repo},
+        "head_repository": {"full_name": repo},
+        "path": ".github/workflows/checks.yml",
+        "event": "push",
+        "head_branch": "dev",
+        "head_sha": base,
+        "status": "completed",
+        "conclusion": "success",
+    }
+    api = []
+    data = b""
+    tree = b"same"
+
+    def output(args, **kwargs):
+        if args[:2] == ["gh", "api"]:
+            api.append(args[2])
+            if not data:
+                raise subprocess.TimeoutExpired(args, 15)
+            return data
+        assert args[0] == "git"
+        if args[1] == "rev-parse":
+            return tree if args[2].startswith(head) else b"same"
+        if args[1:3] == ["merge-base", "--all"]:
+            return base.encode()
+        return b""
+
+    monkeypatch.setattr(subprocess, "check_output", output)
+    assert plan("pull_request", pr) == FULL
+    assert not api
+    assert plan("push", push) == FULL
+    assert f"head_sha={base}" in api[0]
+    for changes in (
+        {"event": "pull_request"},
+        {"head_branch": "master"},
+        {"head_sha": head},
+        {"path": ".github/workflows/documentation.yml"},
+        {"repository": {"full_name": "other/repo"}},
+        {"status": "queued"},
+        {"conclusion": "failure"},
+        {"conclusion": "cancelled"},
+    ):
+        data = json.dumps({"workflow_runs": [{**run, **changes}]}).encode()
+        assert plan("push", push) == FULL
+    for malformed in (b"{}", b"bad", b'{"workflow_runs":[]}'):
+        data = malformed
+        assert plan("push", push) == FULL
+    data = json.dumps({"workflow_runs": [run]}).encode()
+    assert plan("push", push) == {"python"}
+    tree = b"different"
+    assert plan("push", push) == FULL

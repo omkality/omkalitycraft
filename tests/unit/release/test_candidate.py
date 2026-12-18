@@ -49,7 +49,12 @@ def test_release_workflow_permissions_and_architectures():
     assert workflow["on"]["push"] == {"tags": ["launcher-v*"]}
     jobs = workflow["jobs"]
     assert workflow["permissions"] == {"contents": "read"}
-    assert [name for name, job in jobs.items() if "permissions" in job] == ["draft"]
+    assert {
+        name: job["permissions"] for name, job in jobs.items() if "permissions" in job
+    } == {
+        "checks": {"contents": "read", "actions": "read"},
+        "draft": {"contents": "write"},
+    }
     assert "github.event_name == 'push'" in jobs["draft"]["if"]
     assert jobs["checks"]["uses"] == "./.github/workflows/checks.yml"
     assert jobs["draft"]["needs"] == "verify" and set(jobs["verify"]["needs"]) == {
