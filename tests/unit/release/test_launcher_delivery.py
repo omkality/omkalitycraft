@@ -1,0 +1,157 @@
+"""Exercise partial GitHub, CDN and Latest updates without a public endpoint."""
+
+import io
+from dataclasses import replace
+from unittest.mock import Mock
+from urllib.error import HTTPError
+
+import pytest
+
+from launcher.releases import sha256_file
+from scripts.release import (
+    launcher_delivery as delivery,
+    launcher_github as gh,
+)
+from scripts.release.launcher_channel import accepted, sign
+from scripts.release.record_deployment import Deployment
+from tests.fixtures.unit.release.launcher_set import (
+    FakeGitHub,
+    release_set_fixture,  # noqa: F401
+)
+
+
+def test_partial_download_never_accepted_and_retry_rebuilds_aliases(
+    release_set, monkeypatch
+):
+    s = release_set
+    git = FakeGitHub(s.item)
+    monkeypatch.setattr(gh, "_upload", FakeGitHub.upload)
+    gh.draft(git, s.item, s.files)
+    assets = git.release["assets"]
+    for index, asset in enumerate(assets):
+        asset["id"] = index
+    output = s.work / "download"
+    monkeypatch.setattr(gh, "urlopen", Mock(return_value=io.BytesIO(b"short")))
+    with pytest.raises(ValueError, match="digest"):
+        gh.fetch_assets(git, s.item, output)
+    assert not output.exists()
+
+    def download(request, timeout):
+        assert timeout > 0
+        index = int(request.full_url.split("/")[-1])
+        return (s.files / assets[index]["name"]).open("rb")
+
+    monkeypatch.setattr(gh, "urlopen", download)
+    gh.fetch_assets(git, s.item, output)
+    assert gh.verify_set(s.item, output) == accepted(s.item, s.work)
+
+
+@pytest.mark.parametrize("release_set", ["1.2.3-dev.1"], indirect=True)
+def test_preview_preserves_latest_timestamp_and_deployment(release_set, monkeypatch):
+    s = release_set
+    git = FakeGitHub(s.item)
+    git.latest = {"id": 123}
+    monkeypatch.setattr(gh, "_upload", FakeGitHub.upload)
+    gh.draft(git, s.item, s.files)
+    stamp = s.channel.repository / "metadata/timestamp.json"
+    initial = sha256_file(stamp)
+    monkeypatch.setattr(delivery, "_remote_stamp", lambda _: sha256_file(stamp))
+    monkeypatch.setattr(delivery, "check_packs", Mock())
+    monkeypatch.setattr(delivery, "direct_links", Mock())
+    with pytest.raises(ValueError):
+        delivery.publish(git, s.item, s.work, s.channel.repository)
+    delivery.publish(git, s.item, s.work, None)
+    with pytest.raises(ValueError):
+        delivery.finish(git, s.item, s.work, confirmed_upgrades=True)
+    assert git.latest == {"id": 123} and sha256_file(stamp) == initial
+    assert git.writes[-1] == (
+        "PATCH",
+        "releases/1",
+        {"draft": False, "prerelease": True, "make_latest": "false"},
+    )
+    assert len(git.writes) == 2
+
+
+def test_resume_after_publication_origin_and_latest_failures(release_set, monkeypatch):
+    s = release_set
+    git = FakeGitHub(s.item)
+    git.latest = {"id": 42}
+    monkeypatch.setattr(gh, "_upload", FakeGitHub.upload)
+    gh.draft(git, s.item, s.files)
+    repo = s.channel.repository
+    stamp = repo / "metadata/timestamp.json"
+    initial = sha256_file(stamp)
+    monkeypatch.setattr(delivery, "check_packs", Mock())
+    monkeypatch.setattr(delivery, "_remote_stamp", lambda _: sha256_file(stamp))
+    monkeypatch.setattr(delivery, "direct_links", Mock(side_effect=TimeoutError))
+    monkeypatch.setattr(delivery, "origin_files", Mock(side_effect=TimeoutError))
+    record = Mock(return_value=12)
+    monkeypatch.setattr(delivery, "record", record)
+    with pytest.raises(FileNotFoundError):
+        delivery.publish(git, s.item, s.work, repo)
+    assert git.release["draft"]
+    sign(s.item, s.work, s.channel.keys)
+    with pytest.raises(TimeoutError):
+        delivery.publish(git, s.item, s.work, repo)
+    assert sha256_file(stamp) == initial and not git.release["draft"]
+    monkeypatch.setattr(delivery, "direct_links", Mock())
+    with pytest.raises(TimeoutError):
+        delivery.publish(git, s.item, s.work, repo)
+    assert sha256_file(stamp) == initial
+    monkeypatch.setattr(delivery, "origin_files", Mock())
+    delivery.publish(git, s.item, s.work, repo)
+    assert sha256_file(stamp) != initial and git.latest == {"id": 42}
+    assert len(git.writes) == 2
+    with pytest.raises(ValueError):
+        delivery.finish(git, s.item, s.work, confirmed_upgrades=False)
+    deployment = Deployment(
+        "launcher-stable",
+        s.item.commit,
+        "launcher",
+        s.item.version,
+        accepted(s.item, s.work),
+    )
+    monkeypatch.setattr(
+        delivery,
+        "verify_launcher",
+        Mock(return_value=replace(deployment, revision="b" * 40)),
+    )
+    with pytest.raises(ValueError, match="identity"):
+        delivery.finish(git, s.item, s.work, confirmed_upgrades=True)
+    assert git.latest == {"id": 42}
+    monkeypatch.setattr(delivery, "verify_launcher", Mock(return_value=deployment))
+    monkeypatch.setattr(
+        delivery, "direct_links", Mock(side_effect=[None, TimeoutError])
+    )
+    with pytest.raises(TimeoutError):
+        delivery.finish(git, s.item, s.work, confirmed_upgrades=True)
+    record.assert_not_called()
+    monkeypatch.setattr(delivery, "direct_links", Mock())
+    assert delivery.finish(git, s.item, s.work, confirmed_upgrades=True) == 12
+    assert len(git.writes) == 3 and git.latest["id"] == 1
+    record.assert_called_once_with(git, deployment)
+
+
+def test_follow_only_the_exact_latest_alias(release_set, monkeypatch):
+    s = release_set
+    client = Mock()
+
+    def redirect(url, timeout):
+        name = url.split("/")[-1]
+        target = f"{delivery.GITHUB_RELEASES}{s.item.tag}/{name}"
+        raise HTTPError(url, 302, "", {"Location": target}, None)
+
+    client.github._opener.open = redirect
+    client._github_asset = lambda url, size: [
+        (s.files / url.split("/")[-1]).read_bytes()
+    ]
+    monkeypatch.setattr(delivery, "PortableFetcher", Mock(return_value=client))
+    delivery.direct_links(s.item, s.work, latest=True)
+    client.github._opener.open = Mock(
+        side_effect=HTTPError("", 302, "", {"Location": "https://other.invalid"}, None)
+    )
+    with pytest.raises(ValueError, match="Latest"):
+        delivery.direct_links(s.item, s.work, latest=True)
+    client._github_asset = lambda *args: [b"old"]
+    with pytest.raises(ValueError, match="digest"):
+        delivery.direct_links(s.item, s.work)

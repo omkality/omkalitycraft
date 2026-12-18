@@ -92,9 +92,8 @@ Windows x64, Linux x64 и macOS Apple Silicon получают одну стаб
 когда итоговый снимок TUF включает все три проверенные цели.
 
 Перед выпуском лаунчера выполните локальную проверку на физическом Mac
-по [инструкции для выпуска](https://github.com/omkality/omkalitycraft/blob/dev/docs/RELEASES.md#локальная-проверка-macos).
-Для проверки изменений с тестовыми адресами используйте ту же команду
-без файла настроек выпуска.
+по [инструкции для готового ZIP](https://github.com/omkality/omkalitycraft/blob/dev/docs/RELEASES.md#приёмка-готового-комплекта).
+Для отдельной проверки исходников с тестовыми адресами выполните команду ниже.
 
 ```console
 uv run --locked --all-groups python -m scripts.release.check_macos

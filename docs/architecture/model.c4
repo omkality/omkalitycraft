@@ -149,6 +149,10 @@ model {
   developer -> project 'Развивает и проверяет проект'
   developer -> github 'Ведёт исходники, релизы, выкладки и документацию'
   github -> project 'Распространяет архивы лаунчера'
+  owner -> github 'Выпускает проверенный тег и подтверждает Latest'
+  github -> owner 'Передаёт три кандидата из одной ревизии'
+  owner -> project.content 'Размещает подписанные цели и один итоговый timestamp'
+  project.launcher.updater -> github 'Скачивает точный ZIP из проверенной цели'
 
   player -> project.launcher 'Открывает сборку'
   project.launcher -> project.edge 'HTTPS. Вход, статус, файлы и отчёты'
