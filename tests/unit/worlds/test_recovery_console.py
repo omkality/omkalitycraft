@@ -119,6 +119,11 @@ def test_unrestricted_commands_never_open_connection(monkeypatch, command):
         )
 
 
+def test_forge_kick_accepts_cyrillic_but_rejects_format_codes():
+    assert module.FORGE_KICK.fullmatch("kick TestPlayer Выход")
+    assert not module.FORGE_KICK.fullmatch("kick TestPlayer §cВыход")
+
+
 def test_actual_loopback_framing_handles_split_packets_and_never_returns_sentinel():
     failures = []
     with socket.socket() as listener:
