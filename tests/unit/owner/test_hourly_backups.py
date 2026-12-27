@@ -17,11 +17,17 @@ ONLINE = (
 
 
 @pytest.mark.parametrize(
-    ("online", "flush_confirmed"),
-    [(False, True), (True, True), (True, False)],
+    ("manual", "online", "flush_confirmed"),
+    [
+        (False, False, True),
+        (False, True, True),
+        (False, True, False),
+        (True, False, True),
+        (True, False, False),
+    ],
 )
-def test_hourly_backup_only_for_players_and_exports_verified_archive(
-    tmp_path, monkeypatch, online, flush_confirmed
+def test_backup_announces_start_and_result_and_exports_only_verified_archives(
+    tmp_path, monkeypatch, manual, online, flush_confirmed
 ):
     settings, _ = config(tmp_path)
     world = tmp_path / "test-world"
@@ -53,14 +59,14 @@ def test_hourly_backup_only_for_players_and_exports_verified_archive(
 
     monkeypatch.setattr(hourly, "command", send)
     before = time.time()
-    succeeded = hourly.run(settings, "dj2")
+    result = hourly.run(settings, "dj2", manual=manual)
     after = time.time()
     windows = hourly.capture_windows(settings, "dj2")
     listed = io.BytesIO()
     hourly.export(settings, "dj2", "list", listed)
     rows = json.loads(listed.getvalue())
-    if not online:
-        assert succeeded is None and windows is None
+    if not manual and not online:
+        assert result is None and windows is None
         assert rows == []
         assert requests == ["list uuids"]
         assert "за прошедший час никто не играл" in hourly.overview(settings, "dj2")
@@ -68,25 +74,24 @@ def test_hourly_backup_only_for_players_and_exports_verified_archive(
 
     [[started, finished]] = windows
     assert before <= started < finished <= after
+    assert requests == [
+        *([] if manual else ["list uuids"]),
+        "say Начинается резервное копирование мира.",
+        "save-all flush",
+        "say Резервная копия мира сохранена."
+        if flush_confirmed
+        else "say Резервное копирование мира не удалось.",
+    ]
     if not flush_confirmed:
-        assert succeeded is False
+        assert result is False
         assert rows == []
-        assert requests == [
-            "list uuids",
-            hourly.BACKUP_CHAT["started"],
-            "save-all flush",
-            hourly.BACKUP_CHAT["failed"],
-        ]
         return
 
-    assert succeeded is True
-    assert requests == [
-        "list uuids",
-        hourly.BACKUP_CHAT["started"],
-        "save-all flush",
-        hourly.BACKUP_CHAT["complete"],
-    ]
     [row] = rows
+    if manual:
+        assert result["id"] == row["snapshot"]
+    else:
+        assert result is True
     received = io.BytesIO()
     hourly.export(settings, "dj2", "get " + row["snapshot"], received)
     with zipfile.ZipFile(received) as archive:
