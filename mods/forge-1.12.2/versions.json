@@ -1,5 +1,10 @@
 {
   "schema": 1,
+  "dj2_terminal_key": {
+    "version": "0.1.0",
+    "file": "OmkTerminalKey-1.12.2-0.1.0.jar",
+    "sha256": "ad0c7a54699fad8c81a7d8ac327b823a4551f6938b0d08e5c7a787f4d5f30f1e"
+  },
   "artifacts": {
     "core": {
       "version": "0.3.21",

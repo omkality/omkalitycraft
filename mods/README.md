@@ -9,7 +9,7 @@
 | OmkalityCore | Сервер |
 | OmkalityDJ2Fix | Сервер DJ2 |
 | OmkalityClient | Клиент |
-| [OmkTerminalKey](forge-1.12.2/terminal-key/README.md) | Сервер DJ2 и клиент, отдельно от текущего выпуска |
+| [OmkTerminalKey](forge-1.12.2/terminal-key/README.md) | Сервер и клиент DJ2 с 2.23.4-omk.23 |
 
 Версии и хеши выпущенных компонентов закреплены в [versions.json](forge-1.12.2/versions.json).
 Публичная история начинается с проверенного импорта 10 ноября 2026.

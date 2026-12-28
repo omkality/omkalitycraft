@@ -1,4 +1,4 @@
-"""Build the separate DJ2 terminal-key prototype from local dependencies only."""
+"""Build the separate DJ2 terminal-key module from local dependencies only."""
 
 import argparse
 import hashlib
@@ -12,7 +12,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 PINS = json.loads((ROOT.parent / "build-tools.json").read_text(encoding="utf-8"))
-NAME = "OmkTerminalKey-1.12.2-0.1.0-dev.jar"
+RELEASE = json.loads((ROOT.parent / "versions.json").read_text(encoding="utf-8"))[
+    "dj2_terminal_key"
+]
+NAME = "OmkTerminalKey-1.12.2-" + RELEASE["version"] + ".jar"
 
 
 def checked(path, expected):
@@ -137,6 +140,9 @@ def main():
 
 def verify_jar(path):
     """Reject missing demo assets, test classes and dependencies in the mod."""
+    if RELEASE["file"] != NAME:
+        raise ValueError("Terminal key filename does not match the release")
+    checked(path, RELEASE["sha256"])
     assets = "assets/omkterminalkey/"
     classes = "net/omkality/terminalkey/"
     required = {
