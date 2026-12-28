@@ -11,9 +11,9 @@ from uuid import UUID
 GAME_COMMANDS = frozenset({"list uuids", "forge tps", "save-all flush"})
 
 BACKUP_CHAT = {
-    "started": "say РќР°С‡РёРЅР°РµС‚СЃСЏ СЂРµР·РµСЂРІРЅРѕРµ РєРѕРїРёСЂРѕРІР°РЅРёРµ РјРёСЂР°.",
-    "complete": "say Р РµР·РµСЂРІРЅР°СЏ РєРѕРїРёСЏ РјРёСЂР° СЃРѕС…СЂР°РЅРµРЅР°.",
-    "failed": "say Р РµР·РµСЂРІРЅРѕРµ РєРѕРїРёСЂРѕРІР°РЅРёРµ РјРёСЂР° РЅРµ СѓРґР°Р»РѕСЃСЊ.",
+    "started": "say Начинается резервное копирование мира.",
+    "complete": "say Резервная копия мира сохранена.",
+    "failed": "say Резервное копирование мира не удалось.",
 }
 FORGE_ACTIONS = {
     *GAME_COMMANDS,
@@ -21,7 +21,7 @@ FORGE_ACTIONS = {
     "simplebackups backup start",
     "kubejs reload server_scripts",
 }
-FORGE_KICK = re.compile(r"kick [A-Za-z0-9_]{1,16} [^\x00-\x1f\x7fВ§]{1,128}")
+FORGE_KICK = re.compile(r"kick [A-Za-z0-9_]{1,16} [^\x00-\x1f\x7f§]{1,128}")
 
 
 GAMEPLAY_ADAPTERS = frozenset({"omk-core112-rcon-v1", "forge120-rcon-v1"})
