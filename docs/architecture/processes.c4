@@ -24,7 +24,7 @@ views {
     project.launcher.catalog -> project.edge 'Передаёт запрос входа по HTTPS'
     project.edge -> project.auth 'Получает игровую сессию Drasl'
     project.launcher.catalog -> project.launcher.installer 'Передаёт выбранный профиль'
-    project.launcher.installer -> project.content 'Проверяет подпись и SHA-256 игровых файлов'
+    project.launcher.installer -> project.content 'Проверяет подпись и SHA-256 файлов, сохраняет режим поиска МЭ в DJ2'
     project.launcher.installer -> project.launcher.runner 'Передаёт готовую сборку'
     alt {
       when 'Divine Journey 2 RU' {

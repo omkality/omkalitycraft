@@ -20,6 +20,11 @@ from urllib.request import Request
 from launcher.download_mirrors import fastest_mirror, mirror_origins, object_url
 from launcher.download_progress import DownloadRate
 from launcher.files import atomic_write, local_file
+from launcher.pack.ae_search import (
+    is_search_config,
+    matches_template,
+    preserve_search_mode,
+)
 from launcher.pack.mod_policy import clean_extra_mods
 from launcher.releases import (
     MAX_MANIFEST_BYTES,
@@ -205,11 +210,18 @@ class Installer:
             if install_complete:
                 for file in release.files:
                     try:
-                        info = inside(folder, file.path).stat()
+                        path = inside(folder, file.path)
+                        info = path.stat()
                     except OSError:
                         files_present = False
                         break
-                    if not stat.S_ISREG(info.st_mode) or info.st_size != file.size:
+                    if not stat.S_ISREG(info.st_mode) or (
+                        info.st_size != file.size
+                        and not (
+                            is_search_config(pack_id, file)
+                            and matches_template(path, file)
+                        )
+                    ):
                         files_present = False
                         break
             return {
@@ -306,6 +318,8 @@ class Installer:
                 and path.stat().st_size == file.size
                 and sha256_file(path) == file.sha256
             )
+            if not valid and is_search_config(release.pack_id, file):
+                valid = matches_template(path, file)
             if valid:
                 self._restore_executable(path, file)
                 self._bytes[file.path] = file.size
@@ -484,6 +498,8 @@ class Installer:
             )
         destination = inside(folder, file.path)
         destination.parent.mkdir(parents=True, exist_ok=True)
+        if is_search_config(release.pack_id, file):
+            preserve_search_mode(destination, temporary)
         os.replace(temporary, destination)
         self._restore_executable(destination, file)
 
