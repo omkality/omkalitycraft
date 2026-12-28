@@ -1,5 +1,6 @@
 /tools/
 /build/
+/terminal-key/build/
 __pycache__/
 *.jar
 /lab/

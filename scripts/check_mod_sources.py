@@ -69,6 +69,9 @@ def main():
             "client/resources/pack.mcmeta",
             "client/resources/assets/omkalityclient/lang/en_us.lang",
             "client/resources/assets/omkalityclient/lang/ru_ru.lang",
+            "terminal-key/resources/pack.mcmeta",
+            "terminal-key/resources/assets/omkterminalkey/lang/en_us.lang",
+            "terminal-key/resources/assets/omkterminalkey/lang/ru_ru.lang",
         }:
             raise ValueError("Non-source payload is tracked: " + name)
         _verify_tracked_source(PREFIX + name, binary=path.suffix == ".png")

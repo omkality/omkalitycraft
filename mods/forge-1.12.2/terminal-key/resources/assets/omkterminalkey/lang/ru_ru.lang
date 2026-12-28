@@ -1,0 +1,11 @@
+item.omkterminalkey.terminal_key.name=Ключ от МЭ-терминала
+omkterminalkey.bound=МЭ-терминал крафта закреплён за вами
+omkterminalkey.released=Привязка снята
+omkterminalkey.unbound=Терминал свободен. Нажмите ПКМ ключом, чтобы занять его
+omkterminalkey.mine=Ваш терминал. Чтобы освободить, нажмите Shift + ПКМ ключом
+omkterminalkey.busy=За терминалом уже работает другой игрок
+omkterminalkey.occupied=Терминал занят игроком %s
+omkterminalkey.denied=Привязка доступна только в привате вашей команды
+omkterminalkey.unavailable=Не удалось проверить приват. Повторите позже
+omkterminalkey.changed=Привязка снята из-за изменения прав в привате
+omkterminalkey.no_crafting=Нет доступа к крафту в этой МЭ-сети
