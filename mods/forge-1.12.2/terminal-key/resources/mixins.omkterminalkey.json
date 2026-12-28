@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "net.omkality.terminalkey.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": ["CraftingPartMixin", "ActivationMixin"],
+  "injectors": {"defaultRequire": 1}
+}

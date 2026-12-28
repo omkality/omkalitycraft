@@ -75,6 +75,18 @@ def main():
         check=True,
     )
     inputs = {name: str(ROOT / "tools" / pin["filename"]) for name, pin in pins.items()}
+    # This prototype has no game dependencies or distributable JAR in the CI image.
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "terminal-key/verify.py"),
+            "--java",
+            java,
+            "--ecj",
+            inputs["compiler"],
+        ],
+        check=True,
+    )
     rounds = []
     for _ in range(2):
         subprocess.run(
@@ -126,6 +138,7 @@ def main():
         "rounds": rounds,
         "matches_accepted_jars": True,
         "class_counts": {k: len(v) for k, v in classes.items()},
+        "terminal_key_controls_and_assets": True,
         "graphical_or_gameplay_test": False,
     }
     (ROOT / "build/verification.json").write_text(json.dumps(result, indent=2) + "\n")

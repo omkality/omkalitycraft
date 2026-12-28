@@ -1,0 +1,11 @@
+item.omkterminalkey.terminal_key.name=ME Terminal Key
+omkterminalkey.bound=This ME Crafting Terminal is now yours
+omkterminalkey.released=Terminal released
+omkterminalkey.unbound=Free terminal. Right-click with the key to reserve it
+omkterminalkey.mine=Your terminal. Sneak and right-click with the key to release it
+omkterminalkey.busy=Someone is using this terminal
+omkterminalkey.occupied=This terminal belongs to %s
+omkterminalkey.denied=You can only reserve a terminal in your team's claim
+omkterminalkey.unavailable=Could not check the claim. Try again later
+omkterminalkey.changed=Reservation removed because claim permissions changed
+omkterminalkey.no_crafting=No crafting access on this ME network
