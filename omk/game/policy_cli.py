@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from omk.game.policies import dj2_spawns
 from omk.game.territory_policy import territory_plan, write_territory_policy
 from omk.worlds.border_policy import border_plan, prepare_borders
 from omk.worlds.resource_policy import (
@@ -15,6 +16,9 @@ def add_policy_commands(sub):
     actions = sub.add_parser(
         "policy", help="Prepare new offline server policies"
     ).add_subparsers(dest="policy_action", required=True)
+    dj2_spawns.add_options(
+        actions.add_parser("dj2-spawns", help="Natural monster cap for stopped DJ2")
+    )
     territories = actions.add_parser(
         "dj2-territories", help="FTB territories per team member"
     )
@@ -46,6 +50,11 @@ def add_policy_commands(sub):
 
 
 def run_policy(args):
+    if args.policy_action == "dj2-spawns":
+        return {
+            "ok": True,
+            **dj2_spawns.configure_spawns(args.server_directory, apply=args.apply),
+        }
     if args.policy_action == "dj2-borders":
         if args.output is None:
             if args.source_config is not None or args.mods_directory is not None:

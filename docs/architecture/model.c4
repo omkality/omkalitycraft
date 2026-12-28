@@ -81,7 +81,7 @@ model {
 
     dj2 = container 'Divine Journey 2 RU' {
       technology 'Minecraft 1.12.2 / Forge'
-      description 'Игровой сервер DJ2. OmkalityCore обслуживает серверные правила и операции управления этой версией Forge.'
+      description 'Игровой сервер DJ2. OmkalityCore обслуживает серверные правила и операции управления этой версией Forge. При старте Universal Tweaks читает лимит естественного появления монстров.'
     }
     cte2 = container 'Craft to Exile 2 RU' {
       technology 'Minecraft 1.20.1 / Forge'
