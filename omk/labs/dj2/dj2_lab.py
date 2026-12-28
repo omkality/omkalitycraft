@@ -22,6 +22,7 @@ from launcher.releases import read_release
 from launcher.storage import FileSessionStore
 from omk.accounts.drasl import DraslClient
 from omk.game.mod_components import add_pack_inputs
+from omk.game.policies import dj2_spawns
 from omk.game.policies.dj2_rank_policy import apply_player_limits
 from omk.game.policies.dj2_startup_policy import configure_remapper
 from omk.labs.dj2.forge_player import LabPlayer
@@ -195,6 +196,8 @@ def _copy_server(args, lab):
         "motd=Disposable OmkalityCraft auth test\nlevel-name=lab-world\ngenerate-structures=false\n"
         "level-seed=3744183613505663369\n"
     )
+    if (dest / "mods" / dj2_spawns.JAR).is_file():
+        dj2_spawns.configure_spawns(dest.resolve(), apply=True)
     return dest, mods
 
 

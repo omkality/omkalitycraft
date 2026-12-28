@@ -70,7 +70,7 @@ fn options() -> Result<Option<Options>, String> {
         match arg.to_str() {
             Some("--help" | "-h") => {
                 println!(
-                    "omk-tui --repo PATH --python EXECUTABLE --config PATH\n        [--snapshot FILE.svg] [--compact-header] [--window 5m|15m|1h|3h]\nomk-tui --demo [--snapshot FILE.svg] [--compact-header] [--window 5m|15m|1h|3h]\n\n← → server / 1 players / 2 TPS / 3 save / 4 restrictions (u unban, n unmute) / 5 backups / 6 crash reports / k kick / b ban / m mute / s statistics / i invite / r refresh / t period\nEsc goes back; from the main menu it asks before closing.\nTPS history: 5m / 15m / 1h / 3h, refresh every 5 seconds.\nRun locally on the owner host (or inside an SSH terminal). See docs/OWNER_TUI.md."
+                    "omk-tui --repo PATH --python EXECUTABLE --config PATH\n        [--snapshot FILE.svg] [--compact-header] [--window 5m|15m|1h|3h]\nomk-tui --demo [--snapshot FILE.svg] [--compact-header] [--window 5m|15m|1h|3h]\n\n← → server / 1 players / 2 TPS / 3 save / 4 restrictions (u unban, n unmute) / 5 backups / 6 crash reports / k kick / b ban / m mute / s statistics / i invite / r refresh / t period\nForge console: v in a server, Up/Down history, Left/Right edit, Enter review/confirm.\nEsc goes back; from the main menu it asks before closing.\nTPS history: 5m / 15m / 1h / 3h, refresh every 5 seconds.\nRun locally on the owner host (or inside an SSH terminal). See docs/OWNER_TUI.md."
                 );
                 return Ok(None);
             }
@@ -651,7 +651,18 @@ fn interactive(
             terminal.clear()?;
         }
         if let Some(Event::Key(key)) = event {
-            if key.kind != KeyEventKind::Press {
+            let repeat_edit = key.kind == KeyEventKind::Repeat
+                && app.game_console.is_some()
+                && matches!(
+                    key.code,
+                    KeyCode::Up
+                        | KeyCode::Down
+                        | KeyCode::Left
+                        | KeyCode::Right
+                        | KeyCode::Delete
+                        | KeyCode::Backspace
+                );
+            if key.kind != KeyEventKind::Press && !repeat_edit {
                 continue;
             }
             if key.code == KeyCode::Esc {
@@ -678,6 +689,9 @@ fn interactive(
                 continue;
             }
             if key.modifiers.contains(KeyModifiers::CONTROL) {
+                if let Some(panel) = &mut app.game_console {
+                    panel.control(key.code);
+                }
                 continue;
             }
             if app.live_section() == Some("mirrors") {
@@ -1009,12 +1023,7 @@ fn interactive(
                             && pending.as_ref().is_none_or(|work| work.overview)
                             && !app.demo =>
                     {
-                        if let Some(server) = app
-                            .server()
-                            .filter(|server| !matches!(*server, "horizon" | "pumpkin"))
-                        {
-                            app.game_console = Some(game_console::Panel::new(server.into()));
-                        }
+                        app.open_game_console();
                     }
                     KeyCode::Char(c @ ('k' | 'b' | 'm' | 's'))
                         if !app.server_view
