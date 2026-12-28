@@ -1,3 +1,3 @@
 """Version embedded in portable launcher bundles."""
 
-VERSION = "0.3.25"
+VERSION = "0.3.26"
