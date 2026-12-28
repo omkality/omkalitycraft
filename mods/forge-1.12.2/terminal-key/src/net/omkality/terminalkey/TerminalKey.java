@@ -12,9 +12,9 @@ import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppedEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
-/** Reusable terminal key for a separate, matched DJ2 development client and server. */
-@Mod(modid=TerminalKey.ID, name="Omkality Terminal Key", version="0.1.0-dev",
-     acceptedMinecraftVersions="[1.12.2]", acceptableRemoteVersions="[0.1.0-dev]",
+/** Reusable terminal key for a separate, matched DJ2 client and server. */
+@Mod(modid=TerminalKey.ID, name="Omkality Terminal Key", version="0.1.0",
+     acceptedMinecraftVersions="[1.12.2]", acceptableRemoteVersions="[0.1.0]",
      dependencies="required-after:appliedenergistics2;required-after:ftblib;required-after:ftbutilities;required-after:mixinbooter")
 @Mod.EventBusSubscriber(modid=TerminalKey.ID)
 public final class TerminalKey {

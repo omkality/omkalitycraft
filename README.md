@@ -39,7 +39,7 @@
 
 Перед установкой прочтите [политику конфиденциальности](launcher/assets/PRIVACY.md).
 В выпуске 0.3.25 при вылете игры лаунчер автоматически отправляет краткий отчёт.
-В версиях с переключателем «Конфиденциальность» отправка по умолчанию выключена.
+В 0.3.26 с переключателем «Конфиденциальность» отправка по умолчанию выключена.
 
 1. Скачайте лаунчер. [Windows x64](https://github.com/omkality/omkalitycraft/releases/latest/download/OmkalityCraft-windows-x64.zip) · [Linux x64](https://github.com/omkality/omkalitycraft/releases/latest/download/OmkalityCraft-linux-x64.zip) · [macOS Apple Silicon](https://github.com/omkality/omkalitycraft/releases/latest/download/OmkalityCraft-macos-arm64.zip)
 2. Распакуйте архив целиком в папку, доступную для записи, и запустите
@@ -73,7 +73,7 @@
 ## Code signing policy
 
 Для подписи Windows-лаунчера готовим подключение [SignPath Foundation](https://signpath.org/).
-В выпуске 0.3.25 подписи SignPath ещё нет.
+В выпуске 0.3.26 подписи SignPath ещё нет.
 [Порядок подписи и проверки](docs/CODE_SIGNING.md) ·
 [Лицензия кода лаунчера GPL-3.0-only](LICENSE.md) ·
 [Конфиденциальность и удаление](launcher/assets/PRIVACY.md).

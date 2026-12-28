@@ -18,6 +18,15 @@ def read_json(path: Path) -> dict:
 
 
 def check_resources() -> None:
+    release = read_json(ROOT.parent / "versions.json")["dj2_terminal_key"]
+    version = release["version"]
+    source = (ROOT / "src" / PACKAGE / "TerminalKey.java").read_text("utf-8")
+    if (
+        f'version="{version}"' not in source
+        or f'acceptableRemoteVersions="[{version}]"' not in source
+        or release["file"] != f"OmkTerminalKey-1.12.2-{version}.jar"
+    ):
+        raise ValueError("Terminal key version mismatch")
     if read_json(RESOURCES / "pack.mcmeta")["pack"]["pack_format"] != 3:
         raise ValueError("Expected Minecraft 1.12 resource format")
     config = read_json(RESOURCES / "mixins.omkterminalkey.json")

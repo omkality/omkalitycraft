@@ -1,9 +1,9 @@
 # OmkalityCraft · Forge 1.12.2
 
-Текущие версии Core, DJ2Fix и Client указаны в [versions.json](versions.json).
+Текущие версии Core, DJ2Fix, Client и OmkTerminalKey указаны в [versions.json](versions.json).
 
 [OmkTerminalKey](terminal-key/README.md) добавляет личные МЭ-верстаки в DJ2.
-Пока это отдельная сборка для клиента и сервера. Контейнер CI проверяет
+Версия 0.1.0 ставится одновременно на клиент и сервер DJ2 2.23.4-omk.23. Контейнер CI проверяет
 правила доступа и ресурсы ключа. Для сборки самого мода и испытаний с AE2
 нужна локальная копия DJ2 2.23.4.
 
