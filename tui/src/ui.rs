@@ -9,7 +9,10 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
-use std::time::{Duration, Instant};
+use std::{
+    collections::{HashMap, VecDeque},
+    time::{Duration, Instant},
+};
 
 pub const BG: Color = Color::Rgb(12, 16, 21);
 const PANEL: Color = Color::Rgb(18, 24, 31);
@@ -72,6 +75,7 @@ pub struct App {
     pub confirm: Option<Confirmation>,
     pub save_world: Option<save_world::Form>,
     pub game_console: Option<crate::game_console::Panel>,
+    console_histories: HashMap<String, VecDeque<String>>,
     pub moderation: Option<crate::moderation::Form>,
     pub invitation_form: Option<crate::invitations::Form>,
     pub restrictions: Option<crate::restrictions::Panel>,
@@ -108,6 +112,7 @@ impl App {
             confirm: None,
             save_world: None,
             game_console: None,
+            console_histories: HashMap::new(),
             moderation: None,
             invitation_form: None,
             restrictions: None,
@@ -278,9 +283,23 @@ impl App {
             .unwrap_or(&mut self.menu)
     }
 
+    /// Open the selected Forge server's console with its own session history.
+    pub fn open_game_console(&mut self) {
+        if let Some(server) = self
+            .server()
+            .filter(|s| !matches!(*s, "horizon" | "pumpkin"))
+            .map(str::to_owned)
+        {
+            let history = self.console_histories.remove(&server).unwrap_or_default();
+            self.game_console = Some(crate::game_console::Panel::new(server, history));
+        }
+    }
+
     pub fn dismiss_dialog(&mut self) -> bool {
         if let Some(panel) = &mut self.game_console {
             if !panel.dismiss() {
+                self.console_histories
+                    .insert(panel.server.clone(), std::mem::take(&mut panel.history));
                 self.game_console = None;
             }
             return true;
@@ -655,7 +674,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if let Some(form) = &mut app.save_world {
         form.draw(frame);
     }
-    if let Some(panel) = &app.game_console {
+    if let Some(panel) = &mut app.game_console {
         panel.draw(frame);
     }
     if let Some(panel) = &app.client_reports {
