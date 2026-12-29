@@ -117,6 +117,7 @@ for test_class in [
     "net.omkality.client.itemviews.ItemViewCatalogTest",
     "net.omkality.client.controls.ControlSortLabelTest",
     "net.omkality.client.guides.GuideChatTimingTest",
+    "net.omkality.client.movement.ShadowStepTest",
 ]:
     subprocess.run(
         [
