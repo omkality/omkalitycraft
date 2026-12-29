@@ -4,10 +4,10 @@
   "version": "2.23.4",
   "locale_archive_sha256": "7effbd8054d7efce6e8c3848b0d5ca36201ddb44de1b7e9525b8281ff33ded76",
   "client": {
-    "version": "0.1.16",
-    "path": "mods/OmkalityClient-0.1.16.jar",
-    "sha256": "95a21120cef7b39c8ed03ccc184437e8293feb0daf60702e9e434a9e9bddc856",
-    "size": 129841
+    "version": "0.1.17",
+    "path": "mods/OmkalityClient-0.1.17.jar",
+    "sha256": "97c37b1c2b9b5db371386b0c647ecbcba32484f470c246f3336bf2b97f14f907",
+    "size": 133935
   },
   "initial_inventory": {
     "path": "scripts/ModSpecific/InitialInventory.zs",
