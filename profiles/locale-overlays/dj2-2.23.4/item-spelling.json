@@ -1,0 +1,1175 @@
+{
+  "abyssalcraft": {
+    "jar": "AbyssalCraft-1.12.2-1.10.4.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.abyssalniteu.name": {
+        "en_sha256": "42a921e2d501eaa5af685a0747ebf5ee44462ca3d4258ab752e82787556805f5",
+        "ru_sha256": "74526de69525dfaed9b7413b7f6d6ea6066fd27ad2ad181033a97d350b4c2bc0",
+        "text": "Абиссальнитовый улучшающий набор"
+      },
+      "item.crystal.Tin.name": {
+        "en_sha256": "0b047eb02e811d773fb68ea3fdeb2115adacf93bac4bcd9b19af0c99c01ac73e",
+        "ru_sha256": "7a6282743ef4690cf6e2fedf817975a7b4daa533bf563ad62c710e2bc433322e",
+        "text": "Кристаллизованное олово"
+      },
+      "item.dreadiumhoe.name": {
+        "en_sha256": "9f88e03c961f1203fe3bd94d33845fe010f5aff222ad0df3a4c7d77580010588",
+        "ru_sha256": "07aa26ffde06d22326040d22b5a0cb2ee605344bd94c0542293963b1b8eceb06",
+        "text": "Страхолитовая мотыга"
+      },
+      "item.fishp.name": {
+        "en_sha256": "cfac891e015992d174e7f50434d617f210b6b5046d2b96fc3ba5d625e7c142df",
+        "ru_sha256": "20b9a3f2843b88b92b5754613029544ac2efb87d8c8148c757dad9afabc06ec7",
+        "text": "Жареная рыба на тарелке"
+      },
+      "item.powerstonetracker.name": {
+        "en_sha256": "31388c2808d11bae5ceaf961d783f19e6ce67d4e511eab5dbdb351954c82d68c",
+        "ru_sha256": "70f635aa20b6c9f400a32591ae41fbc260437eab7363671a1df49bcea90fbe80",
+        "text": "Отслеживатель камня силы"
+      },
+      "tile.abydreadbrickfence.name": {
+        "en_sha256": "f34016369eb360eb70183a45cf7163f4bdffb98d6fda47997dfbcf55620fb5aa",
+        "ru_sha256": "b118cbb629685f5180dc6ec6b9c079ef8ee27c9af3b4b005cc701b3d6956b0db",
+        "text": "Абиссальнитовый каменно-кирпичный забор"
+      },
+      "tile.abydreadbrickstairs.name": {
+        "en_sha256": "a73dd8a9acb1691dbf4db7ca93ece7e29f6bc46583fd58dfc12526bc74028145",
+        "ru_sha256": "c5c3f8bc12702fbed03954dd2daf1f1021de6e4dffbef5914557925d400fe88c",
+        "text": "Абиссальнитовые каменно-кирпичные ступеньки"
+      },
+      "tile.ritualaltar.name": {
+        "en_sha256": "35cfa6f1ebb633e3c7fa7581fba814c8d37ee96e8dba8aded6e1b4efd2936fbf",
+        "ru_sha256": "402c339f258e804e0b987b805a7306b25159a3a4d7e709da729d2a318ce1f2d8",
+        "text": "Ритуальный алтарь"
+      },
+      "tile.ritualpedestal.name": {
+        "en_sha256": "0951fdba23e4ccc51194a7fdc3671bd01b73f181bfa402b49b4e4d6bab51d3f7",
+        "ru_sha256": "d95fb346863f598678e73fd307c75a4e698142e33f997045f8b9c35106eea05e",
+        "text": "Ритуальный пьедестал"
+      }
+    }
+  },
+  "actuallyadditions": {
+    "jar": "ActuallyAdditions-1.12.2-r152.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "container.actuallyadditions.fireworkBox.name": {
+        "en_sha256": "b0f5b4897e242864e554a2fe944a9de5201c423fdc0694ce11ba147bfe3afd15",
+        "ru_sha256": "8d88e9bfafcd69a8fbfbdffda97d41869ca455aa7f9df07ab395e5b321b30418",
+        "text": "Ящик фейерверков"
+      },
+      "fluid.actuallyadditions.crystaloil": {
+        "en_sha256": "9f4a2cf37c79fa67f62c98117cd1f405d3fa8e29fa76ba21a20fd9d1467279c9",
+        "ru_sha256": "8b07c978d8e05fce20e19c172848b8cc6bc1dee3ebdc25990c8dffcaefa62237",
+        "text": "Кристаллизированное масло"
+      },
+      "item.actuallyadditions.item_food_french_fry.name": {
+        "en_sha256": "1b156b51472830f14fcc4b24bfeeef20ef44614dd74f87511c681d1974f3cc20",
+        "ru_sha256": "1a3813400962a93d80f21337bed35c796eee25b5e70b9bcb9150f89150c9f66e",
+        "text": "Жареная картошка"
+      },
+      "item.actuallyadditions.item_food_spaghetti.name": {
+        "en_sha256": "dd81cff28075d9126e35ce2ba895a3ce95a9ecdc1ac899418ace10e7a697127d",
+        "ru_sha256": "bc1ee0ec10a997f7033c54eb3eba952e444ea96db5fa1ee7a8f075cf6a1d1c86",
+        "text": "Спагетти"
+      },
+      "item.actuallyadditions.item_minecart_firework_box.name": {
+        "en_sha256": "2c806e69a73c6e8f05613045114167d7d1234a14e9b9084566ae8cbee80a63ce",
+        "ru_sha256": "9408e2ccff6ce960fdb7ee9245751e1ef6285c630e04264d577c9c8a13b9eacf",
+        "text": "Вагонетка с ящиком фейерверков"
+      },
+      "item.actuallyadditions.item_misc_crystallized_canola_seed.name": {
+        "en_sha256": "75e2ff35f0afb1bf785b984c5aaa5ad373b86b65a380e4f751e11d479679a445",
+        "ru_sha256": "33a3aece84c068aa95dc1640005ad664d55c77fd7dfe88f3a10201c0e5890b58",
+        "text": "Кристаллизированные семена канолы"
+      },
+      "tile.actuallyadditions.block_crystal_empowered_black.name": {
+        "en_sha256": "7bc102a32954e0c02e39dbab7360f35a97516b4dd1c705a0f2e836b5fa9ab0e6",
+        "ru_sha256": "041c3a8ae1815f597116a4b785849b82bade90d9f10f58ef484d55bf91b45d41",
+        "text": "Усиленный кристальный блок Пустоты"
+      },
+      "tile.actuallyadditions.block_crystal_empowered_blue.name": {
+        "en_sha256": "c6abd7b0231c232a5bee07fe7cf2b38b712c0bafeb9f0dace04a3ef6fc880990",
+        "ru_sha256": "00dce8c412e54af139be26dd128d2d6eff9c71f09a11baa93059e99a2839cd19",
+        "text": "Усиленный кристальный блок Палиса"
+      },
+      "tile.actuallyadditions.block_crystal_empowered_green.name": {
+        "en_sha256": "d90dac9a8b5635483200290dd7c3757751159f27050ff60eb8bc080e6f8bbdf9",
+        "ru_sha256": "7cc94558c823fea1eebdbf6d349853ea9f60109f7094bef35a39e19f65e75fc7",
+        "text": "Усиленный кристальный блок Эмерадиса"
+      },
+      "tile.actuallyadditions.block_crystal_empowered_light_blue.name": {
+        "en_sha256": "f341a5d297c39260204fed1c8abf15d4640ebfe0ad20c41a434e0d75ace05327",
+        "ru_sha256": "b4e19d5669d1c4f05f2b34b68b4e03f837cecc281aa33965d59ad8f084ad4191",
+        "text": "Усиленный кристальный блок Диаматина"
+      },
+      "tile.actuallyadditions.block_crystal_empowered_red.name": {
+        "en_sha256": "d4e8b2506ce6591c52b2008c88a75b186ed3af8d265ca48f64a0866dfe5040c6",
+        "ru_sha256": "ca6ec636c589ee02d1f56ca387b0bf1d3ba4c334147cdac0b29dc072def43471",
+        "text": "Усиленный кристальный блок Рестонии"
+      },
+      "tile.actuallyadditions.block_crystal_oil.name": {
+        "en_sha256": "9f4a2cf37c79fa67f62c98117cd1f405d3fa8e29fa76ba21a20fd9d1467279c9",
+        "ru_sha256": "8b07c978d8e05fce20e19c172848b8cc6bc1dee3ebdc25990c8dffcaefa62237",
+        "text": "Кристаллизированное масло"
+      },
+      "tile.actuallyadditions.block_firework_box.name": {
+        "en_sha256": "b0f5b4897e242864e554a2fe944a9de5201c423fdc0694ce11ba147bfe3afd15",
+        "ru_sha256": "8d88e9bfafcd69a8fbfbdffda97d41869ca455aa7f9df07ab395e5b321b30418",
+        "text": "Ящик фейерверков"
+      }
+    }
+  },
+  "aether_legacy": {
+    "jar": "aether-1.12.2-v1.5.4.1.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "item.ginger_bread_man.name": {
+        "en_sha256": "c6193ff5c22ac47b7b4ff2648b8ecdebc41fb2b28f65776c7ef59542d448e1db",
+        "ru_sha256": "ba30c1347e60769c6baafe6ec8e266bdf9bdc051f798efbe51ecc9f4162e5b51",
+        "text": "Имбирно-хлебный Человечек"
+      },
+      "item.gravitite_chestplate.name": {
+        "en_sha256": "051d2e22fd30f71dc17c025b26713a761fe4d35ea80745f65ecd3dd65156b5cf",
+        "ru_sha256": "d71f69089e19086ef4ca618c3f95b97b6df9c13709b39181c5568e824ad07a1d",
+        "text": "Гравититовый Нагрудник"
+      },
+      "item.gravitite_helmet.name": {
+        "en_sha256": "72ba44704930e2282fa23a2aacc6d4235c923e97db5fe728a452bc2820348d13",
+        "ru_sha256": "7a755020be51beaff34fbb9aa56e7fc102c7a6a19d5f130ba701382c0cc2dd09",
+        "text": "Гравититовый Шлем"
+      },
+      "item.gravitite_pickaxe.name": {
+        "en_sha256": "e546c64ffbdd160ddabde402cb2259f47201158a3b05b00d758170a3800bfa8e",
+        "ru_sha256": "84d6ec90b7315c391c2b7917b5d9be1de05cea56a2ebac55f45a765e93af07fe",
+        "text": "Гравититовая Кирка"
+      },
+      "item.pig_slayer.name": {
+        "en_sha256": "356753d2b50fcfd280afdf3e8c5e68e7f9a5c61080efb6893ecdb0c4bbf125de",
+        "ru_sha256": "09a2711e255e071bf1805281b22fda53eec298e55e7e933b35b88d262f4c1f94",
+        "text": "Свиной Нож"
+      },
+      "item.valkyrie_cape.name": {
+        "en_sha256": "b2b7a4a3f56f6bf2dc6050f6c1057f9d6a0ee886a3db8b7ef3c86879ed1d5591",
+        "ru_sha256": "f26934ddfb97bd22cd36328a6d158993f787a83b88dd21e37c3ed12c5339ed05",
+        "text": "Плащ Валькирии"
+      },
+      "tile.hellfire_stairs.name": {
+        "en_sha256": "9bc3a44733a0c0436f5229dd80f7edaaaf01f30a8d98c43e2f219cfa02751898",
+        "ru_sha256": "fc5ec70bd1966cb9807cc4b0e4227ae7a09bdc6a6e1b2f3c5cdf990c1544c649",
+        "text": "Адские Ступеньки"
+      }
+    }
+  },
+  "alchemistry": {
+    "jar": "alchemistry-1.12.2-42.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.alchemistry:element_gallium.name": {
+        "en_sha256": "1639ba490c6c3c35a606c6c0d1575e908da3abf1f8ac8d6318118bacb98fc7b1",
+        "ru_sha256": "bd811cc68e6fe10715960511219ba1ee6845e44e7a7d6c61ffc620a2184b3542",
+        "text": "Галлий"
+      },
+      "item.alchemistry:ingot_gallium.name": {
+        "en_sha256": "00528ba8afb87a7e2a67521552c7d5467fb11b83819d9aed5975e2bea0d2b30e",
+        "ru_sha256": "c1ccd6232b697c656c65e96982d873a2e8a73f946120e822e13fa8e1340b0f61",
+        "text": "Слиток галлия"
+      }
+    }
+  },
+  "appliedenergistics2": {
+    "jar": "ae2-uel-v0.56.4.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.appliedenergistics2.multi_part.fluid_interface.name": {
+        "en_sha256": "572a6197167e6514411af420caa94d8db875a525b6cec508af9f1d83e5f84bc2",
+        "ru_sha256": "d03883e03369cb15f1cfdbf85e3d27f753aea70659d2bbd1c3974f14cdb02558",
+        "text": "МЭ Жидкостный интерфейс"
+      }
+    }
+  },
+  "atum": {
+    "jar": "Atum-1.12.2-2.0.20.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.atum.camelCooked.name": {
+        "en_sha256": "c9f35224e16e60e28ebf24b4cc30b3289386031420717fa9a50a7cc714e05c88",
+        "ru_sha256": "09c0f4d438bccc84f2e913d6b303c98d8123bde58d821c38a25dc227981fc4cf",
+        "text": "Приготовленное мясо верблюда"
+      },
+      "item.atum.camelRaw.name": {
+        "en_sha256": "372e40f918edb6f05adf6df572185182e99bdbb7d279f81ef94b73b0d4843815",
+        "ru_sha256": "fb1d366e3170419605d3eb03ec61d82028d964a30f13edf5d8e5b58cefe4d363",
+        "text": "Сырое мясо верблюда"
+      },
+      "item.atum.dustyBoneStick.name": {
+        "en_sha256": "edc5db03cb7d2cb9cc797f7242acfe5f79a6605364317d670753ed99b7ca180c",
+        "ru_sha256": "7c28246dce16e220262fb9bc787f45bd5073ac52243ef415a121d7c4e698ca72",
+        "text": "Пыльная костяная палка"
+      },
+      "tile.atum.ceramicStairsRed.name": {
+        "en_sha256": "971e143b229b006f4a10ed8ffc4a2ad22bae41d7afa31ca2d9048bd94f643c89",
+        "ru_sha256": "41315beeb54109eb2a27f4863d0fbace4a42c2786b6f67918f632927815c5328",
+        "text": "Ступеньки из красной керамической плитки"
+      },
+      "tile.atum.deadwoodPlanks.name": {
+        "en_sha256": "a04307172d68043f3bea2127f420b6407d5d96b79815371cc83267d1e3423fd4",
+        "ru_sha256": "33f8251850c8e2d7a75127b6dbe26922f71f72b99a0f7772d893270645dc8b2b",
+        "text": "Доски мёртвого дерева"
+      }
+    }
+  },
+  "avaritia": {
+    "jar": "Avaritia-1.12.2-3.3.0.37-universal.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "tile.avaritia:block_resource.crystal_matrix.name.name": {
+        "en_sha256": "8162af27b2df197f7c2e608764840c50a851b8782d7be4431816be87fb6bcccc",
+        "ru_sha256": "1f73892650e1d4f299f0065bee40ea9e15eca5a4bf778b19f17beb0e7bbbed2b",
+        "text": "Кристаллическая матрица"
+      }
+    }
+  },
+  "bewitchment": {
+    "jar": "bewitchment-1.12.2-0.0.22.65.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.bewitchment.sigil_disorientation.name": {
+        "en_sha256": "1c7e364042dba590c743b53eef564cb5e636d218f37c0525864925579c3f7b3c",
+        "ru_sha256": "da4a31c9a73593cc485e15b2afdb997df19278889c7df9e7db797abc990c6de7",
+        "text": "Сигил дезориентации"
+      }
+    }
+  },
+  "botania": {
+    "jar": "botania-r1.10-372.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.botania:cosmetic16.name": {
+        "en_sha256": "61f42634e409a5846f3f1219ef8672feccc1fb97b6fa34996329dfcf98e35793",
+        "ru_sha256": "a91cab3f408ed7a92fcf3f7aaebb2a97afa21c7a83edb702c483bf52a3906ce1",
+        "text": "Четырёхлистный клевер"
+      },
+      "item.botania:dye3.name": {
+        "en_sha256": "e20fde12c7d91e1e475883897fb3276a03cefef44bb13048efb9baee531c3ea0",
+        "ru_sha256": "f30d9877206a32352422bcd36263b89737be9dbb27bba1a6d93f760adac472df",
+        "text": "Голубой цветочный порошок"
+      },
+      "item.botania:manaweaveBoots.name": {
+        "en_sha256": "c19ff056a6fd213a5da5d913d0f7679ea092834cf87d655829dc4bbb7da892ac",
+        "ru_sha256": "bc6827659f5fc9e39a5d4ae3face99f64762f351197fb4e7cffd51afa8df1df6",
+        "text": "Манатканные сапоги"
+      },
+      "item.botania:santaweaveChest.name": {
+        "en_sha256": "dda8c30c019e3340047d7f13f6b2b1db18415cb091cae81018c52a5f218f5ec8",
+        "ru_sha256": "254a8f90566bf55f26aae228e62ebf21425ecba56498f01fd0adcd36f00323b7",
+        "text": "Сантатканная мантия"
+      },
+      "item.botania:santaweaveHelm.name": {
+        "en_sha256": "184dc5f38755386467a05a55884ba14dc76f692d385887777d3c57e89fd67441",
+        "ru_sha256": "84c28d766718400628aa4da3bf8455b13c9294b3ab2e9d4061d31d5716f4f527",
+        "text": "Сантатканный капюшон"
+      },
+      "tile.botania:altGrass4.name": {
+        "en_sha256": "948eb936213c39e365fff971745a2d53dd865c5fa2647c46709c98c8674665a2",
+        "ru_sha256": "c73969e19d505e6845795ce71300286242398931094ada597bf4b419d6a7a4ab",
+        "text": "Заряженная трава"
+      },
+      "tile.botania:blazeBlock.name": {
+        "en_sha256": "0ca19f3e52d652729edc81af93d3737ca285a04bf8884ec3f49e449db2b482f8",
+        "ru_sha256": "95bebe3ca56dc75867ff0f9b32d7aae41b1d86b87db8b15054994b7bddd57dc3",
+        "text": "Светильник ифрита"
+      },
+      "tile.botania:flower.spectrolus.name": {
+        "en_sha256": "578365a70a90eaafe9f3739d90dfee01dfd6bfc81aa50d47f79104082e7ff9b8",
+        "ru_sha256": "7b81ee900b41680fe42303f607373217d64775d1aafd8f356413f681e67da311",
+        "text": "Спектролис"
+      },
+      "tile.botania:redStringComparator.name": {
+        "en_sha256": "06ec8f5796d0710feac5f36af773bcafe846475bd1f9b34e817e559cd9c20496",
+        "ru_sha256": "e16b83b5f3a52ebac3a2eb132e4100dd82479a1c17c8f2457834c3cf6adb4d6d",
+        "text": "Компаратор с красной ниткой"
+      }
+    }
+  },
+  "chisel": {
+    "jar": "Chisel-MC1.12.2-1.0.2.45.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "tile.chisel.hardenedclay.name": {
+        "en_sha256": "433d669dcf6e6be84d7466708edb2611bd603ebeeddbf9c465f4be13aa7c4e70",
+        "ru_sha256": "f1f210f68de2260bc26e7f186346b783fad8ff52d2d3c9c3e846c1b80f5824ae",
+        "text": "Обожжённая глина"
+      }
+    }
+  },
+  "contenttweaker": {
+    "en": "en_us.lang",
+    "entries": {
+      "item.contenttweaker.anti_electron.name": {
+        "en_sha256": "93fff7c2ea41213b404c87def927e57830150e3492c4a4be72a2a7895d213af8",
+        "ru_sha256": "77d8ed1fb0db2680859d7127723d410a52acb4168c9793b8e08c7eea78a3d600",
+        "text": "Антиэлектрон"
+      },
+      "item.contenttweaker.botanic_singularity.name": {
+        "en_sha256": "b333854ca023df56d32e9dcfb52bcb762da332cc95c6d9063e140b4792eb5db5",
+        "ru_sha256": "c70b9ab5af337bb5083a7fdca1e82409cf0bb6633b0828b352f1f72233731c6a",
+        "text": "Ботаническая сингулярность"
+      },
+      "item.contenttweaker.corrupted_draconium_ingot.name": {
+        "en_sha256": "545ee18426895050a4598ca43095aaad6631580be2ab38aeb8dbe241eb4041fd",
+        "ru_sha256": "905d20aa3121aebcbb511471154408745ca5101047958fbf863988e43526f618",
+        "text": "Искажённый дракониевый слиток"
+      },
+      "item.contenttweaker.essence_of_length.name": {
+        "en_sha256": "1519ddbb2194da560da0679b60e1e69240a512e46fcdc098b06c6f471fb34743",
+        "ru_sha256": "0a8ee41a481a5bd8ab22077ebb850de1ff0cd0306bbf70da3b9c022965656ca3",
+        "text": "Эссенция длины"
+      },
+      "item.contenttweaker.petal_of_the_rafflowsia.name": {
+        "en_sha256": "3a645e08e34e8cf5311b43e628fb1412c62e9095075be636c7a007d354987e93",
+        "ru_sha256": "06f883a9f79a26d37b26883f66b528f0247c69c1e9bd4e2511693df2da6c68bb",
+        "text": "Лепесток рафловзии"
+      },
+      "item.contenttweaker.petal_of_the_rannuncarpus.name": {
+        "en_sha256": "942665f5ec3180b4222e139398094bb71d035c0cefd2966964874360b1e292a1",
+        "ru_sha256": "13ff043f895492413db2c104ce61ca912c8f5acac2386922e41c8bacec67c9a5",
+        "text": "Лепесток раннункарпуса"
+      },
+      "item.contenttweaker.petal_of_the_solegnolia.name": {
+        "en_sha256": "42900bf2116317b909507b4f097e3eb468e6eaf7cde67bdd3c447eac27a1b1ce",
+        "ru_sha256": "daa48592afc0b5b78da48ccfd1ed9e3bc3c5d26c32e3a8582967871a46df17a9",
+        "text": "Лепесток солегнолии"
+      },
+      "item.contenttweaker.pollinating_petal.name": {
+        "en_sha256": "391a10f44505a9df7138f6557790ea5f07d93c60fca1b5871ee5b1ca795a303b",
+        "ru_sha256": "675f1bb8eb87e7332048fd210803fb857907b90e34245758c0272ac20fc512ae",
+        "text": "Лепесток поллидизиака"
+      },
+      "item.contenttweaker.silver_aether_coin.name": {
+        "en_sha256": "9e1daa9cdd06dd0dfa53c440243b5460b2a204f7414b25034f7a250ea1cb0377",
+        "ru_sha256": "e9346c563caceade67a6f320c0f7f1852e03a0a276244c85241b6eafdd80564f",
+        "text": "Серебряная монета рая"
+      },
+      "item.contenttweaker.silver_rod.name": {
+        "en_sha256": "1691d74b345b9cc21f88fa959691fb181a9a745ecf4f287b85152753efe230cc",
+        "ru_sha256": "0c26594c3d963207cb3aced533d2224bbf16c7269a4e70af1ef93235ea562138",
+        "text": "Серебряный стержень"
+      },
+      "item.contenttweaker.unholy_essence.name": {
+        "en_sha256": "80d1dbeaffef58ef2b154a7dab86bb7d8b5f2d6679781117e79ca8a39490582e",
+        "ru_sha256": "c846e8643c1609cc5503472f0baeb82e3cfd3072ab4b954d72dc169e95fda6a7",
+        "text": "Нечестивая эссенция"
+      },
+      "tile.contenttweaker.eden_glass.name": {
+        "en_sha256": "1398c0526d4db349c34107d52ce50951eca97fdd38a1ae798e76f37f377e31b5",
+        "ru_sha256": "a2e69343daf402e1d244a1dcd58af71f2788e2be55877cf969b6126d16172c8c",
+        "text": "Стекло Эдема"
+      },
+      "tile.contenttweaker.hyperglued_meteoric_casing.name": {
+        "en_sha256": "2223d6d6810a467ffe2a1a567ef3eb7b04be9f00b9b7580b66a0832aba6cab08",
+        "ru_sha256": "827defb9abda3bf3ebf3a532a55bbba2411827f11596688a0a91ce6625389e02",
+        "text": "Гиперсклеенный метеоритный корпус"
+      }
+    }
+  },
+  "divinerpg": {
+    "jar": "DivineRPG-1.7.1.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.frozen_maul.name": {
+        "en_sha256": "48c16edee69dfeb071e695443bdce0d8d10317ed05c19cee9e0ad74ac9d29761",
+        "ru_sha256": "c89d30d2c6e8714a013e2e929e0231f2d3f3fed8ee8f9e61cd41a667349a9180",
+        "text": "Замороженный молот"
+      },
+      "tile.degraded_brick_wall.name": {
+        "en_sha256": "b1186869e76690200000741e49e8bd5bdf3fb3027814d499a71f7cb8f3f0e8fe",
+        "ru_sha256": "151aa80e4fc0ea16664a8035fba6cf21c67f5e71c0747d303caf65ffc7dfeb4c",
+        "text": "Стена из испорченного кирпича"
+      },
+      "tile.frozen_sapling.name": {
+        "en_sha256": "7dd2b13df31a2a529ca2760508c16dae62004ae7355f5e78951be4c0fbe2abab",
+        "ru_sha256": "950c09726baaa9cdcbeed5fcca02c4c4cb957257e00591a2f5e309c50b9e3524",
+        "text": "Замороженный саженец"
+      }
+    }
+  },
+  "draconicevolution": {
+    "jar": "Draconic-Evolution-1.12.2-2.3.28.354-universal.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "item.draconicevolution:tool_upgrade.rfCap.name": {
+        "en_sha256": "326b8aa8275e5d2b08f5f403b80b7394e912607188da66f0b6065adaca26e88e",
+        "ru_sha256": "89b643aab3f090354a91b0bfe3ac00f67e56163a65f3e72c383f26ae2db6e7d2",
+        "text": "Ядро улучшения (Ёмкость RF)"
+      }
+    }
+  },
+  "enderio": {
+    "jar": "EnderIO-1.12.2-5.3.72.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "tile.block_dark_fused_quartz.name": {
+        "en_sha256": "f8c7050aa7b63cff608232141e3aa3d5b84ddc08283d80145f39e40194b0bc5b",
+        "ru_sha256": "850eff775b64b65ea3846d31956026ce9ca64401d29ae0d889ba0ffebd35694c",
+        "text": "Тёмный плавленый кварц"
+      },
+      "tile.block_fused_quartz.name": {
+        "en_sha256": "a01fb8a1948b4c6f78599b2fb7c582d6da45c5b1c82d95a264110702c9f26e73",
+        "ru_sha256": "befee3d684fe8af9b41061ba46a788186b2811a23120163f65e3b419981de9f4",
+        "text": "Расплавленный кварц"
+      },
+      "tile.block_holy_dark_fused_quartz.name": {
+        "en_sha256": "f8c7050aa7b63cff608232141e3aa3d5b84ddc08283d80145f39e40194b0bc5b",
+        "ru_sha256": "850eff775b64b65ea3846d31956026ce9ca64401d29ae0d889ba0ffebd35694c",
+        "text": "Тёмный плавленый кварц"
+      },
+      "tile.block_holy_fused_quartz.name": {
+        "en_sha256": "a01fb8a1948b4c6f78599b2fb7c582d6da45c5b1c82d95a264110702c9f26e73",
+        "ru_sha256": "befee3d684fe8af9b41061ba46a788186b2811a23120163f65e3b419981de9f4",
+        "text": "Расплавленный кварц"
+      },
+      "tile.block_not_holy_dark_fused_quartz.name": {
+        "en_sha256": "f8c7050aa7b63cff608232141e3aa3d5b84ddc08283d80145f39e40194b0bc5b",
+        "ru_sha256": "850eff775b64b65ea3846d31956026ce9ca64401d29ae0d889ba0ffebd35694c",
+        "text": "Тёмный плавленый кварц"
+      },
+      "tile.block_not_holy_fused_quartz.name": {
+        "en_sha256": "a01fb8a1948b4c6f78599b2fb7c582d6da45c5b1c82d95a264110702c9f26e73",
+        "ru_sha256": "befee3d684fe8af9b41061ba46a788186b2811a23120163f65e3b419981de9f4",
+        "text": "Расплавленный кварц"
+      },
+      "tile.block_not_pasture_dark_fused_quartz.name": {
+        "en_sha256": "f8c7050aa7b63cff608232141e3aa3d5b84ddc08283d80145f39e40194b0bc5b",
+        "ru_sha256": "850eff775b64b65ea3846d31956026ce9ca64401d29ae0d889ba0ffebd35694c",
+        "text": "Тёмный плавленый кварц"
+      },
+      "tile.block_not_pasture_fused_quartz.name": {
+        "en_sha256": "a01fb8a1948b4c6f78599b2fb7c582d6da45c5b1c82d95a264110702c9f26e73",
+        "ru_sha256": "befee3d684fe8af9b41061ba46a788186b2811a23120163f65e3b419981de9f4",
+        "text": "Расплавленный кварц"
+      },
+      "tile.block_not_unholy_dark_fused_quartz.name": {
+        "en_sha256": "f8c7050aa7b63cff608232141e3aa3d5b84ddc08283d80145f39e40194b0bc5b",
+        "ru_sha256": "850eff775b64b65ea3846d31956026ce9ca64401d29ae0d889ba0ffebd35694c",
+        "text": "Тёмный плавленый кварц"
+      },
+      "tile.block_not_unholy_fused_quartz.name": {
+        "en_sha256": "a01fb8a1948b4c6f78599b2fb7c582d6da45c5b1c82d95a264110702c9f26e73",
+        "ru_sha256": "befee3d684fe8af9b41061ba46a788186b2811a23120163f65e3b419981de9f4",
+        "text": "Расплавленный кварц"
+      },
+      "tile.block_painted_fused_quartz.name": {
+        "en_sha256": "9a5d4c0552d48b3c2d8141eef7a5e72d896d7d05cfbcd098a29ce3b50f74908b",
+        "ru_sha256": "55e7c35522017648455920b18ecab90fdcc1039084b27ea4da96b5923ca9dc98",
+        "text": "Покрашенный расплавленный кварц"
+      },
+      "tile.block_painted_fused_quartz1.name": {
+        "en_sha256": "9a5d4c0552d48b3c2d8141eef7a5e72d896d7d05cfbcd098a29ce3b50f74908b",
+        "ru_sha256": "55e7c35522017648455920b18ecab90fdcc1039084b27ea4da96b5923ca9dc98",
+        "text": "Покрашенный расплавленный кварц"
+      },
+      "tile.block_painted_fused_quartz2.name": {
+        "en_sha256": "9a5d4c0552d48b3c2d8141eef7a5e72d896d7d05cfbcd098a29ce3b50f74908b",
+        "ru_sha256": "55e7c35522017648455920b18ecab90fdcc1039084b27ea4da96b5923ca9dc98",
+        "text": "Покрашенный расплавленный кварц"
+      },
+      "tile.block_painted_pressure_plate.stone.silent.name": {
+        "en_sha256": "3688b123828cccb9f975ffb4882524b6a141e7e03c6580ea87ee5933087f9a75",
+        "ru_sha256": "41fdca0e76927a52e46d613e098d60a200a6bd42373a48b276fa67f2ee061199",
+        "text": "Каменная нажимная пластина (тихая)"
+      },
+      "tile.block_pasture_dark_fused_quartz.name": {
+        "en_sha256": "f8c7050aa7b63cff608232141e3aa3d5b84ddc08283d80145f39e40194b0bc5b",
+        "ru_sha256": "850eff775b64b65ea3846d31956026ce9ca64401d29ae0d889ba0ffebd35694c",
+        "text": "Тёмный плавленый кварц"
+      },
+      "tile.block_pasture_fused_quartz.name": {
+        "en_sha256": "a01fb8a1948b4c6f78599b2fb7c582d6da45c5b1c82d95a264110702c9f26e73",
+        "ru_sha256": "befee3d684fe8af9b41061ba46a788186b2811a23120163f65e3b419981de9f4",
+        "text": "Расплавленный кварц"
+      },
+      "tile.block_unholy_dark_fused_quartz.name": {
+        "en_sha256": "f8c7050aa7b63cff608232141e3aa3d5b84ddc08283d80145f39e40194b0bc5b",
+        "ru_sha256": "850eff775b64b65ea3846d31956026ce9ca64401d29ae0d889ba0ffebd35694c",
+        "text": "Тёмный плавленый кварц"
+      },
+      "tile.block_unholy_fused_quartz.name": {
+        "en_sha256": "a01fb8a1948b4c6f78599b2fb7c582d6da45c5b1c82d95a264110702c9f26e73",
+        "ru_sha256": "befee3d684fe8af9b41061ba46a788186b2811a23120163f65e3b419981de9f4",
+        "text": "Расплавленный кварц"
+      }
+    }
+  },
+  "evilcraft": {
+    "jar": "EvilCraft-1.12.2-0.10.78.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "broom.parts.evilcraft.cap_gem_quartz.name": {
+        "en_sha256": "71a54ea34dedc56596eab85d9df960ce4c7b44188d764117c8d53b226a8af733",
+        "ru_sha256": "c7bca5240700932ce22c1f6e03bd1ef0d1dc9f0570903f8efecf7bae598a974f",
+        "text": "Незер-кварцевый наконечник метлы"
+      }
+    }
+  },
+  "extendedcrafting": {
+    "jar": "extendedcrafting-nomifactory-edition-1.7.0.7.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.ec.material_advanced_catalyst.name": {
+        "en_sha256": "252f4f27edd9c2fdbe0269c56c18d073c466ca8124ba68b44df9697492b2c314",
+        "ru_sha256": "d5c72d5965f3f4a28fab6da4da29e63b1e46ada30f28558d9efa7aa34e08b9a3",
+        "text": "Продвинутый катализатор"
+      }
+    }
+  },
+  "extrautils2": {
+    "jar": "extrautils2-1.12-1.9.9.jar",
+    "en": "en_US.lang",
+    "entries": {
+      "item.extrautils2:ingredients.redstone_crystal.name": {
+        "en_sha256": "d4890b033d4c5d35cef40eeefd33853e53beac6a2ad3bcecb35e0e4f1a09cef4",
+        "ru_sha256": "5283dc1bb07825b4cc938e29dce2979f701a1359b0c64df50e12c0f8c19a2d6e",
+        "text": "Резонирующий Кристалл Красного Камня"
+      },
+      "item.extrautils2:ingredients.redstone_gear.name": {
+        "en_sha256": "27363086dcc316badce3ab31ed22250926c5605162a60dc7ec385e3d09825a2c",
+        "ru_sha256": "5572574e17a19a1629a5db9f619fa70230f14ed718d4ab9c9f8f242954a69753",
+        "text": "Шестерёнка Красного Камня"
+      },
+      "item.extrautils2:itembuilderswand.name": {
+        "en_sha256": "55a61c0fe0c3c71d59125268ec1003ce702355b8da37a3384cc7d0458bc72ded",
+        "ru_sha256": "1ab7261bc53b1d5172b31cacf19b392d1eedd1bb2c76e248cba54d6d6b0fe7c4",
+        "text": "Посох Строителя"
+      },
+      "item.extrautils2:suncrystal.empty.name": {
+        "en_sha256": "790f380e1783b1d3d61a73afb3ee000c3cf62a890d34c5833136f02d21138b59",
+        "ru_sha256": "53bbed3e2419e841d68708f9485cf73bd78626bcc66dfc5fce93f8ac3d10837a",
+        "text": "Кристалл Солнца (Пустой)"
+      },
+      "item.extrautils2:suncrystal.name": {
+        "en_sha256": "a4577120df5552eb06ab6c6edd20bc8d610ed113c17c4ca6fb5dfe66b44a4e6b",
+        "ru_sha256": "106c16a37f0700fb18af5dd2d35315372fe3533a1632512343e65bbb3405a6ec",
+        "text": "Кристалл Солнца"
+      },
+      "tile.extrautils2:decorativesolid.stoneburnt.name": {
+        "en_sha256": "3b431987b24f6684742f319b3d1562b08fab5308dbb1404b0bc6202663ca1fd1",
+        "ru_sha256": "2ba01fde2465eedaea77a04315aade523a9e01fdd17ab4efef4e04dbe5948b2f",
+        "text": "Сожжённый камень"
+      },
+      "tile.extrautils2:opinium.5.name": {
+        "en_sha256": "638e7233870a4557fe8275e54c2cd680d48b81fabe8ae4a42311b90cbbe0383c",
+        "ru_sha256": "4e0b16afee8126eeeb8734e251b648fa8706324ab2c1a424b1ed35d44e8ffa4a",
+        "text": "Ядро Opinium (Чертовски Хорошее)"
+      },
+      "tile.extrautils2:simpledecorative.block_demonic.name": {
+        "en_sha256": "70ae052c32b9f5d5aa113d83faadb3d59cb0baebdb47d08d180e8a2bd6d251f6",
+        "ru_sha256": "118a94ba17352ef6fadb597a52a2864e046daafdf3401e64110266ddce721a83",
+        "text": "Блок Демонического Металла"
+      },
+      "tile.extrautils2:simpledecorative.block_enchanted.name": {
+        "en_sha256": "3898ea320dd8a24297ee0b4448fc666473f54200b3ec19524a93a92b3b93697d",
+        "ru_sha256": "7cd83376c82617046edeca2f62f6013863900a4df41d7a0e3c1c2d885b8a00fc",
+        "text": "Блок Зачарованного Металла"
+      }
+    }
+  },
+  "galacticraftplanets": {
+    "jar": "Galacticraft-1.12.2-4.0.7.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "tile.venus.venus_ore_aluminum.name": {
+        "en_sha256": "acb53f5f1ba7ddb71aa682b7a2cc76264f7c5595299bc8a4b1f6a8ff08b91817",
+        "ru_sha256": "8469e77bbb570c78ff5e669df239635ec2a7369474724456c3abbd1088e47bc3",
+        "text": "Алюминиевая руда"
+      }
+    }
+  },
+  "industrialforegoing": {
+    "jar": "industrialforegoing-1.12.2-1.12.13-237.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "fluid.if.ore_fluid_fermented": {
+        "en_sha256": "afb106da46feb8b35401104aa274568e3bc5dfda735a6bdcd4e05cef8ca1b439",
+        "ru_sha256": "f579c6322335325dd2de050d1bcba86ef61420810e57ef1ac79d6207e7f9a84a",
+        "text": "Сброженное рудное мясо"
+      },
+      "tile.industrialforegoing.black_hole_tank.name": {
+        "en_sha256": "547b6d8ab818586a34b50931cf4b66f03f96f066481b276ffee57484c67f7b6e",
+        "ru_sha256": "2c2748a1d9cba4fb71e70bf2abd053bb55d32277c4c06277a89b07416173b921",
+        "text": "Резервуар чёрной дыры"
+      }
+    }
+  },
+  "lightningcraft": {
+    "jar": "lightningcraft-2.9.7_1.jar",
+    "en": "en_US.lang",
+    "entries": {
+      "item.lightningcraft:mystic_sword.name": {
+        "en_sha256": "5bc7605a0944d5ac29ec7c943d20de5ee4f7dccebbbed9fa1889cd2df89cf854",
+        "ru_sha256": "667f7aa4e236440e6831688f8000cc34991b65b5da9252da7397e35af09edae2",
+        "text": "Мистический меч"
+      },
+      "item.lightningcraft:plate_3.name": {
+        "en_sha256": "3d1180b32eb346f1eecec05d7f5aa838ce42b90f72e94eaf89fc5a0b6cb03052",
+        "ru_sha256": "21a9e897abbd7c8a1a25021250c42e21cf4354def206ae0406eb514530fe5c05",
+        "text": "Оловянная пластина"
+      },
+      "item.lightningcraft:rod_6.name": {
+        "en_sha256": "3133c09b5f2b829880aa3493a3f7554872d6591a389814f83ebfe82e942e8bd0",
+        "ru_sha256": "9d9d99fe1e15b4f5ce05659b749df262a50c4dfdd6d688ef1c177560bd85bb23",
+        "text": "Медный стержень"
+      }
+    }
+  },
+  "mekanism": {
+    "jar": "Mekanism-1.12.2-9.8.3.390.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.BronzePaxel.name": {
+        "en_sha256": "49969ab3025bfdfe1e94959ace10d6100fad79ecaef5cf991ccf8f8c8eb64b77",
+        "ru_sha256": "3c0ba70504edadbb5d1588323446b55981ec1a2b4e2ae5fac3ff5388a83d1af7",
+        "text": "Бронзовый мульти-инструмент"
+      },
+      "item.DiamondPaxel.name": {
+        "en_sha256": "e2665c57fc8305baa873ac5b10be1edf276fe55ce7ff1982ae387b7e81e75a7e",
+        "ru_sha256": "0ae45578345a446d73f383911172f87a6f15783f83f13e0ea4279bf5fa0e65d6",
+        "text": "Алмазный мульти-инструмент"
+      },
+      "item.GlowstonePaxel.name": {
+        "en_sha256": "31d3618669ef1680dd26825c4e45254ca8b108b6ad992fbed0e4e811d62558f1",
+        "ru_sha256": "0a054c6b0f32ec39fff88596bb2a50e6bd276a0b4a926ce18ba1b075d06a2d94",
+        "text": "Светокаменный мульти-инструмент"
+      },
+      "item.GoldPaxel.name": {
+        "en_sha256": "efc7631382dc54f8acb8f6b94f4f33b8f30ffd8c85e1acee5fbf81803e09581a",
+        "ru_sha256": "2a51a0c969a4bcddbf51f94de6f70d55d00c910df5d20fea24d42ca5a438ee43",
+        "text": "Золотой мульти-инструмент"
+      },
+      "item.IronPaxel.name": {
+        "en_sha256": "642b0a83fc525c75fc6847e0a3b30ce833c9641cafbd1a958b735b5ff9215dfc",
+        "ru_sha256": "9ac2fe9b296512b062233e8ec153f19c8d44ca2734608ab54ff009cdbaf4c112",
+        "text": "Железный мульти-инструмент"
+      },
+      "item.LapisLazuliPaxel.name": {
+        "en_sha256": "d8e030da6ed28d76dd6afcdde47136df984194de64c5081fd2242ac9c9ca7f85",
+        "ru_sha256": "d5a3fa04adcd39a6e6498cf177b46f57d59b2d7710c336a6752dad1be1adb7b2",
+        "text": "Лазуритовый мульти-инструмент"
+      },
+      "item.ObsidianPaxel.name": {
+        "en_sha256": "bb374a5dfee98e9baf7ab113a3e5382aeb17530d08722defb2765a7000d615b2",
+        "ru_sha256": "8203b65b5235bda10692a10f2b56484d58b599bc7998bcc8e0cec47756c1c9f1",
+        "text": "Обсидиановый мульти-инструмент"
+      },
+      "item.OsmiumPaxel.name": {
+        "en_sha256": "c75f988773109e2fcae8de6cc5153e9d4bf932018a999d7d978d0a012813e7dd",
+        "ru_sha256": "0e2b6e9e09a43aeee5fff3f632a3daf1d3f72da2cf6456abff20a18ccf21062d",
+        "text": "Осмиевый мульти-инструмент"
+      },
+      "item.SteelPaxel.name": {
+        "en_sha256": "f93ad3614ffd9f949ba088cf7c4dd821f823c091faf47fff5d02a186add6e784",
+        "ru_sha256": "8261b770ae1424a61e655a3ae29401fe572827da94f3464e34a39845db71c189",
+        "text": "Стальной мульти-инструмент"
+      },
+      "item.StonePaxel.name": {
+        "en_sha256": "6cc40967a2b08a3cf5fb250783b39a118acd25d64240f6935958f2d77996ad7c",
+        "ru_sha256": "22f45482c7336a1f1ed10126c55a75dcfb7919ea996118db2bfd515795d271bb",
+        "text": "Каменный мульти-инструмент"
+      },
+      "item.WoodPaxel.name": {
+        "en_sha256": "cd274e7bb8fe4f93133009deec44bd1b9bb2d5a21fb162ad882d944fb0590b03",
+        "ru_sha256": "73bf7fd29c399c901f82bfb206d66d6da2046da8aeab0c1773368a2092bf39ab",
+        "text": "Деревянный мульти-инструмент"
+      },
+      "tile.GlowPanel.name": {
+        "en_sha256": "8755b2305b4860097d93965febe4fa82ed7453e44c60cc9ffab35c0162f7a676",
+        "ru_sha256": "3a09aaeb1d34c6515ab3dc6b7102a41df92ecdac333ec4d47777c3a55ba41db0",
+        "text": "Светящийся полублок"
+      }
+    }
+  },
+  "mysticalagriculture": {
+    "jar": "MysticalAgriculture-1.12.2-1.7.5.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "item.ma.cold_iron_essence.name": {
+        "en_sha256": "4f89ddf9d3da597164ec013ef30edb07bab392fd702e38916b76e7607e8156a2",
+        "ru_sha256": "0099271fa4afca7274b33a7e7de16c6f0ccc3e0d78ef134753f8ebe1fee8b5ff",
+        "text": "Эссенция холодного железа"
+      },
+      "item.ma.cold_iron_seeds.name": {
+        "en_sha256": "2f1075d61955dedbffff9ed0ca03f345959e356aaec5b802abc01c1fc7e53d47",
+        "ru_sha256": "62f94d4e1eb34209a87b8cb15cb47a831fe98af19643d64cb93b1d6af4ab1b2f",
+        "text": "Семена холодного железа"
+      },
+      "item.ma.constantan_essence.name": {
+        "en_sha256": "3792826c663b791a7e2a8ba236add6e32f17f9e7e7ab6096200e1e8fb4dfa61e",
+        "ru_sha256": "a50497e2013f2a4eb2419eb6c4a50fb734061d29e2d8dcf050001e6f5364d5cd",
+        "text": "Константановая эссенция"
+      },
+      "item.ma.constantan_seeds.name": {
+        "en_sha256": "134bb8ee09cddfae5798f560798935715eb1f68c7f7123cc88c9f53f3f299c6c",
+        "ru_sha256": "051b51cf502f6933f77b8eee15258b75831285807a4d1d7a78baa88ae212bf4b",
+        "text": "Константановые семена"
+      },
+      "tile.ma.cold_iron_crop.name": {
+        "en_sha256": "1190686a8493829cd24b4ab3ebd0cf208d61ebbd2559c79500d067ad882a269e",
+        "ru_sha256": "cd5289e6590947afe8af08e993be36c0e46961436a33d1ad4b63f2ccedc24aff",
+        "text": "Культура холодного железа"
+      },
+      "tile.ma.constantan_crop.name": {
+        "en_sha256": "a3836d7de5c76083ba2518f67ed5b5f0ef70428a65c297c4b2e73f70ce667cf9",
+        "ru_sha256": "933b83078c4035beaf753b01f587f70ed25ed65407807f4421b2249f3925bd23",
+        "text": "Константановая культура"
+      },
+      "tile.ma.soulstone_brick_wall.name": {
+        "en_sha256": "0c4966410f0e4187eeb7215bad67a41e2c99512ff9cf4fa05292f13622719f58",
+        "ru_sha256": "54d8b13822511b3056d1d1c931e8d5da89444fc4a1148b08149a60d9c61f9864",
+        "text": "Кирпичная стена камня души"
+      }
+    }
+  },
+  "mysticalworld": {
+    "jar": "mysticalworld-1.12.2-1.11.0.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.assorted_seeds.name": {
+        "en_sha256": "31e3e0578d2a3e4f0916cc662fe3a730ee25c04ee3473ad4f6590e5677b23782",
+        "ru_sha256": "2cda06aa2a49b79b41853897ab614f68031daef40e962ed83b7bce7ff5df8a74",
+        "text": "Смешанные семена"
+      },
+      "item.stuffed_aubergine.name": {
+        "en_sha256": "d28940bf05b4ce542325360eca66efa43da3d18506549d5aa4783e1e15745378",
+        "ru_sha256": "3f8a69c8fad612564be8aadd96c0583dcd453036c5df8714b5dec521693ce320",
+        "text": "Фаршированный баклажан"
+      }
+    }
+  },
+  "packagedauto": {
+    "jar": "PackagedAuto-1.12.2-1.0.5.19.jar",
+    "en": "en_US.lang",
+    "entries": {
+      "item.packagedauto.me_package_component.name": {
+        "en_sha256": "d6c0d4d990544d34ef3106d6ab14f70a4bf20cc32d154af66e280e441b3d3287",
+        "ru_sha256": "626c0d5819245801d8a4811b322c9f019dca7ba354370c64bb507cf2e9623ba0",
+        "text": "МЭ упаковывающий компонент"
+      }
+    }
+  },
+  "plustic": {
+    "jar": "plustic-8.0.3.jar",
+    "en": "en_US.lang",
+    "entries": {
+      "fluid.plustic.osgloglas.name": {
+        "en_sha256": "d084fd6915bd67b16dfda0b55a3cfc8548926e3758447da072320b716be092f1",
+        "ru_sha256": "aedef271d27b378517ad429472b9c4c8131cb5de43b33351f70f3d0b6664b54f",
+        "text": "Расплавленный осглоглас"
+      }
+    }
+  },
+  "projectred": {
+    "jar": "ProjectRed-1.12.2-4.9.4.120-Base.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "item.projectred.illumination.lanternInverted|11.name": {
+        "en_sha256": "93b8607298bda2cf279c61bf185e65eed0f452a7aba240e6cb3d944bef1e4ada",
+        "ru_sha256": "a987b1bcff4c9e40d5b9612576afe049642ea52847fe3bf1506c71e5f5c969e2",
+        "text": "Инверторный синий фонарь"
+      }
+    }
+  },
+  "quark": {
+    "jar": "QuarkRotN-r1.6-191.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "tile.quark:bark_oak_stairs.name": {
+        "en_sha256": "dc6518080b7ca45c370cbcc18cc119d789d256de1a9239a0b3fe11a992cf8510",
+        "ru_sha256": "b089786944796ec9accdbc39f9238648d0a41e79c395b70f06601e33f2816ba4",
+        "text": "Ступеньки из неотёсанного дуба"
+      },
+      "tile.quark:bark_spruce_stairs.name": {
+        "en_sha256": "b3b324ea8ea71f890654ee8f198103e3dc370128f2e27cf8b985f079fca93c94",
+        "ru_sha256": "c8646c041980181edf372e4a9d9e9f0b9ab267c730a810c3a71515dce496f4d0",
+        "text": "Ступеньки из неотёсанной ели"
+      },
+      "tile.quark:red_sandstone_bricks_slab.name": {
+        "en_sha256": "42ce8e4ee4fe6c88819b180daa00978a10ba8c3c0dd602c427cefa524c828a77",
+        "ru_sha256": "c897032f0f6a9d88b4c7dc4ac169ce251f14e7e710ee24de00564efd1b232e01",
+        "text": "Плита из кирпичей красного песчаника"
+      },
+      "tile.quark:red_sandstone_wall.name": {
+        "en_sha256": "1d2a84f78dc04f87a04291c54b4f04c998cc94552a0f2f6889608daa28177318",
+        "ru_sha256": "15f8ac0a25cf774107b3f13db0c48a793507da750431ff260ec58cdb3cdac0f1",
+        "text": "Ограда из красного песчаника"
+      },
+      "tile.quark:sandstone_wall.name": {
+        "en_sha256": "5c5d49bbacf35e02001bd20850ff6c94d34105f8e5f3c88a4ea2559348f3b7c1",
+        "ru_sha256": "590482722899c9118908a3eb9f3767a947039db48807f10cb3bc398bd711d3b5",
+        "text": "Ограда из песчаника"
+      },
+      "tile.quark:sandy_bricks_slab.name": {
+        "en_sha256": "ac1a62bb75af1e60004116cc9d314fc4c4697d6cab869de6864b06d98f29092c",
+        "ru_sha256": "410f96f6ad67f8e209b0a289051462bf1cb0ed27290f1a3d71d4d556bc0aa8c0",
+        "text": "Плита из песчаного кирпича"
+      },
+      "tile.quark:sandy_bricks_wall.name": {
+        "en_sha256": "fb003d93f01c7f7c91f6e1e11169c34cd20d76b2347c6f57018e32803b56e10c",
+        "ru_sha256": "be382099fcef251ca814522051f6f9881dc3eda65119558757076e71b0576590",
+        "text": "Ограда из песчаного кирпича"
+      },
+      "tile.quark:stone_limestone_bricks_stairs.name": {
+        "en_sha256": "1869d2eff254877749ecc6becc9196b315d8fe64eb24ccbd127959da49a1d50a",
+        "ru_sha256": "d9e11caaf53ae9fb0875b13807055b07e7e1c0dc37b0d7e7f28aa0762682e2a4",
+        "text": "Ступеньки из кирпичей известняка"
+      }
+    }
+  },
+  "rftools": {
+    "jar": "rftools-1.12-7.73.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "tile.rftools.space_chamber.name": {
+        "en_sha256": "d0fb97d3988be05398144d7ee16f08c3f4c1e7708398722abad7d152001aef17",
+        "ru_sha256": "2992023839fdb8086d7c643c2aced0d27d510cec42458e04d94555a09710bf0b",
+        "text": "Угол пространственной камеры"
+      }
+    }
+  },
+  "roots": {
+    "jar": "Roots-1.12.2-3.1.9.2.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "roots.spell.spell_dandelion_winds.name": {
+        "en_sha256": "e97aafb3760fcc97dcf826ec2e5f14c1ded1937e1baa8e4c9ba3752cfbd54bb9",
+        "ru_sha256": "ffdf26ab47d767c33676230afb11c5082f239029c506ffe4339c9e0d2077db52",
+        "text": "Ветер Одуванчиков"
+      }
+    }
+  },
+  "simplyjetpacks": {
+    "jar": "SimplyJetpacks2-1.12.2-2.2.20.0.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.simplyjetpacks.leather_strap.name": {
+        "en_sha256": "ebe0bfec677f6f512124451f3310cbdb231cd6f8339a47d7bf55c06e9e527ea9",
+        "ru_sha256": "b4c0c84b6498d92d73b0b98817a3b2aebdcfe0b871a2c46ffe9a53e8c0cb0614",
+        "text": "Кожаный ремешок"
+      }
+    }
+  },
+  "tconstruct": {
+    "jar": "TConstruct-1.12.2-2.13.0.183.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.tconstruct.wide_guard.name": {
+        "en_sha256": "8fa96920061ec403de065e21ada6fae5298abdc79799002e64421c90b3583ac9",
+        "ru_sha256": "42a6808ce7a154e36c9a70c3df7bf4d0d5530752364cd6f59ad831914176fe15",
+        "text": "широкая гарда"
+      },
+      "tile.tconstruct.metal.pigiron.name": {
+        "en_sha256": "63b7b50944c2b0a4ca9e2614ab52e28a3f81eef6aa739e3ca5e53f3e9d287876",
+        "ru_sha256": "38f1672e51d02a29d2ec0dad570286c3d1c569a1dfcd616e21eefa9bf08af798",
+        "text": "Блок свиностали"
+      }
+    }
+  },
+  "thaumicaugmentation": {
+    "jar": "ThaumicAugmentation-1.12.2-2.1.14.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "tile.thaumicaugmentation.arcane_terraformer.name": {
+        "en_sha256": "60f8751321347098c0e30366ce5c4adaabd757d60e07e4bd124701e9652023a6",
+        "ru_sha256": "bd63114d98a9602e6cf7bc40e93f2632cac6fd80efabdf0edf628ee106e94f20",
+        "text": "Мистический терраформер"
+      },
+      "tile.thaumicaugmentation.impetus_generator.name": {
+        "en_sha256": "72546abe1bb68cc9f6f24d2f0e02934948871602797607027b82fea0105a2542",
+        "ru_sha256": "40563c01d58462337dc6923792b1064e40a437d78cdf43700a0665e3adfe1d66",
+        "text": "Генератор импульса"
+      },
+      "tile.thaumicaugmentation.impetus_mirror.name": {
+        "en_sha256": "5d8324c8f6093742b1696a4e9f8bcdc035a07e9cd86cc32c31992b2cabab3b50",
+        "ru_sha256": "35affd778727f073f2ed9cd27d5b8329490cee9adc2e2aeb2d59f53a2fcca5ce",
+        "text": "Зеркало импульса"
+      },
+      "tile.thaumicaugmentation.rift_mover_output.name": {
+        "en_sha256": "6a53119f6fbbfcd1e299ce9307895beb7d9bc4924e3fbe74a62636ed42d9026e",
+        "ru_sha256": "3c6e19723739d265fa44301964b08599673b391f1538eddd1b3ea8079653716e",
+        "text": "Метапространственный экструдер"
+      }
+    }
+  },
+  "thaumicenergistics": {
+    "jar": "thaumicenergistics-extended_life-2.2.7.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.thaumicenergistics.essentia_cell_creative.name": {
+        "en_sha256": "0144ad6735422d8b95bc976e14e91eed3b5435a307766dcc99db4446755e2b2a",
+        "ru_sha256": "3181b40010b10afa610ce4b0d58a005bbc34d66112faa253dc0860279abe60ff",
+        "text": "Для творческого режима МЭ Ячейка хранения эссенции"
+      }
+    }
+  },
+  "thermalexpansion": {
+    "jar": "ThermalExpansion-1.12.2-5.5.7.1-universal.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "tile.thermalexpansion.apparatus.breaker.name": {
+        "en_sha256": "072a2ae3728fde87958d090bccab5db761ad654e6b20d40ef602d499d24d7f94",
+        "ru_sha256": "3ae5e289d865b32dcf6260429d61459fb1cb2e4e0cdf4d7d12cda6f8bbae080b",
+        "text": "Сокрушитель ландшафта"
+      },
+      "tile.thermalexpansion.machine.refinery.name": {
+        "en_sha256": "cfc9344c23e9eaea9eb794e3ebcb9b7b3cf594fef2649b63f7c27fd933d695c8",
+        "ru_sha256": "252090666b6d7cf2a38d52362b7c9d192fbbdbb0e39049bd52c150f9958eddae",
+        "text": "Дистиллятор"
+      }
+    }
+  },
+  "thermalfoundation": {
+    "jar": "ThermalFoundation-1.12.2-2.6.7.1-universal.jar",
+    "en": "en_US.lang",
+    "ru": "ru_RU.lang",
+    "entries": {
+      "item.thermalfoundation.coin.coinConstantan.name": {
+        "en_sha256": "85cb2d543aad133f5599c81556a01a76795b072e39f1efd3a54ce6d78d9bfebb",
+        "ru_sha256": "4fec6e7dd3782bc19848b2d937431281ccc2a5d276acde0ba071ab68206829b9",
+        "text": "Константановая монета"
+      },
+      "item.thermalfoundation.tool.bronzeSickle.name": {
+        "en_sha256": "b5d6561522f7ab75e15a52296db5c9a7cd3d671d17c8449930e08c3d8d2fd4a3",
+        "ru_sha256": "97cf65c0969e81cd40954cee7b23e86826b44a1c2d77ada9e42ad96afa862d6a",
+        "text": "Бронзовый серп"
+      },
+      "tile.thermalfoundation.glass.constantan.name": {
+        "en_sha256": "ffa78e1c099362e7c767ed897a4e38255fbc23396a2cd7c86ad8b74e6cea91e5",
+        "ru_sha256": "f317ea88c4d2ffe9a8535ab473f2060f9a7b0abc0293bd5e100e5406d1e2fcf6",
+        "text": "Усиленное константановое стекло"
+      },
+      "tile.thermalfoundation.storage.steel.name": {
+        "en_sha256": "092d833ceaecf5c3bd8d1fc5e7ad41d6669119c3b9ef151863e065140c3f52f2",
+        "ru_sha256": "b69ac9bf519d1e700e5df3f0b3b7991806453952fcad48d3ba3c50c1f213e29b",
+        "text": "Стальной блок"
+      }
+    }
+  },
+  "twilightforest": {
+    "jar": "twilightforest-1.12.2-3.15.1.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "item.twilightforest.fieryBlood.name": {
+        "en_sha256": "9dad388bd2e601d76597fd6a313b150e32ed2314c911dda6f1ffa9635e4a821f",
+        "ru_sha256": "f88ccd70e92442b73a989c85d61f579a5c42db880cef00aeb622ac6dd1e47e5c",
+        "text": "Огненная кровь"
+      },
+      "tile.twilightforest.Mazestone.4.name": {
+        "en_sha256": "05851760bf8d0fcdf455a55832c87d14c43c5b593be04609d12fa151b926fb3c",
+        "ru_sha256": "594e6fdaa4c637445724e9552ca61693a692aebc4b512e96e60e9dd0f98142d9",
+        "text": "Потресканная лабиринтовая кладка"
+      },
+      "tile.twilightforest.Nagastone.0.name": {
+        "en_sha256": "99fabe0419457f006ca7e536f18e361a570445a93407b4fb548d058d91609b99",
+        "ru_sha256": "dfc9470b5b2a84e2e4ef1b1d2c8d1f1b9af0d68f1bf6023ded864924da672e81",
+        "text": "Голова нагакамня"
+      },
+      "tile.twilightforest.NagastonePillarWeathered.name": {
+        "en_sha256": "0d6ae16def7dd0967bdcd0e943063ba239044f4d351ad94b88110772a7d6ccd1",
+        "ru_sha256": "7b674e9a18f52fc317c278589189db1d8cc913d2b599f3ce219dd60fda3504fc",
+        "text": "Разрушенная колонна из нагакамня"
+      }
+    }
+  },
+  "undergroundbiomes": {
+    "jar": "UndergroundBiomesConstructs-1.12-1.3.14.jar",
+    "en": "en_us.lang",
+    "ru": "ru_ru.lang",
+    "entries": {
+      "tile.igneous_brick_stairs.black_granite.name": {
+        "en_sha256": "01525a3c5eecdb86584afbba7c29c7c3880bac38a895ef5132bd732bbb17cf0f",
+        "ru_sha256": "3d2b6998556c3be99fd2adeba490a85a0ab26c57b35fc461104ceb9541b94ad2",
+        "text": "Чёрные гранитовые кирпичные ступеньки"
+      },
+      "tile.igneous_brick_stairs.red_granite.name": {
+        "en_sha256": "688cdb20e374660531245010ffc7a5acbde14c9dae59610cf6e587ea481da637",
+        "ru_sha256": "1f6e9f74c7e9bdc92b6d6461c9b5755898bda84c0959fa5d9818f7de6eff17f6",
+        "text": "Красные гранитовые кирпичные ступеньки"
+      },
+      "tile.igneous_speleothem.komatiite.name": {
+        "en_sha256": "40caea07fe8a45604ef9e3c96a110aac54db1b3905a33a38731203d160038517",
+        "ru_sha256": "a272fd385464dbba345d7660631457af05bf27698de99395e9d9fbad9a73307e",
+        "text": "Коматитовое гранитовое каменное отложение"
+      },
+      "tile.metamorphic_brick.eclogite.name": {
+        "en_sha256": "815e298b4a4ee50110e6de7448cf67b76813e9db07ddcb43705d79e64a13b7cc",
+        "ru_sha256": "ed2b9ccf789c463bee509961d8c71e105413a0a0b6b2bab887ffc84a93ce2f83",
+        "text": "Эклогитовые кирпичи"
+      },
+      "tile.metamorphic_brick_button.eclogite.name": {
+        "en_sha256": "c453ceccafabfba30971b015680e4e3f3e39e6979a750aff248183785b1f8db5",
+        "ru_sha256": "6aed0e11a3ed5167d4361456ac13449e5f00c3b34d25e68e7bca82500763361e",
+        "text": "Эклогитовая кирпичная кнопка"
+      },
+      "tile.metamorphic_brick_halfslab.eclogite.name": {
+        "en_sha256": "e4695401fdd8ba8485defeb72cf7264957c1bc36dc56b3060d25b98d77c7365c",
+        "ru_sha256": "16561a8699f6f36d1e227fd3ab0b811221018ca4a5398992976e163bfc61aba6",
+        "text": "Эклогитовая кирпичная плита"
+      },
+      "tile.metamorphic_brick_stairs.eclogite.name": {
+        "en_sha256": "df9c4fdee6f6a2c7a6008a79ff130a8b073b720b20072ed4f2df7e2d97f43da6",
+        "ru_sha256": "36dfee3c285c6a27d842e300be56112dbaedddedc8755b97f3806e0223751dd1",
+        "text": "Эклогитовые кирпичные ступеньки"
+      },
+      "tile.metamorphic_brick_wall.eclogite.name": {
+        "en_sha256": "17c636b86b85a471528056523fd719c79246f705430f68569a8a42ead9ae003c",
+        "ru_sha256": "39fedfe924857782c2e3d3244a8c79eede28d03a91ff48bfd04890b414eabf15",
+        "text": "Эклогитовая кирпичная стена"
+      },
+      "tile.metamorphic_clay.eclogite.name": {
+        "en_sha256": "9fc3f4e334f8d64beb17d9d1649b457c560f69f5c5e14768d4c174821f61a85c",
+        "ru_sha256": "72f490bc24e3ba05bc4fd68573f75f1265e05f3d86fee146bbb4ca9c8aa25d42",
+        "text": "Эклогитовая глина"
+      },
+      "tile.metamorphic_cobble.eclogite.name": {
+        "en_sha256": "81a72a4a2e675a7ca26f0ab360aa0b8a53075d038a375431dcdd11eddd13d01b",
+        "ru_sha256": "82787928c5bcf7f59490fa347f8b9a0dcfd31e9d41a30a6bbfa473c4f1aa8acd",
+        "text": "Эклогитовый булыжник"
+      },
+      "tile.metamorphic_cobble_button.eclogite.name": {
+        "en_sha256": "583a306c4e6b685a81bc915b968e745aa3709c199329a3b671ad704425feb6fc",
+        "ru_sha256": "5167dde913cf6cbbb44b711ee555995938cebcf3636c812ede02ee24a177889c",
+        "text": "Эклогитовая булыжниковая кнопка"
+      },
+      "tile.metamorphic_cobble_halfslab.eclogite.name": {
+        "en_sha256": "a858c76b91f3871905fa15b9ba0164937093f2bcd86befd2443487ef991e9bb7",
+        "ru_sha256": "5bb6d6e2a28a3cf5dfbb450b41091a51dd820c917a5abbec3a458bb9bdb2073b",
+        "text": "Эклогитовая булыжниковая плита"
+      },
+      "tile.metamorphic_cobble_mossy.eclogite.name": {
+        "en_sha256": "4f2126479907dbb1d3694a22203e1836aeb896827a8f618494dbfd4cdd567289",
+        "ru_sha256": "e2a326c0c457529f34c3db1448de7e55f3259eb74635510ae1fb75d6b0e89877",
+        "text": "Эклогитовый замшелый булыжник"
+      },
+      "tile.metamorphic_cobble_stairs.eclogite.name": {
+        "en_sha256": "903d9f68c473a150cdf01d57d585f842e62ad1e67391eb6a3cfebf66c5dab4e8",
+        "ru_sha256": "0c1a707a65bf65dc9f7c1f4b68138bc5488065438ea3e7ad44862722f1d2f5ef",
+        "text": "Эклогитовые булыжниковые ступеньки"
+      },
+      "tile.metamorphic_cobble_wall.eclogite.name": {
+        "en_sha256": "182760f8c06f7348b7ef633b48ee6f8ce757718aa79ca60f8017c4392dfe4f78",
+        "ru_sha256": "4d088cbebfe9e4f09921f85719d08911f68d193efec4f0975d6ed6f1d5a6f728",
+        "text": "Эклогитовая булыжниковая стена"
+      },
+      "tile.metamorphic_gravel.eclogite.name": {
+        "en_sha256": "e95f97a8796db0aa475deea1042dc22a9f99984ce11ff46928056ceda34229d5",
+        "ru_sha256": "e226813fbc0e8c8ab7952a089e1376bf5b82744e2c46d52ec9de6fb116f9c1bb",
+        "text": "Эклогитовый гравий"
+      },
+      "tile.metamorphic_monster_stone.eclogite.name": {
+        "en_sha256": "80c076a6538a79baff3ad342dec0c5286603a2ea0253d09b71009b53db68ccd9",
+        "ru_sha256": "310568884d820d1e97d8376022e93b9faf129d9884c6e7defc707008b7d9f6b0",
+        "text": "Эклогитовое яйцо монстра"
+      },
+      "tile.metamorphic_overgrown.eclogite.name": {
+        "en_sha256": "55192ba55cc82eed33ef6fe99d54c7ea1d0d45f7ff1a53c96acffb675a7c7ba4",
+        "ru_sha256": "b22b5e438947b962a3b42a9b3e1adbb0ad9478b85b75a5b675989166a3cb5635",
+        "text": "Эклогитовый заросший камень"
+      },
+      "tile.metamorphic_overgrown_snowed.eclogite.name": {
+        "en_sha256": "9576a1b59b6b2c0f0ebcfc7f264cdd7265cad7c70cbb631a63cc01afe7ccd737",
+        "ru_sha256": "beb62a0b9876bd44e37554455f2fdeeb52e30d9ed0512e2c1843d20d98ba7882",
+        "text": "Снежный эклогитовый заросший камень"
+      },
+      "tile.metamorphic_sand.eclogite.name": {
+        "en_sha256": "321643d5cce13be2a58a118825b99764ed8b8c5c46a6c35341b888d7109c4950",
+        "ru_sha256": "cea3144be5fbda0986ed3720e8156adb0a860c0b852cb9433924e03d0e8c6997",
+        "text": "Эклогитовый песок"
+      },
+      "tile.metamorphic_speleothem.eclogite.name": {
+        "en_sha256": "8d0ade318553abbb6a168817e66caf8f5b567d8d814e49f57ce660c104c40317",
+        "ru_sha256": "8f8d3f71912a51fcbdd3840eacd145b12f33d2c0fce95b84d94f85642e9419d5",
+        "text": "Эклогитовое каменное отложение"
+      },
+      "tile.metamorphic_stone.eclogite.name": {
+        "en_sha256": "328adc504ecb57173ab1906244cdaf39fd1a6e4d5c19868a5e56092e101e3c0e",
+        "ru_sha256": "a54e8952c8ee8f6e9612e26dcf6262d30a86f6779fac6f7470819128d4b58230",
+        "text": "Эклогит"
+      },
+      "tile.metamorphic_stone_button.eclogite.name": {
+        "en_sha256": "622ccfccde5a9bf5189304e9e16c2b336be175126ef6a71c79fd20dac141aaf8",
+        "ru_sha256": "28605c13f2ab120bb6633ff10db74bbeb771069e4a934b1c9e14fb4f7d2794c1",
+        "text": "Эклогитовая кнопка"
+      },
+      "tile.metamorphic_stone_halfslab.eclogite.name": {
+        "en_sha256": "03802667dd135980ddc6d64e3721337258ead567a8e6fb5dc53f152ba44ccb62",
+        "ru_sha256": "3b9520bdc02b3d1e6a369f55c55d3cb12cdea7818b6d9cb82f695276d81331e5",
+        "text": "Эклогитовая плита"
+      },
+      "tile.metamorphic_stone_stairs.eclogite.name": {
+        "en_sha256": "ba1c9de7f56ee39ca7f90a640f58fd7664bf0c1a0be234bf602b639cc331b3b2",
+        "ru_sha256": "1517e5b1555cfcf984c46ecdf2959b713c69a6cb36c54d8acee6554186e6f2b5",
+        "text": "Эклогитовые ступеньки"
+      },
+      "tile.metamorphic_stone_wall.eclogite.name": {
+        "en_sha256": "dae41f7b2ed3cb38575376c32f34530ba8db236117abd23f8b796871fdafc91c",
+        "ru_sha256": "d3a172ea3dde42c224e7bdafbe5cf7004843dcf7d2b6c87d3c2e5ff75f5ce79b",
+        "text": "Эклогитовая стена"
+      },
+      "tile.sedimentary_gravel.chalk.name": {
+        "en_sha256": "c1470ec0b2d25bdbb5c16131d215c55d494b75532f1bff9988b62d0e2b2b9b3b",
+        "ru_sha256": "dafba7eb9cd3d0fe3c6a853af83e8ec602a957b986580a5aad9aa8184ac020a1",
+        "text": "Меловой гравий"
+      },
+      "tile.sedimentary_overgrown.chalk.name": {
+        "en_sha256": "90daf3e705b3d020c5d8cc9cae43cb752f13b60bc3d5eb53e15bc47cb12e7364",
+        "ru_sha256": "16c7404b9364a0ab91d780f2f18862e9bca3d52747e088c2c86169887f8509e5",
+        "text": "Меловой заросший камень"
+      },
+      "tile.sedimentary_overgrown_snowed.chalk.name": {
+        "en_sha256": "d55974885e4593f2f620ffb59c7cf6652a0acf492f7d68370171763f1384a814",
+        "ru_sha256": "1a336a0a633fa60bb7ba10d36315ede074c019be56a50388ddd4228e0eae8cd4",
+        "text": "Снежный меловой заросший камень"
+      },
+      "tile.sedimentary_sand.chalk.name": {
+        "en_sha256": "968c126d323690450a76162c54c0b56359b8bc8d0d316152a6eaf6791deadc68",
+        "ru_sha256": "fcd433b804acfc22d68d92259db898d60eb9668c1a150f7191523657c1f0467d",
+        "text": "Меловой песок"
+      },
+      "tile.sedimentary_stone_mossy.greywacke.name": {
+        "en_sha256": "e7632df8fb36b3ee8c202490e8bf45d829228647b3b2a0d8819a68658ece41f9",
+        "ru_sha256": "8c32a57b4190e021342b0b5557e8777e3ff4b6bef57a38d333c763c16de2fc6d",
+        "text": "Замшелая граувакка"
+      }
+    }
+  }
+}
