@@ -89,7 +89,7 @@ def test_unapproved_target_is_not_written(tmp_path, minutes):
         (b"simplebackups", b"other"),
         (b"[extra]", b"timer = 360"),
         (b"[extra]", b"[extra]\ntimer = 1440"),
-        (b"[extra]", b"#" + b"x" * 65536),
+        pytest.param(b"[extra]", b"#" + b"x" * 65536, id="oversized-file"),
     ],
 )
 def test_unexpected_settings_rejected(tmp_path, old, new):
