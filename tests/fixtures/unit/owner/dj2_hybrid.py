@@ -38,7 +38,7 @@ def hybrid_job_fixture(tmp_path, monkeypatch):
         captures=[],
         reply=CONFIRMED,
         running=True,
-        now=datetime(2026, 11, 23, 1, tzinfo=UTC),
+        now=datetime(2026, 11, 23, 3, tzinfo=UTC),
         step=timedelta(minutes=30),
     )
 

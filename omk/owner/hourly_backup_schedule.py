@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta, timezone
 HOUR = timedelta(hours=1)
 MOSCOW = timezone(timedelta(hours=3))
 DAILY_HOUR = 4
+HYBRID_DAILY_HOUR = 6
 MINECRAFT_STYLE = re.compile(r"§[0-9a-fk-or]", re.IGNORECASE)
 EVENT = re.compile(
     r"(?P<time>\S+) \[[^\]]+\] \[Server thread/INFO\] "
@@ -52,12 +53,12 @@ def had_players(boundary, logs, online):
 
 
 def hybrid_boundaries(when: datetime) -> tuple[datetime, datetime]:
-    """Return the latest elapsed half-hour and 04:00 Moscow cutoffs in UTC."""
+    """Return the latest elapsed half-hour and 06:00 Moscow cutoffs in UTC."""
     local = when.astimezone(MOSCOW)
     slot = local.replace(
         minute=30 if local.minute >= 30 else 0, second=0, microsecond=0
     )
-    daily = slot.replace(hour=DAILY_HOUR, minute=0)
+    daily = slot.replace(hour=HYBRID_DAILY_HOUR, minute=0)
     if slot < daily:
         daily -= timedelta(days=1)
     return slot.astimezone(UTC), daily.astimezone(UTC)
