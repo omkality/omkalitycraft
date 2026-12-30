@@ -14,7 +14,7 @@ JAR = "UniversalTweaks-1.12.2-1.20.0.jar"
 JAR_SHA256 = "0b94bea35ce762c1f9066695ddafea0091afc7696bdc310f77b5d2fa7139a13c"
 GENERAL = "Universal Tweaks - General.cfg"
 TWEAKS = "Universal Tweaks - Tweaks.cfg"
-CAPS = {b"70", b"140", b"210"}
+CAPS = {b"70", b"140", b"170", b"210"}
 TOGGLE = b'B:"[1] Spawn Caps Toggle"'
 MONSTER = b'I:"[2] Monster Cap"'
 # UT installs all four EnumCreatureType limits together. Never activate a
@@ -99,9 +99,9 @@ def _write(path: Path, data: bytes) -> None:
 
 def configure_spawns(root: Path, *, apply: bool = False) -> dict:
     """Review a stopped server and optionally replace only the two managed values."""
-    cap = os.environ.get(ENV, "210").encode()
+    cap = os.environ.get(ENV, "170").encode()
     if cap not in CAPS:
-        raise ValueError(f"{ENV} must be 70, 140 or 210")
+        raise ValueError(f"{ENV} must be 70, 140, 170 or 210")
     for folder in (root, root / "mods", root / "config"):
         if not folder.is_dir() or folder.resolve() != folder.absolute():
             raise ValueError("Expected unlinked server directories")
