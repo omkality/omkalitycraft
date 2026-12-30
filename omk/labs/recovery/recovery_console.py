@@ -198,7 +198,17 @@ def _exchange(config, password, text, *, timeout):
     ):
         raise ConsoleError("Invalid recovery console credential")
     deadline = time.monotonic() + timeout
-    with socket.create_connection((config.host, config.port), timeout=3) as stream:
+    address = (config.host, config.port)
+    try:
+        connection = socket.create_connection(address, timeout=3)
+    except ConnectionRefusedError, ConnectionResetError, TimeoutError:
+        # Only a transient connect failure, before auth or any command was sent.
+        # Neither an ambiguous broadcast nor a world save may be repeated.
+        if text not in BACKUP_CHAT.values() or deadline - time.monotonic() < 3.5:
+            raise
+        time.sleep(0.25)
+        connection = socket.create_connection(address, timeout=3)
+    with connection as stream:
         stream.sendall(_packet(1, 3, password))
         for _ in range(3):
             number, kind, _ = _receive(stream, deadline)

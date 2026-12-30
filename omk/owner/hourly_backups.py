@@ -18,7 +18,7 @@ from omk.backups.backup_archive import MAX_MANIFEST_BYTES, regular_file
 from omk.backups.backup_store import BackupPolicy, BackupStore, _json_read, _lock
 from omk.backups.stopped_world_backup import inventory
 from omk.deployment import ingress
-from omk.labs.recovery.recovery_console import BACKUP_CHAT, command, online_players
+from omk.labs.recovery.recovery_console import command, online_players
 from omk.owner import (
     admin_backups as backups,
     admin_maintenance as maintenance,
@@ -26,6 +26,7 @@ from omk.owner import (
 from omk.owner.admin import AdminError, _read_json, _write_private, load_operator_config
 from omk.owner.dj2_hybrid import HybridSlot
 from omk.owner.dj2_save import DJ2_SAVE_COMMAND, DJ2_SAVE_TIMEOUT, confirm_dj2_save
+from omk.owner.forge_backup_log import notify_forge
 from omk.owner.hourly_backup_schedule import (
     HOUR,
     MOSCOW,
@@ -223,11 +224,6 @@ def _package(world, folder, stage, verify_source, *, read_input=inventory, plan=
         return publish_zip(pending)
 
 
-def _notify(send, state):
-    with contextlib.suppress(RuntimeError, OSError, ValueError):
-        send(BACKUP_CHAT[state])
-
-
 def _capture(send, world, folder, stage, verify_source, *, plan=None):
     stage("saving")
     confirm_dj2_save(send(DJ2_SAVE_COMMAND))
@@ -350,9 +346,9 @@ def run(config, server, *, manual=False, hybrid=False):
             if reason in ("idle", "duplicate", "duplicate_half"):
                 stage(reason)
                 return
-            _notify(send, "started")
-            announced = True
             world = _world_path(target)
+            notify_forge(send, "started", world.parent)
+            announced = True
 
             started = time.time()
             try:
@@ -373,14 +369,14 @@ def run(config, server, *, manual=False, hybrid=False):
         if not isinstance(error, backups.OwnerBusy):
             _write(config, status, "failed", step=checkpoint)
         if announced:
-            _notify(send, "failed")
+            notify_forge(send, "failed", world.parent)
         print(
             f"Hourly world backup failed during {checkpoint} ({type(error).__name__})",
             file=sys.stderr,
         )
         return False
     if announced:
-        _notify(send, "complete")
+        notify_forge(send, "complete", world.parent)
     return result if manual else True
 
 
