@@ -10,7 +10,7 @@ from pathlib import Path
 
 from omk.backups.backup_store import _sync_directory, read_snapshot_manifest
 from omk.owner.admin import AdminError, OperatorConfig, _read_json, _write_private
-from omk.owner.hourly_backup_schedule import hybrid_boundaries
+from omk.owner.hourly_backup_schedule import MOSCOW, hybrid_boundaries
 from omk.shared.fs import regular
 
 
@@ -110,7 +110,13 @@ class HybridSlot:
     ) -> None:
         """Confirm each destination separately, with the daily ZIP first when due."""
         failed = []
-        if not self.daily or self.daily < self.cutoff:
+        # Credit the previous 04:00 policy for its calendar day. Moving
+        # the cutoff must not publish a second ZIP or rotate one extra ID.
+        if (
+            not self.daily
+            or self.daily.astimezone(MOSCOW).date()
+            < self.cutoff.astimezone(MOSCOW).date()
+        ):
             try:
                 result = create_zip()
                 self._record(

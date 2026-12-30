@@ -493,7 +493,7 @@ def overview(config, server):
     hybrid = server == "dj2" and (folder / "hybrid.json").is_file()
     lines = [
         "Резервные копии мира",
-        "Restic каждые 30 минут. Ежедневный ZIP к 04:00 МСК."
+        "Restic каждые 30 минут. Ежедневный ZIP к 06:00 МСК."
         if hybrid
         else "После каждого часа с игроками. Ежедневная копия к 04:00 МСК.",
         "",

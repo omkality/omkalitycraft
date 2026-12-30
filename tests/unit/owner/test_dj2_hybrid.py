@@ -21,10 +21,10 @@ from tests.fixtures.unit.owner.dj2_hybrid import (  # noqa: F401
 def test_cutoffs_cover_moscow_midnight_and_a_delayed_morning():
     slot, daily = hybrid_boundaries(datetime.fromisoformat("2026-03-04T00:31:25+03:00"))
     assert slot == datetime(2026, 3, 3, 21, 30, tzinfo=UTC)
-    assert daily == datetime(2026, 3, 3, 1, tzinfo=UTC)
+    assert daily == datetime(2026, 3, 3, 3, tzinfo=UTC)
     slot, daily = hybrid_boundaries(datetime.fromisoformat("2026-03-04T12:06:42+03:00"))
     assert slot == datetime(2026, 3, 4, 9, tzinfo=UTC)
-    assert daily == datetime(2026, 3, 4, 1, tzinfo=UTC)
+    assert daily == datetime(2026, 3, 4, 3, tzinfo=UTC)
 
 
 def test_one_confirmed_save_per_slot_and_one_daily_zip(hybrid_job):
@@ -301,3 +301,37 @@ def test_mirror_preparation_error_does_not_discard_local_copy(hybrid_job):
     report = hourly.overview(job.settings, "dj2")
     assert "Не удалось подготовить зеркало Restic для Windows" in report
     assert "Передача Restic на Windows ещё не подтверждена" in report
+
+
+def test_six_in_moscow_is_a_single_save_across_both_formats(hybrid_job):
+    job = hybrid_job
+    before = datetime.fromisoformat("2026-03-04T05:59:59+03:00")
+    after = before + timedelta(seconds=1)
+    assert hybrid_boundaries(before)[1] == after - timedelta(days=1)
+    assert hybrid_boundaries(after)[1] == after
+    job.now -= job.step
+    assert job.run()
+    assert len(hourly._exports(job.folder)) == 1
+    job.now += job.step
+    assert job.run()
+    assert job.run() is None
+    assert len(hourly._exports(job.folder)) == len(job.captures) == 2
+    assert job.calls.count("save-all flush") == 2
+    assert "06:00 МСК" in hourly.overview(job.settings, "dj2")
+
+
+def test_four_to_six_transition_keeps_existing_daily_archive(hybrid_job):
+    job = hybrid_job
+    assert job.run()
+    archive = job.read("latest.json")
+    record = job.read("hybrid.json")
+    record["daily"] = (job.now - timedelta(hours=2)).isoformat()
+    hourly._write(job.settings, job.folder / "hybrid.json", **record)
+    job.now += job.step
+    assert job.run()
+    assert job.read("latest.json") == archive
+    job.now += timedelta(days=1)
+    assert job.run()
+    assert len(hourly._exports(job.folder)) == 2
+    assert job.read("latest.json") != archive
+    assert len(job.captures) == 3
