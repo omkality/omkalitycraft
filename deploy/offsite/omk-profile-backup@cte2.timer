@@ -1,0 +1,11 @@
+[Unit]
+Description=OmkalityCraft half-hourly cte2 snapshot
+
+[Timer]
+OnCalendar=*-*-* *:10,40:00 UTC
+AccuracySec=1s
+Persistent=true
+Unit=omk-profile-backup@cte2.service
+
+[Install]
+WantedBy=timers.target

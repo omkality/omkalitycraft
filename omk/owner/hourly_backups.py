@@ -231,6 +231,11 @@ def _notify(send, state):
 def _capture(send, world, folder, stage, verify_source, *, plan=None):
     stage("saving")
     confirm_dj2_save(send(DJ2_SAVE_COMMAND))
+    return copy_stable(world, folder, stage, verify_source, plan=plan)
+
+
+def copy_stable(world, folder, stage, verify_source, *, plan=None):
+    """Retry unstable reads without resending the save command."""
     # Only the unpublished file capture can be retried, never the game command.
     for delay in (*WORLD_RETRY_DELAYS, None):
         try:
@@ -410,25 +415,55 @@ def _exports(folder):
     return sorted(result, key=lambda row: row["sequence"])
 
 
+def export_profiles(config, server, request, output):
+    """Expose additional profiles only through the explicitly enabled SSH action."""
+    if server != "dj2":
+        raise ValueError("Invalid export entry point")
+    if request.startswith("profile "):
+        _, profile, request = request.split(" ", 2)
+        if profile not in ("cte2", "horizon"):
+            raise ValueError("Invalid export profile")
+        from omk.owner import native_daily  # noqa: PLC0415
+
+        _export(config, profile, request, output, native=native_daily)
+        return
+    export(config, server, request, output)
+
+
 def export(config, server, request, output):
     """Expose verified ZIPs and the restricted DJ2 mirror to the sync key."""
-    if server == "dj2" and request.startswith("restic-"):
+    if server != "dj2" and request.startswith("restic-"):
+        raise ValueError("This entry point only exports the DJ2 mirror")
+    _export(config, server, request, output)
+
+
+def _export(config, server, request, output, *, native=None):
+    folder = _path(config, server)
+
+    def listing():
+        if native is None:
+            return _exports(folder)
+        return native.listing(config, server, folder)
+
+    if (server == "dj2" or native is not None) and request.startswith("restic-"):
         from omk.backups.dj2_mirror import export as mirror_export  # noqa: PLC0415
 
         mirror_export(_path(config, server) / "restic", request, output)
         return
     verb, _, argument = request.partition(" ")
     if request == "list":
-        output.write((json.dumps(_exports(_path(config, server))) + "\n").encode())
+        output.write((json.dumps(listing()) + "\n").encode())
         return
     snapshot, _, digest = argument.partition(" ")
     if verb not in {"get", *TRANSFER} or not re.fullmatch(SNAPSHOT, snapshot):
         raise ValueError("Unsupported backup sync request")
-    folder = _path(config, server)
-    rows = {row["snapshot"]: row for row in _exports(folder)}
+    rows = {row["snapshot"]: row for row in listing()}
     if snapshot not in rows:
         raise ValueError("Snapshot is no longer retained")
     if verb == "get" and not digest:
+        if native is not None:
+            native.download(config, server, folder, snapshot, output)
+            return
         with (folder / "store" / snapshot / "archive.zip").open("rb") as stream:
             shutil.copyfileobj(stream, output, length=1024**2)
     elif verb in TRANSFER and digest == rows[snapshot]["sha256"]:
@@ -490,10 +525,17 @@ def overview(config, server):
     latest = _read(config, folder / "latest.json")
     transfer = _read(config, folder / "transfer.json")
     received = _read(config, folder / "received.json")
-    hybrid = server == "dj2" and (folder / "hybrid.json").is_file()
+    hybrid = (folder / "hybrid.json").is_file()
+    native = server in ("cte2", "horizon") and hybrid
     lines = [
         "Резервные копии мира",
-        "Restic каждые 30 минут. Ежедневный ZIP к 06:00 МСК."
+        (
+            "Restic каждые 30 минут. Ежедневный ZIP к 06:20 МСК."
+            if server == "horizon"
+            else "Restic каждые 30 минут. Ежедневный ZIP создаёт сама игра."
+        )
+        if native
+        else "Restic каждые 30 минут. Ежедневный ZIP к 06:00 МСК."
         if hybrid
         else "После каждого часа с игроками. Ежедневная копия к 04:00 МСК.",
         "",
@@ -506,7 +548,14 @@ def overview(config, server):
     if hybrid:
         lines += _hybrid_overview(config, folder)
         lines.append("Архивы ZIP")
-    if latest:
+    if native:
+        catalog = _read(config, folder / "native-daily.json")
+        lines.append(f"Штатных ZIP проверено — {len(catalog.get('files', {}))}")
+        if server == "horizon" and latest:
+            lines.append("Последний ZIP по расписанию · " + _moscow(latest["time"]))
+        if catalog.get("rejected"):
+            lines.append(f"Не прошли проверку — {catalog['rejected']}")
+    elif latest:
         kind = {
             "daily": "Ежедневная",
             "activity": "После игровой активности",
@@ -520,22 +569,20 @@ def overview(config, server):
     lines.append("")
     if transfer:
         lines.append(_moscow(transfer["time"]) + "  " + TRANSFER[transfer["stage"]])
+    destination = LOCAL_PATH + (
+        "\\dj2\\hourly\\" + server if native else "\\" + server + "\\hourly"
+    )
     if received:
         lines += [
             "Последняя копия на Windows · " + _moscow(received["time"]),
-            LOCAL_PATH
-            + "\\"
-            + server
-            + "\\hourly\\"
-            + received["snapshot"]
-            + "\\archive.zip",
+            destination + "\\" + received["snapshot"] + "\\archive.zip",
         ]
     else:
         lines += [
             "Ожидаем первый ZIP на Windows"
             if hybrid
             else "Ожидаем первую почасовую копию на Windows",
-            LOCAL_PATH + "\\" + server + "\\hourly",
+            destination,
         ]
     return "\n".join(lines)
 
@@ -545,7 +592,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--server", required=True)
-    parser.add_argument("action", choices=("run", "hybrid", "export", "attest-native"))
+    parser.add_argument(
+        "action",
+        choices=("run", "hybrid", "export", "export-profiles", "attest-native"),
+    )
     args = parser.parse_args()
     config = load_operator_config(args.config)
     if args.action == "attest-native":
@@ -557,13 +607,18 @@ def main():
                 f"Native archives with failed verification: {failures}", file=sys.stderr
             )
         return int(bool(failures))
+    if args.action == "hybrid" and args.server in ("cte2", "horizon"):
+        from omk.owner import native_hybrid  # noqa: PLC0415
+
+        return int(not native_hybrid.run(config, args.server))
     if args.action in {"run", "hybrid"}:
         return int(run(config, args.server, hybrid=args.action == "hybrid") is False)
     raw = sys.stdin.readline(192)
     if not raw.endswith("\n") or sys.stdin.read(1):
         return 2
     try:
-        export(config, args.server, raw.removesuffix("\n"), sys.stdout.buffer)
+        send = export_profiles if args.action == "export-profiles" else export
+        send(config, args.server, raw.removesuffix("\n"), sys.stdout.buffer)
     except ValueError, RuntimeError, OSError, KeyError:
         print("Backup sync request could not be completed", file=sys.stderr)
         return 1

@@ -174,24 +174,33 @@ def _simple_backups(config, server):
     return output + "\n\n" + "\n".join(rows)
 
 
+def _backup_status(config, server):
+    endpoint = config.game_consoles.get(server)
+    if (
+        server in ("cte2", "horizon")
+        and (config.private / "hourly-backups" / server / "hybrid.json").is_file()
+    ):
+        from omk.owner.hourly_backups import overview  # noqa: PLC0415
+
+        return overview(config, server)
+    if is_pumpkin(endpoint) or is_horizon(endpoint):
+        entries = owner_backups.inventory(config, server)
+        return (
+            "\n".join(f"{row.clock} · {row.bytes / 1024**2:.1f} МиБ" for row in entries)
+            or "Готовых архивов пока нет."
+        )
+    if server in config.game_consoles:
+        return _simple_backups(config, server)
+    from omk.owner.hourly_backups import overview  # noqa: PLC0415
+
+    return overview(config, server)
+
+
 def _view(config, action, server):
     if action == "mirrors":
         return owner_mirrors.mirror_status(config)
     if action == "backup-status":
-        endpoint = config.game_consoles.get(server)
-        if is_pumpkin(endpoint) or is_horizon(endpoint):
-            entries = owner_backups.inventory(config, server)
-            return (
-                "\n".join(
-                    f"{row.clock} · {row.bytes / 1024**2:.1f} МиБ" for row in entries
-                )
-                or "Готовых архивов пока нет."
-            )
-        if server in config.game_consoles:
-            return _simple_backups(config, server)
-        from omk.owner.hourly_backups import overview  # noqa: PLC0415
-
-        return overview(config, server)
+        return _backup_status(config, server)
     if action == "player-names" and config.auth_origin is not None:
         names, banned = _project_members(config)
         return _nickname_list(names.union(banned.values()))

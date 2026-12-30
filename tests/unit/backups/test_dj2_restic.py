@@ -491,3 +491,12 @@ def test_initial_correction_requires_matching_clean_repo(dj2_repository, reason)
         )
     assert dj.initialize(lab.folder)["keep"] == 337
     assert "forget" not in lab.calls
+
+
+def test_profile_switch_refused_even_before_first_snapshot(dj2_repository):
+    lab = dj2_repository
+    assert dj.initialize(lab.folder, profile="horizon")["profile"] == "horizon"
+    for other in ("cte2", "dj2", "other"):
+        with pytest.raises(ValueError):
+            dj.initialize(lab.folder, profile=other)
+    assert "backup" not in lab.calls and "forget" not in lab.calls

@@ -1,11 +1,11 @@
-"""One DJ2 save feeds two independently confirmed backup histories."""
+"""Fence a scheduled save and confirm the configured backup histories."""
 
 import hashlib
 import re
 import sys
 import zipfile
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from omk.backups.backup_store import _sync_directory, read_snapshot_manifest
@@ -53,10 +53,17 @@ def publish_restic(folder: Path, source: Path, files: dict) -> dict:
 class HybridSlot:
     """Track a single scheduled attempt under the existing owner lock."""
 
-    def __init__(self, config: OperatorConfig, folder: Path, now: datetime):
+    def __init__(
+        self, config: OperatorConfig, folder: Path, now: datetime, *, profile="dj2"
+    ):
+        if profile not in ("dj2", "cte2", "horizon"):
+            raise AdminError("Unsupported backup profile")
+        self.profile = profile
         self.config = config
         self.folder = folder
-        self.slot, self.cutoff = hybrid_boundaries(now)
+        offset = timedelta(minutes={"dj2": 0, "cte2": 10, "horizon": 20}[profile])
+        slot, cutoff = hybrid_boundaries(now - offset)
+        self.slot, self.cutoff = slot + offset, cutoff + offset
         self.daily: datetime | None = None
 
     def _record(self, filename: str, stage: str, **fields) -> None:
@@ -95,7 +102,9 @@ class HybridSlot:
                 return False
             if last["daily"]:
                 self.daily = datetime.fromisoformat(last["daily"])
-        elif _initial_zip(self.config, self.folder, self.cutoff):
+        elif self.profile == "dj2" and _initial_zip(
+            self.config, self.folder, self.cutoff
+        ):
             self.daily = self.cutoff
         self._checkpoint("started")
         return True
@@ -112,7 +121,7 @@ class HybridSlot:
         failed = []
         # Credit the previous 04:00 policy for its calendar day. Moving
         # the cutoff must not publish a second ZIP or rotate one extra ID.
-        if (
+        if self.profile != "cte2" and (
             not self.daily
             or self.daily.astimezone(MOSCOW).date()
             < self.cutoff.astimezone(MOSCOW).date()
@@ -132,11 +141,21 @@ class HybridSlot:
                 zipfile.BadZipFile,
             ) as exc:
                 failed.append("daily")
-                print(f"Daily DJ2 ZIP failed ({type(exc).__name__})", file=sys.stderr)
+                print(
+                    f"Daily {self.profile} ZIP failed ({type(exc).__name__})",
+                    file=sys.stderr,
+                )
         stage("restic")
         try:
             verify_source()
-            result = publish_restic(self.folder, snapshot, files)
+            if self.profile == "dj2":
+                result = publish_restic(self.folder, snapshot, files)
+            else:
+                from omk.backups.dj2_restic import publish  # noqa: PLC0415
+
+                result = publish(
+                    self.folder / "restic", snapshot, files, profile=self.profile
+                )
             self._record(
                 "restic-latest.json",
                 "complete",
@@ -149,9 +168,13 @@ class HybridSlot:
             )
         except (OSError, ValueError, RuntimeError, KeyError, ImportError) as exc:
             failed.append("restic")
-            print(f"DJ2 Restic failed ({type(exc).__name__})", file=sys.stderr)
+            print(
+                f"{self.profile} Restic failed ({type(exc).__name__})", file=sys.stderr
+            )
         if failed:
             self._checkpoint("failed")
             stage("both" if len(failed) == 2 else failed[0])
-            raise AdminError("Проверены не все запланированные копии DJ2")
+            raise AdminError(
+                f"Проверены не все запланированные копии {self.profile.upper()}"
+            )
         self._checkpoint("complete")
