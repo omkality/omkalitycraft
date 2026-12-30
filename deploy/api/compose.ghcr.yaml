@@ -1,0 +1,8 @@
+# Production overlay, applied after compose.yaml. Update both the reviewed
+# source revision and digest together when promoting another verified image.
+x-api-revision: 370bc1c17f693cc0e2f00672099f95020c668c51
+services:
+  api:
+    build: !reset null
+    image: ghcr.io/omkality/omkalitycraft-api@sha256:511c941f58a299f831b96a1b1f50b4250c0ca1fafdda455af55d14930333991c
+    platform: linux/amd64

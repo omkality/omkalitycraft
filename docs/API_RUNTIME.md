@@ -45,6 +45,10 @@ CPU/RAM/ротация валидируются Settings, но native-проце
 
 ## Compose API
 
+### Локальная сборка
+
+Для разработки достаточно [compose.yaml](../deploy/api/compose.yaml).
+На VPS используйте [два файла Compose](#обновление-api-на-vps).
 Из корня репозитория проверьте модель на примере:
 
 ```powershell
@@ -82,6 +86,65 @@ docker compose --env-file <api.env> -f deploy/api/compose.yaml up -d --build
   контейнера доступен на чтение, временные файлы пишутся в отдельный `tmpfs`.
   Выдайте UID 10001 права обхода и чтения каталога CDN до запуска.
 
+### Обновление API на VPS
+
+Подключите [compose.ghcr.yaml](../deploy/api/compose.ghcr.yaml) вторым файлом
+после `compose.yaml`. Он удаляет `build` через `!reset null` и задаёт
+образ для `linux/amd64` по digest. Публикация в GHCR и обновление VPS
+выполняются отдельно.
+
+1. Возьмите сводку [Publish API image](PACKAGES.md#образ-api) для текущего
+   проверенного `master`. Хеш входных данных сборки для коммитов `Tested master`
+   и `Image source` должен совпадать с `Inputs`. Для локальной сверки используйте
+   `fingerprint` из [scripts/ci/api_image.py](../scripts/ci/api_image.py).
+   Сверьте `x-api-revision` с `Image source` и `image` с `Image` из сводки.
+   В чистом checkout проверенной версии с полной историей выполните
+   `uv run python scripts/smoke_api_container.py --ghcr` до изменения рабочего стека.
+   При смене образа обновляйте оба поля вместе. Если уже работает нужный
+   образ, пересоздавать API не нужно.
+2. Сохраните приватную копию текущих файлов Compose и настроек, прежний образ
+   и способ его запуска. Оставьте прежними имя проекта, пути, тома, порт и
+   параметры окружения. Сверьте ответ `/health` и SHA-256 контрольного файла
+   из опубликованной сборки до переключения.
+3. В `API_ENV` укажите абсолютный путь к приватному env-файлу, в `API_PROJECT`
+   имя действующего проекта. Из корня репозитория проверьте конфигурацию
+   и загрузите только образ API.
+
+```sh
+compose_api() {
+  docker compose --env-file "$API_ENV" -p "$API_PROJECT" \
+    -f deploy/api/compose.yaml -f deploy/api/compose.ghcr.yaml "$@"
+}
+compose_api config --quiet && compose_api pull api
+```
+
+Если рабочая конфигурация использует дополнительные файлы Compose, сохраните
+их в команде после этих двух файлов. Проверьте итоговый `config` локально
+у оператора. Поле `build` должно отсутствовать, а `image` совпадать с закреплённой ссылкой.
+Не подключайте к проверочному контейнеру хранилище отчётов игроков.
+
+Если Compose не поддерживает `!reset` или загрузка не удалась, остановитесь
+до переключения. Проверьте digest загруженного образа и метку
+`org.opencontainers.image.revision`. При совпадении обновите только `api`.
+
+```sh
+compose_api up -d --no-build --no-deps --pull never api
+```
+
+Проверьте `RepoDigests` и ревизию образа запущенного контейнера.
+
+```sh
+container=$(compose_api ps -q api) &&
+running=$(docker inspect --type container --format '{{.Image}}' "$container") &&
+docker image inspect --format '{{json .RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$running"
+```
+
+На прежнем порту проверьте `/health` со статусом `ok`, доступность манифеста
+`/releases/<сборка>/<платформа>/manifest` и SHA-256 того же файла через API.
+При ошибке верните сохранённые настройки и прежний образ, запустите только
+`api` без сборки и повторите проверки. После успешного обновления
+[зарегистрируйте фактическую версию](../deploy/README.md#журнал-выкладок).
+
 ### Источники настроек
 
 | Потребитель | Настройки и порядок |
@@ -109,6 +172,13 @@ docker compose --env-file <api.env> -f deploy/api/compose.yaml up -d --build
 ```powershell
 uv run python scripts/smoke_api_container.py
 ```
+
+Для `compose.ghcr.yaml` стенд отдельно сверяет итоговую конфигурацию Compose
+с базовой. Он проверяет отсутствие `build`, формат ссылки с digest,
+платформу и сохранение настроек запуска. Обычный CI для этого не обращается к GHCR.
+В режиме `--ghcr` стенд сверяет входы сборки с `HEAD`, скачивает образ по
+digest, проверяет платформу и метки происхождения, запускает те же проверки
+на временных данных. После проверки общий образ остаётся в локальном кеше Docker.
 
 Стенд собирает закреплённый `deploy/api/Dockerfile`. Проверяет default в контейнере без
 публикации порта, затем настоящий Compose с новым loopback-портом, двумя workers,
