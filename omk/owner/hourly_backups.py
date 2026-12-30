@@ -24,6 +24,7 @@ from omk.owner import (
     admin_maintenance as maintenance,
 )
 from omk.owner.admin import AdminError, _read_json, _write_private, load_operator_config
+from omk.owner.dj2_hybrid import HybridSlot
 from omk.owner.dj2_save import DJ2_SAVE_COMMAND, DJ2_SAVE_TIMEOUT, confirm_dj2_save
 from omk.owner.hourly_backup_schedule import (
     HOUR,
@@ -48,6 +49,10 @@ STAGES = {
     "checking": "Проверяем состояние сервера",
     "idle": "Пропущено — за прошедший час никто не играл",
     "duplicate": "Копия за этот час уже готова",
+    "duplicate_half": "Копия за эти полчаса уже готова",
+    "daily": "Ежедневный ZIP",
+    "restic": "Полчасовая копия Restic",
+    "both": "Ежедневный ZIP и полчасовая копия Restic",
     "offline": "Пропущено — Minecraft остановлен",
     "saving": "Сохраняем мир в Minecraft",
     "copying": "Копируем файлы мира",
@@ -153,8 +158,8 @@ def _capture_snapshot(world, snapshot, read_input=inventory):
         files = read_input(world, **options)
         size = sum(row["bytes"] for row in files.values())
         required = size + 2 * MAX_MANIFEST_BYTES + len(files) * 2048
-        # At most a snapshot and a ZIP coexist here. The store gets its
-        # second ZIP copy only after the raw snapshot has been removed.
+        # Leave room for one ZIP next to the stable source. BackupStore checks
+        # its additional space before publishing, even if Restic still needs it.
         if required > POLICY.staging_bytes or (
             shutil.disk_usage(snapshot).free < 2 * required + POLICY.reserve_bytes
         ):
@@ -168,33 +173,54 @@ def _capture_snapshot(world, snapshot, read_input=inventory):
         raise WorldChanged("World file disappeared during snapshot capture") from error
 
 
-def _package(world, folder, stage, verify_source, *, read_input=inventory):
+def _compress(snapshot, pending, files):
+    with pending.open("xb") as output:
+        pending.chmod(0o600)
+        with zipfile.ZipFile(
+            output, "w", zipfile.ZIP_DEFLATED, compresslevel=1
+        ) as archive:
+            for name in sorted(files):
+                archive.write(snapshot / name, name)
+        output.flush()
+        os.fsync(output.fileno())
+
+
+@contextlib.contextmanager
+def _pending_zip(folder: Path) -> Generator[Path]:
     pending = folder / "incoming.zip"
-    # An interrupted run may leave this one private staging file. The owner
-    # lock is held throughout, and this file has never been published.
+    # Only this reserved, unpublished path can be left by an interrupted job.
     if pending.exists() or pending.is_symlink():
         regular_file(pending)
         pending.unlink()
-    stage("copying")
     try:
-        with _snapshot_directory(folder) as snapshot:
-            files = _capture_snapshot(world, snapshot, read_input)
-            verify_source()
-            with pending.open("xb") as output:
-                pending.chmod(0o600)
-                with zipfile.ZipFile(
-                    output, "w", zipfile.ZIP_DEFLATED, compresslevel=1
-                ) as archive:
-                    for name in sorted(files):
-                        archive.write(snapshot / name, name)
-                output.flush()
-                os.fsync(output.fileno())
+        yield pending
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def _package(world, folder, stage, verify_source, *, read_input=inventory, plan=None):
+    def publish_zip(pending):
         stage("verifying")
         verify_source()
         stage("publishing")
         return _store(folder, create=True).publish(pending, files)
-    finally:
-        pending.unlink(missing_ok=True)
+
+    def daily_zip():
+        with _pending_zip(folder) as pending:
+            _compress(snapshot, pending, files)
+            return publish_zip(pending)
+
+    stage("copying")
+    with contextlib.ExitStack() as stack:
+        with _snapshot_directory(folder) as snapshot:
+            files = _capture_snapshot(world, snapshot, read_input)
+            verify_source()
+            if plan is not None:
+                return plan.publish(snapshot, files, stage, verify_source, daily_zip)
+            pending = stack.enter_context(_pending_zip(folder))
+            _compress(snapshot, pending, files)
+        # Release the source before legacy ZIP-only publication.
+        return publish_zip(pending)
 
 
 def _notify(send, state):
@@ -202,13 +228,13 @@ def _notify(send, state):
         send(BACKUP_CHAT[state])
 
 
-def _capture(send, world, folder, stage, verify_source):
+def _capture(send, world, folder, stage, verify_source, *, plan=None):
     stage("saving")
     confirm_dj2_save(send(DJ2_SAVE_COMMAND))
     # Only the unpublished file capture can be retried, never the game command.
     for delay in (*WORLD_RETRY_DELAYS, None):
         try:
-            return _package(world, folder, stage, verify_source)
+            return _package(world, folder, stage, verify_source, plan=plan)
         except WorldChanged:
             if delay is None:
                 raise
@@ -254,9 +280,34 @@ def _wait_for_owner_lock(config) -> Generator[None]:
         yield
 
 
-def run(config, server, *, manual=False):
+def _source(config, server):
+    ingress.operations_clear(config, server)
+    backups.local_engine()
+    target = backups.target_for(config, server)
+    binding = maintenance.binding(config, server)
+    identity = maintenance.snapshot(target, binding)
+    if not identity["running"]:
+        return None
+
+    def verify_source():
+        if maintenance.snapshot(target, binding) != identity:
+            raise AdminError("Minecraft перезапущен во время копирования")
+
+    return target, verify_source
+
+
+def _reason(plan, manual, now, config, last, target, send):
+    if plan is not None:
+        return "hybrid" if plan.reserve() else "duplicate_half"
+    if manual:
+        return "manual"
+    return _scheduled_reason(now, _read(config, last), target, send)
+
+
+def run(config, server, *, manual=False, hybrid=False):
     """Run the scheduled policy or create one explicitly requested snapshot."""
-    now = datetime.now(UTC)
+    if hybrid and (server != "dj2" or manual):
+        raise AdminError("Hybrid backups require a scheduled DJ2 operation")
     folder = _path(config, server)
     status = folder / "run.json"
     last = folder / "latest.json"
@@ -273,14 +324,13 @@ def run(config, server, *, manual=False):
     try:
         with _wait_for_owner_lock(config):
             stage("checking")
-            ingress.operations_clear(config, server)
-            backups.local_engine()
-            target = backups.target_for(config, server)
-            binding = maintenance.binding(config, server)
-            identity = maintenance.snapshot(target, binding)
-            if not identity["running"]:
+            source = _source(config, server)
+            if source is None:
                 stage("offline")
                 return
+            target, verify_source = source
+            now = datetime.now(UTC)
+            plan = HybridSlot(config, folder, now) if hybrid else None
             endpoint, password = maintenance.credential(config, server)
 
             def send(text):
@@ -291,35 +341,28 @@ def run(config, server, *, manual=False):
                     timeout=DJ2_SAVE_TIMEOUT if text == DJ2_SAVE_COMMAND else 8,
                 )
 
-            reason = (
-                "manual"
-                if manual
-                else _scheduled_reason(now, _read(config, last), target, send)
-            )
-            if reason in ("idle", "duplicate"):
+            reason = _reason(plan, manual, now, config, last, target, send)
+            if reason in ("idle", "duplicate", "duplicate_half"):
                 stage(reason)
                 return
             _notify(send, "started")
             announced = True
             world = _world_path(target)
 
-            def verify_source():
-                if maintenance.snapshot(target, binding) != identity:
-                    raise AdminError("Minecraft перезапущен во время копирования")
-
             started = time.time()
             try:
-                result = _capture(send, world, folder, stage, verify_source)
+                result = _capture(send, world, folder, stage, verify_source, plan=plan)
             finally:
                 record_window(config, server, "hourly_backup", started, time.time())
-            _write(
-                config,
-                last,
-                "complete",
-                snapshot=result["id"],
-                slot=hour_end(now).isoformat(),
-                reason=reason,
-            )
+            if not hybrid:
+                _write(
+                    config,
+                    last,
+                    "complete",
+                    snapshot=result["id"],
+                    slot=hour_end(now).isoformat(),
+                    reason=reason,
+                )
             stage("complete")
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         if not isinstance(error, backups.OwnerBusy):
@@ -368,7 +411,12 @@ def _exports(folder):
 
 
 def export(config, server, request, output):
-    """Expose only the hourly snapshots and fixed acknowledgments to the sync key."""
+    """Expose verified ZIPs and the restricted DJ2 mirror to the sync key."""
+    if server == "dj2" and request.startswith("restic-"):
+        from omk.backups.dj2_mirror import export as mirror_export  # noqa: PLC0415
+
+        mirror_export(_path(config, server) / "restic", request, output)
+        return
     verb, _, argument = request.partition(" ")
     if request == "list":
         output.write((json.dumps(_exports(_path(config, server))) + "\n").encode())
@@ -397,6 +445,33 @@ def _moscow(value):
     )
 
 
+def _hybrid_overview(config, folder):
+    last = _read(config, folder / "restic-latest.json")
+    received = _read(config, folder / "restic" / "mirror-received.json")
+    lines = []
+    if last:
+        lines += [
+            "Restic на VPS · " + _moscow(last["time"]),
+            f"Сохранено снимков на VPS — {last['count']} · последний {last['snapshot'][:12]}",
+        ]
+        if not last.get("mirror_ready", False):
+            lines.append("Не удалось подготовить зеркало Restic для Windows")
+    else:
+        lines.append("На VPS ещё нет подтверждённой копии Restic")
+    if received and received.get("stage") == "complete":
+        lines.append(
+            "Последняя передача Restic на Windows · "
+            + _moscow(received["time"])
+            + " · "
+            + received["snapshot"][:12]
+        )
+        if last and received["snapshot"] != last["snapshot"]:
+            lines.append("Последний снимок Restic ещё не подтверждён на Windows")
+    else:
+        lines.append("Передача Restic на Windows ещё не подтверждена")
+    return [*lines, ""]
+
+
 def overview(config, server):
     """Show current, last successful server and last verified local backup state."""
     folder = _path(config, server)
@@ -406,9 +481,12 @@ def overview(config, server):
     latest = _read(config, folder / "latest.json")
     transfer = _read(config, folder / "transfer.json")
     received = _read(config, folder / "received.json")
+    hybrid = server == "dj2" and (folder / "hybrid.json").is_file()
     lines = [
         "Резервные копии мира",
-        "После каждого часа с игроками. Ежедневная копия к 04:00 МСК.",
+        "Restic каждые 30 минут. Ежедневный ZIP к 04:00 МСК."
+        if hybrid
+        else "После каждого часа с игроками. Ежедневная копия к 04:00 МСК.",
         "",
     ]
     if status:
@@ -416,6 +494,9 @@ def overview(config, server):
         if status["stage"] == "failed":
             stage += " · " + STAGES[status["step"]]
         lines.append(_moscow(status["time"]) + "  " + stage)
+    if hybrid:
+        lines += _hybrid_overview(config, folder)
+        lines.append("Архивы ZIP")
     if latest:
         kind = {
             "daily": "Ежедневная",
@@ -442,7 +523,9 @@ def overview(config, server):
         ]
     else:
         lines += [
-            "Ожидаем первую почасовую копию на Windows",
+            "Ожидаем первый ZIP на Windows"
+            if hybrid
+            else "Ожидаем первую почасовую копию на Windows",
             LOCAL_PATH + "\\" + server + "\\hourly",
         ]
     return "\n".join(lines)
@@ -453,7 +536,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--server", required=True)
-    parser.add_argument("action", choices=("run", "export", "attest-native"))
+    parser.add_argument("action", choices=("run", "hybrid", "export", "attest-native"))
     args = parser.parse_args()
     config = load_operator_config(args.config)
     if args.action == "attest-native":
@@ -465,8 +548,8 @@ def main():
                 f"Native archives with failed verification: {failures}", file=sys.stderr
             )
         return int(bool(failures))
-    if args.action == "run":
-        return int(run(config, args.server) is False)
+    if args.action in {"run", "hybrid"}:
+        return int(run(config, args.server, hybrid=args.action == "hybrid") is False)
     raw = sys.stdin.readline(192)
     if not raw.endswith("\n") or sys.stdin.read(1):
         return 2
