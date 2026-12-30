@@ -63,8 +63,9 @@ views {
     alt {
       when 'DJ2' {
         project.control.backup -> project.control.forge 'Запрашивает сохранение мира'
-        project.control.forge -> project.dj2 'Объявляет начало в чате и сохраняет мир через RCON'
-        project.control.backup -> project.worlds 'Копирует и проверяет снимок'
+        project.control.forge -> project.dj2 'Объявляет начало в чате и один раз запрашивает сохранение через RCON'
+        project.dj2 -> project.control.forge 'DJ2Fix подтверждает сохранение в основном потоке'
+        project.control.backup -> project.worlds 'Копирует и проверяет снимок. При изменении файлов повторяет только чтение'
         project.control.backup -> project.control.forge 'Передаёт результат копирования для чата DJ2'
       }
       else 'CTE2' {

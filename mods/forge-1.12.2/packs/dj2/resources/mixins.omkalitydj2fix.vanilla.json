@@ -7,7 +7,7 @@
     "VanillaPistonMixin", "VanillaLiquidMixin", "VanillaMixingMixin", "VanillaBedMixin",
     "VanillaPlayerDisconnectMixin", "VanillaNetherPortalMixin", "PortalTransferMixin",
     "VanillaPublicChatMixin", "VanillaChatCommandsMixin",
-    "VanillaActionEditsMixin", "VanillaActivationMixin", "WorkbenchHotbarMixin", "EndermanSpawnMixin"
+    "VanillaActionEditsMixin", "VanillaActivationMixin", "WorkbenchHotbarMixin", "EndermanSpawnMixin", "IceikaSpawnMixin"
   ],
   "injectors": {"defaultRequire": 1}
 }

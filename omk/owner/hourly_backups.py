@@ -24,6 +24,7 @@ from omk.owner import (
     admin_maintenance as maintenance,
 )
 from omk.owner.admin import AdminError, _read_json, _write_private, load_operator_config
+from omk.owner.dj2_save import DJ2_SAVE_COMMAND, DJ2_SAVE_TIMEOUT, confirm_dj2_save
 from omk.owner.hourly_backup_schedule import (
     HOUR,
     MOSCOW,
@@ -202,11 +203,10 @@ def _notify(send, state):
 
 
 def _capture(send, world, folder, stage, verify_source):
+    stage("saving")
+    confirm_dj2_save(send(DJ2_SAVE_COMMAND))
+    # Only the unpublished file capture can be retried, never the game command.
     for delay in (*WORLD_RETRY_DELAYS, None):
-        stage("saving")
-        flushed = send("save-all flush")
-        if "Flushing completed" not in flushed or "Saved the world" not in flushed:
-            raise AdminError("Minecraft did not confirm the world save")
         try:
             return _package(world, folder, stage, verify_source)
         except WorldChanged:
@@ -288,7 +288,7 @@ def run(config, server, *, manual=False):
                     endpoint,
                     password,
                     text,
-                    timeout=30 if text == "save-all flush" else 8,
+                    timeout=DJ2_SAVE_TIMEOUT if text == DJ2_SAVE_COMMAND else 8,
                 )
 
             reason = (
