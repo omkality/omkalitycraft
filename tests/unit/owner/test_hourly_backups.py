@@ -120,12 +120,13 @@ def test_backup_announces_start_and_result_and_exports_only_verified_archives(
     "reply",
     [
         TimeoutError(),
+        ConsoleError("private-test-error"),
         SAVED,
         "Saving failed: error\n" + CONFIRMED,
         "Flushing completedOMK_DJ2_SAVE_V1 main_thread=true",
     ],
 )
-def test_unconfirmed_save_never_retries_or_starts_copy(monkeypatch, reply):
+def test_unconfirmed_save_never_retries_or_starts_copy(monkeypatch, reply, capsys):
     send = Mock(side_effect=[reply])
     package = Mock(side_effect=AssertionError("unconfirmed save must not be copied"))
     monkeypatch.setattr(hourly, "_package", package)
@@ -137,6 +138,12 @@ def test_unconfirmed_save_never_retries_or_starts_copy(monkeypatch, reply):
     send.assert_called_once_with("save-all flush")
     assert stages == ["saving"]
     package.assert_not_called()
+    expected = (
+        "RCON exchange failed"
+        if isinstance(reply, Exception)
+        else "DJ2Fix receipt invalid"
+    )
+    assert capsys.readouterr().err.strip() == f"DJ2 backup save: {expected}"
 
 
 def test_changes_during_snapshot_cannot_publish_or_replace_an_existing_copy(

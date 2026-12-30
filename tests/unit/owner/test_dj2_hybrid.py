@@ -10,12 +10,14 @@ from unittest.mock import Mock
 
 import pytest
 
+from omk.labs.recovery import recovery_console as console
 from omk.owner import hourly_backups as hourly
 from omk.owner.hourly_backup_schedule import hybrid_boundaries
 from tests.fixtures.unit.owner.dj2_hybrid import (  # noqa: F401
     CONFIRMED,
     hybrid_job_fixture,
 )
+from tests.fixtures.unit.worlds.recovery_console import handshake_fixture  # noqa: F401
 
 
 def test_cutoffs_cover_moscow_midnight_and_a_delayed_morning():
@@ -122,6 +124,28 @@ def test_one_backend_can_fail_independently(
     job.now += job.step
     assert job.run()
     assert len(hourly._exports(job.folder)) == 1
+    assert job.read("restic-latest.json")["slot"] == job.now.isoformat()
+
+
+def test_dj2_early_disconnect_still_captures_once(hybrid_job, handshake, monkeypatch):
+    job = hybrid_job
+    responses, peers = handshake
+    ready = console._packet(1, 2, "")
+    end = console._packet(3, 0, "")
+    # One connection for each announcement, two for the save (the first drops).
+    notice = ready + console._packet(2, 0, "") + end
+    responses.extend(
+        [notice, b"", ready + console._packet(2, 0, CONFIRMED) + end, notice]
+    )
+    config = console.ConsoleConfig(25665, "test.json")
+    monkeypatch.setattr(
+        hourly.maintenance, "credential", lambda *_: (config, "fixture-password")
+    )
+    monkeypatch.setattr(hourly, "command", console.command)
+    assert job.run() is True
+    assert job.run() is None
+    assert len(peers) == 4 and not responses
+    assert job.captures == [b"fixture"] and len(hourly._exports(job.folder)) == 1
     assert job.read("restic-latest.json")["slot"] == job.now.isoformat()
 
 
