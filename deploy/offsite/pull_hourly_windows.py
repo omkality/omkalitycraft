@@ -1,4 +1,4 @@
-"""Download verified hourly world archives using the export-only SSH identity."""
+"""Download verified ZIP archives and encrypted Restic objects over restricted SSH."""
 
 import argparse
 import contextlib
@@ -6,7 +6,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -157,6 +160,276 @@ def sync(args, previous):
     return [row["snapshot"] for row in rows if row["snapshot"] in acked]
 
 
+# This script is copied to Windows as a standalone file. No Restic password or
+# Python packages from the owner backend are installed on the receiving computer.
+MEMBER = re.compile(
+    r"(?:keys|index|snapshots)/[0-9a-f]{64}|data/([0-9a-f]{2})/\1[0-9a-f]{62}"
+)
+LIMIT = 8 * 1024**2
+FAILURES = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
+
+
+def _head(args):
+    generation = _remote(args, "restic-head").decode("ascii").removesuffix("\n")
+    if not SHA256.fullmatch(generation):
+        raise ValueError("Invalid Restic generation")
+    return generation
+
+
+def _member(name, row):
+    if name != "config" and not MEMBER.fullmatch(name):
+        raise ValueError("Invalid Restic object name")
+    if (
+        not isinstance(row, dict)
+        or set(row) != {"bytes", "sha256"}
+        or type(row["bytes"]) is not int
+        or not 0 < row["bytes"] <= 1024**3
+        or not SHA256.fullmatch(row["sha256"])
+        or (name != "config" and name.split("/")[-1] != row["sha256"])
+    ):
+        raise ValueError("Invalid Restic object metadata")
+
+
+def _manifest(raw, generation):
+    if len(raw) > LIMIT or hashlib.sha256(raw).hexdigest() != generation:
+        raise ValueError("Invalid Restic generation digest")
+    data = json.loads(raw)
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"files", "snapshot", "schema"}
+        or data["schema"] != 1
+    ):
+        raise ValueError("Unknown Restic mirror schema")
+    files = data["files"]
+    if not isinstance(files, dict) or not 0 < len(files) <= 16_384:
+        raise ValueError("Invalid Restic object count")
+    for name, row in files.items():
+        _member(name, row)
+    if (
+        not SHA256.fullmatch(data["snapshot"])
+        or "snapshots/" + data["snapshot"] not in files
+        or {name.split("/")[0] for name in files}
+        != {"config", "keys", "data", "index", "snapshots"}
+        or sum(r["bytes"] for r in files.values()) > 128 * 1024**3
+    ):
+        raise ValueError("Invalid Restic inventory")
+    return files
+
+
+def _atomic(path, raw):
+    _not_link(path)
+    fd, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def _object(folder, name):
+    path = folder / "repo" / name
+    for part in (path, *path.parents):
+        _not_link(part)
+    return path
+
+
+def _matches(path, row):
+    if not path.is_file() or path.stat().st_size != row["bytes"]:
+        return False
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest() == row["sha256"]
+
+
+def _receive(args, folder, name, row, sources):
+    path = _object(folder, name)
+    if _matches(path, row):
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # A killed SSH process must not leave a partial pack inside the repo.
+    tmp = folder / "transfer.incoming"
+    _not_link(tmp)
+    tmp.unlink(missing_ok=True)
+    try:
+        with tmp.open("xb") as stream:
+            for previous, files in sources:
+                if files.get(name) != row:
+                    continue
+                old = _object(previous, name)
+                if _matches(old, row):
+                    try:
+                        os.link(old, path)
+                    except OSError:
+                        with old.open("rb") as source:
+                            shutil.copyfileobj(source, stream, length=1024**2)
+                        break
+                    else:
+                        return
+            else:
+                request = f"restic-get {folder.name} {row['sha256']}"
+                _remote(args, request, output=stream, timeout=600)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if not _matches(tmp, row):
+            raise ValueError("Restic object digest mismatch")
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _previous(root, generation):
+    sources = []
+    for path in root.iterdir():
+        if not SHA256.fullmatch(path.name) or path.name == generation:
+            continue
+        _not_link(path)
+        marker = path / "mirror.json"
+        _not_link(marker)
+        if marker.is_file() and marker.stat().st_size <= LIMIT:
+            sources.append((path, _manifest(marker.read_bytes(), path.name)))
+    return sources
+
+
+def _retire(folder, files):
+    # Only retire objects listed by a recognized, digest-bound manifest. Never
+    # walk into arbitrary folders or delete unrecognized files on a backup drive.
+    locks = _object(folder, "locks")
+    if locks.is_dir() and any(locks.iterdir()):
+        return
+    directories = {locks}
+    for name in files:
+        p = _object(folder, name)
+        p.unlink(missing_ok=True)
+        directories.update(p.parents[: len(name.split("/"))])
+    for path in sorted(directories, key=lambda p: len(p.parts), reverse=True):
+        _not_link(path)
+        if path.is_dir():
+            path.rmdir()
+    for item in (folder / "verified", folder / "transfer.incoming"):
+        _not_link(item)
+        item.unlink(missing_ok=True)
+    (folder / "mirror.json").unlink()
+    folder.rmdir()
+
+
+def _fingerprint(folder, files):
+    # Skip a second full-disk pass only for an acknowledged generation with
+    # identical object sizes, file identities and modification times.
+    root = _object(folder, "locks").parent
+    if not root.is_dir():
+        return None
+    expected = {"locks"}
+    for name in files:
+        expected.add(name)
+        expected.update(
+            parent.as_posix() for parent in Path(name).parents if str(parent) != "."
+        )
+    for name in ("", *sorted(expected - set(files))):
+        directory = _object(folder, name)
+        if not directory.is_dir():
+            return None
+        for path in directory.iterdir():
+            if path.relative_to(root).as_posix() not in expected:
+                raise ValueError("Unexpected local Restic object")
+    h = hashlib.sha256()
+    for name in files:
+        p = _object(folder, name)
+        if not p.is_file():
+            return None
+        info = p.stat()
+        if info.st_size != files[name]["bytes"]:
+            return None
+        h.update(f"{name} {info.st_ino} {info.st_size} {info.st_mtime_ns}\n".encode())
+    return h.hexdigest()
+
+
+def _mirror(args, root, generation):
+    folder = root / generation
+    _not_link(folder)
+    folder.mkdir(exist_ok=True)
+    marker = folder / "mirror.json"
+    _not_link(marker)
+    if marker.is_file() and marker.stat().st_size <= LIMIT:
+        files = _manifest(marker.read_bytes(), generation)
+    else:
+        raw = _remote(args, "restic-list " + generation)
+        files = _manifest(raw, generation)
+        _atomic(marker, raw)
+    sources = _previous(root, generation)
+    current = root / "CURRENT"
+    verified = folder / "verified"
+    _not_link(current)
+    _not_link(verified)
+    if (
+        not sources
+        and current.is_file()
+        and current.stat().st_size == 65
+        and current.read_bytes() == (generation + "\n").encode()
+        and verified.is_file()
+        and verified.stat().st_size == 64
+        and verified.read_text("ascii") == _fingerprint(folder, files)
+    ):
+        return
+    deadline = time.monotonic() + 20 * 60
+    for name, row in files.items():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Restic transfer will resume next scheduled run")
+        _receive(args, folder, name, row, sources)
+    _object(folder, "locks").mkdir(exist_ok=True)
+    stamp = _fingerprint(folder, files)
+    if not stamp or _head(args) != generation:
+        raise ValueError("Restic generation rotated during transfer")
+    _atomic(current, (generation + "\n").encode())
+    _remote(args, "restic-complete " + generation)
+    _atomic(verified, stamp.encode())
+    for previous, inventory in sources:
+        _retire(previous, inventory)
+
+
+def sync_restic(args):
+    """Resume immutable object downloads and switch CURRENT only after readback."""
+    generation = _head(args)
+    root = args.destination / "restic"
+    for path in (root, *root.parents):
+        _not_link(path)
+    if not root.anchor or not Path(root.anchor).is_dir():
+        raise OSError("Backup drive is unavailable")
+    root.mkdir(parents=True, exist_ok=True)
+    lock = root / "lock"
+    _not_link(lock)
+    with lock.open("a+b") as stream:
+        if os.name == "nt":
+            import msvcrt  # noqa: PLC0415
+
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl  # noqa: PLC0415
+
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _mirror(args, root, generation)
+    return generation
+
+
+def _pull(args, previous):
+    row = {
+        "time": datetime.now(UTC).isoformat(timespec="seconds"),
+        "received": previous,
+    }
+    try:
+        row["restic"] = {"ok": True, "generation": sync_restic(args)}
+    except FAILURES as error:
+        row["restic"] = {"ok": False, "error": type(error).__name__}
+    try:
+        row.update(received=sync(args, previous), zip_ok=True)
+    except FAILURES as error:
+        row.update(zip_ok=False, error=type(error).__name__)
+    row["ok"] = row["zip_ok"] and row["restic"]["ok"]
+    return row
+
+
 def main():
     """Run a single unattended synchronization and retain its local result."""
     parser = argparse.ArgumentParser()
@@ -168,23 +441,8 @@ def main():
     previous = []
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         previous = json.loads(args.state.read_text(encoding="utf-8"))["received"]
-    row = {
-        "time": datetime.now(UTC).isoformat(timespec="seconds"),
-        "received": previous,
-    }
-    try:
-        row.update(received=sync(args, previous), ok=True)
-    except (
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        subprocess.SubprocessError,
-    ) as error:
-        row.update(ok=False, error=type(error).__name__)
-    temporary = args.state.with_suffix(".tmp")
-    temporary.write_text(json.dumps(row), encoding="utf-8")
-    temporary.replace(args.state)
+    row = _pull(args, previous)
+    _atomic(args.state, json.dumps(row).encode())
     return int(not row["ok"])
 
 
