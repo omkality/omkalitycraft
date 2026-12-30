@@ -18,11 +18,15 @@ from tuf.ngclient import Updater
 from tuf.ngclient.config import UpdaterConfig
 
 from launcher.paths import bundle_entrypoint
+from scripts.release.check_backup_deployment import verify_proof
 
 REPOSITORY = "omkality/omkalitycraft"
 API = f"https://api.github.com/repos/{REPOSITORY}"
 WEB = f"https://github.com/{REPOSITORY}"
 PLATFORMS = ("windows-x64", "linux-x64", "macos-arm64")
+BACKUP_COMPONENTS = frozenset(
+    {"profile-backups", "hourly-backups", "dj2-backup", "recovery-console"}
+)
 
 
 def validated(value: str, pattern: str, label: str) -> str:
@@ -195,6 +199,18 @@ def verify_launcher(
     )
 
 
+def _require_commit(github: GitHub, commit: str) -> None:
+    if github.request("GET", f"commits/{commit}")["sha"] != commit:
+        raise ValueError("SHA исходников отсутствует в репозитории.")
+
+
+def verify_backups(github: GitHub, commit: str, proof: Path) -> Deployment:
+    """Verify all three backup profiles before recording their shared release."""
+    digests = verify_proof(commit, proof)
+    _require_commit(github, commit)
+    return Deployment("vps-prod", commit, "profile-backups", commit[:12], digests)
+
+
 def verify_vps(
     github: GitHub,
     commit: str,
@@ -204,11 +220,12 @@ def verify_vps(
     evidence: Path,
 ) -> Deployment:
     """Accept the installed hash produced by the operator's successful VPS check."""
+    if component in BACKUP_COMPONENTS:
+        raise ValueError("Для служб резервных копий используйте команду backups.")
     proof = evidence.read_text(encoding="utf-8").strip().splitlines()
     if len(proof) != 1 or proof[0].split(maxsplit=1)[0] != digest:
         raise ValueError("SHA-256 рабочего артефакта отличается от проверенной сборки.")
-    if github.request("GET", f"commits/{commit}")["sha"] != commit:
-        raise ValueError("SHA исходников отсутствует в репозитории.")
+    _require_commit(github, commit)
     return Deployment(
         "vps-prod", commit, component, release_version, {component: digest}
     )
@@ -284,6 +301,9 @@ def main() -> int:
     launcher.add_argument("--origin", required=True, type=api_origin)
     launcher.add_argument("--trust-root", required=True, type=Path)
     launcher.add_argument("--version", required=True, type=version)
+    backups = modes.add_parser("backups")
+    backups.add_argument("--revision", required=True, type=revision)
+    backups.add_argument("--proof", required=True, type=Path)
     vps = modes.add_parser("vps")
     vps.add_argument("--revision", required=True, type=revision)
     vps.add_argument("--component", required=True, type=identifier)
@@ -297,6 +317,8 @@ def main() -> int:
             deployment = verify_launcher(
                 github, args.origin, args.trust_root, args.version
             )
+        elif args.target == "backups":
+            deployment = verify_backups(github, args.revision, args.proof)
         else:
             deployment = verify_vps(
                 github,
