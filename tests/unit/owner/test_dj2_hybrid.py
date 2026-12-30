@@ -185,6 +185,47 @@ def test_overview_separates_zip_and_mirror_acknowledgements(hybrid_job):
     ]
 
 
+def test_legacy_restic_receipt_uses_initial_limit(hybrid_job):
+    job = hybrid_job
+    assert job.run()
+    receipt = job.read("restic-latest.json")
+    assert receipt.pop("keep") == 13 and receipt.pop("capacity") is None
+    hourly._write(job.settings, job.folder / "restic-latest.json", **receipt)
+    report = hourly.overview(job.settings, "dj2")
+    assert "Снимков на VPS — 1 из 13" in report
+    assert "ориентир" not in report and "Свободно при записи" not in report
+
+
+@pytest.mark.parametrize(
+    ("used", "over"),
+    [(7 * hourly.GIB, False), (8 * hourly.GIB, False), (8 * hourly.GIB + 1, True)],
+)
+def test_adaptive_restic_capacity_and_exact_overrun(hybrid_job, used, over):
+    job = hybrid_job
+    capacity = {
+        "repository_bytes": used,
+        "budget_bytes": 8 * hourly.GIB,
+        "free_bytes": 48 * hourly.GIB,
+    }
+    job.publish.side_effect = None
+    job.publish.return_value = {
+        "id": "c" * 64,
+        "bytes": 7,
+        "count": 51,
+        "keep": 337,
+        "capacity": capacity,
+        "mirror_ready": True,
+    }
+    assert job.run()
+    receipt = job.read("restic-latest.json")
+    assert receipt["keep"] == 337 and receipt["capacity"] == capacity
+    report = hourly.overview(job.settings, "dj2")
+    assert "Снимков на VPS — 51 из 337 · последний cccccccccccc" in report
+    assert f"Restic занимает {used / hourly.GIB:.2f} ГиБ · ориентир 8.00 ГиБ" in report
+    assert "Свободно при записи — 48.0 ГиБ" in report
+    assert ("Расход выше ориентира" in report) is over
+
+
 def test_opt_in_cli_and_separate_export(hybrid_job, monkeypatch):
     job = hybrid_job
     monkeypatch.setattr(

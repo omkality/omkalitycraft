@@ -452,8 +452,17 @@ def _hybrid_overview(config, folder):
     if last:
         lines += [
             "Restic на VPS · " + _moscow(last["time"]),
-            f"Сохранено снимков на VPS — {last['count']} · последний {last['snapshot'][:12]}",
+            f"Снимков на VPS — {last['count']} из {last.get('keep', 13)} · последний {last['snapshot'][:12]}",
         ]
+        if capacity := last.get("capacity"):
+            used = capacity["repository_bytes"]
+            budget = capacity["budget_bytes"]
+            lines += [
+                f"Restic занимает {used / GIB:.2f} ГиБ · ориентир {budget / GIB:.2f} ГиБ",
+                f"Свободно при записи — {capacity['free_bytes'] / GIB:.1f} ГиБ",
+            ]
+            if used > budget:
+                lines.append("Расход выше ориентира. История может сократиться.")
         if not last.get("mirror_ready", False):
             lines.append("Не удалось подготовить зеркало Restic для Windows")
     else:

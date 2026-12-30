@@ -136,6 +136,8 @@ class HybridSlot:
                 "complete",
                 snapshot=result["id"],
                 count=result["count"],
+                keep=result.get("keep", 13),
+                capacity=result.get("capacity"),
                 bytes=result["bytes"],
                 mirror_ready=result.get("mirror_ready", False),
             )
