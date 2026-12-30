@@ -1,6 +1,5 @@
 package net.omkality.patches;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -9,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 /** Search from the source frame and restrict native exits to the destination border. */
 public final class NetherPortalBorder {
-    public enum Kind { NETHER, DIVINE, ATUM }
+    public enum Kind { NETHER, DIVINE, ATUM, AETHER, OTHER }
 
     // A new portal can be built 16 blocks from the search center. The larger
     // inset also keeps the subsequent native search and a full frame inside.
@@ -22,11 +21,10 @@ public final class NetherPortalBorder {
     private static Field entityX, entityY, entityZ, width, height, yaw, motionX, motionY, motionZ;
     private static Method dimension, movementFactor, worldBorder, minX, minZ, maxX, maxZ;
     private static Method findExisting, setPosition, entityExit, playerExit;
-    private static Method blockX, blockZ;
-    private static Class<?> vanilla, divine, atum;
-    private static Field simpleVoidDimension;
-    private static Method serverForWorld, loadServerWorld, sendStatus;
-    private static Constructor<?> literalText;
+    private static Method blockX, blockZ, entityPos, packedPos;
+    private static final ThreadLocal<Long> VETHEA_HOME = new ThreadLocal<>();
+    private static Class<?> vanilla, divine, atum, aether;
+    private static Field portalSpawn;
 
     public static void install() throws Exception {
         Class<?> teleporter = Class.forName("net.minecraft.world.Teleporter");
@@ -35,7 +33,12 @@ public final class NetherPortalBorder {
         Class<?> entity = Class.forName("net.minecraft.entity.Entity");
         Class<?> network = Class.forName("net.minecraft.network.NetHandlerPlayServer");
         Class<?> blockPos = Class.forName("net.minecraft.util.math.BlockPos");
+        entityPos = entity.getMethod("func_180425_c");
+        packedPos = blockPos.getMethod("func_177986_g");
         PortalFrame.install(world, blockPos);
+        PlatformPortals.install();
+        PortalReturn.install(entity);
+        OtherPortalRoutes.install();
         vanilla = teleporter;
         destination = field(teleporter, "field_85192_a");
         provider = world.getField("field_73011_w");
@@ -72,59 +75,91 @@ public final class NetherPortalBorder {
             VerifiedArtifacts.requireClass(type, "atum.2.0.20");
             atum = Class.forName(type);
         }
-        if (Loader.isModLoaded("simplevoidworld")) {
-            VerifiedArtifacts.requireClass("me.modmuss50.svw.blocks.BlockPortal", "simplevoidworld.1.2.0.9");
-            simpleVoidDimension = Class.forName("me.modmuss50.svw.Config").getField("dimID");
-            serverForWorld = world.getMethod("func_73046_m");
-            loadServerWorld = serverForWorld.getReturnType().getMethod("func_71218_a", int.class);
-            Class<?> component = Class.forName("net.minecraft.util.text.ITextComponent");
-            literalText = Class.forName("net.minecraft.util.text.TextComponentString").getConstructor(String.class);
-            sendStatus = Class.forName("net.minecraft.entity.player.EntityPlayer")
-                .getMethod("func_146105_b", component, boolean.class);
+        if (Loader.isModLoaded("aether_legacy")) {
+            String type = "com.gildedgames.the_aether.world.TeleporterAether";
+            VerifiedArtifacts.requireClass(type, "aether_legacy.1.5.4.1");
+            aether = Class.forName(type);
+            portalSpawn = field(aether, "portalSpawn");
         }
-    }
-
-    /** Reject the outward transition before Simple Void World places its platform or moves the player. */
-    public static boolean rejectSimpleVoidExit(Object world, Object portal, Object player)
-            throws ReflectiveOperationException {
-        Object target = loadServerWorld.invoke(serverForWorld.invoke(world), simpleVoidDimension.getInt(null));
-        Search bounds = new Search(target, player);
-        double x = (int) blockX.invoke(portal) + 0.5;
-        double z = (int) blockZ.invoke(portal) + 0.5;
-        if (bounds.inside(x, z, bounds.clearance)) return false;
-        Object message = literalText.newInstance("Выход за границей мира. Перенеси портал ближе к центру.");
-        sendStatus.invoke(player, message, true);
-        return true;
     }
 
     /** Snapshot only native frame transitions before Forge scales the entity position. */
     public static void capture(Object entity, Object source, Object target, Object teleporter)
             throws ReflectiveOperationException {
         clearOrigin();
+        PortalReturn.reset();
         Class<?> type = teleporter.getClass();
-        Kind kind = type == vanilla ? Kind.NETHER : type == divine ? Kind.DIVINE : type == atum ? Kind.ATUM : null;
-        if (kind == null) return;
-        String portal = portalName(teleporter, kind);
-        if (portal == null) return;
-        double[] point = PortalFrame.center(source, portal,
+        Kind kind = type == vanilla ? Kind.NETHER : type == divine ? Kind.DIVINE :
+            type == atum ? Kind.ATUM : type == aether && portalSpawn.getBoolean(teleporter) ? Kind.AETHER : Kind.OTHER;
+        int src = (int)dimension.invoke(provider.get(source)), dst = (int)dimension.invoke(provider.get(target));
+        String portal = kind == Kind.OTHER ? OtherPortalRoutes.portal(teleporter, src, dst) : portalName(teleporter, kind);
+        if (portal == null || (kind == Kind.NETHER && !((src == 0 && dst == -1) || (src == -1 && dst == 0)))) return;
+        boolean horizontal = kind == Kind.ATUM || OtherPortalRoutes.horizontal(portal);
+        boolean dream = "divinerpg:vethea_portal".equals(portal);
+        double[] point = dream ? new double[] {entityX.getDouble(entity), entityY.getDouble(entity),
+            entityZ.getDouble(entity)} : PortalFrame.center(source, portal,
             entityX.getDouble(entity), entityY.getDouble(entity), entityZ.getDouble(entity),
-            width.getFloat(entity), height.getFloat(entity), kind == Kind.ATUM);
-        if (point == null) return;
+            width.getFloat(entity), height.getFloat(entity), horizontal);
+        if (point == null || (dream && !PortalFrame.active(source, portal, point))) return;
         double scale = (double) movementFactor.invoke(provider.get(source))
             / (double) movementFactor.invoke(provider.get(target));
         if (Double.isFinite(scale) && scale > 0) {
-            ORIGIN.set(new Origin(entity, target, kind, point[0] * scale, point[1], point[2] * scale));
+            double x = point[0] * scale, z = point[2] * scale;
+            Search to = new Search(target, entity);
+            if (kind != Kind.NETHER && scale == 1.0) {
+                Search from = new Search(source, entity);
+                x = PortalScale.convert(x, from.minX, from.maxX, to.minX, to.maxX);
+                z = PortalScale.convert(z, from.minZ, from.maxZ, to.minZ, to.maxZ);
+            }
+            // Vethea stores its own return point. Keep the original bed separate from the scaled search.
+            if (dream) {
+                VETHEA_HOME.set((Long)packedPos.invoke(entityPos.invoke(entity)));
+                ORIGIN.set(new Origin(entity, target, kind, x, point[1], z));
+                return;
+            }
+            double[] link = PortalReturn.begin(entity, target, src, dst, portal, horizontal, point);
+            if (link != null && link[1] >= 0 && link[1] < 256 && to.inside(link[0], link[2], COLUMN_INSET)
+                    && PortalFrame.active(target, portal, link)) {
+                ORIGIN.set(new Origin(entity, target, kind, link[0], link[1], link[2]));
+            } else {
+                ORIGIN.set(new Origin(entity, target, kind, x, point[1], z));
+            }
         }
     }
 
-    public static void clearOrigin() {
+    /** Additional reviewed teleporters search from the coordinates set by Forge. */
+    public static void beforePlacement(Object actor, Object world) throws ReflectiveOperationException {
+        Origin origin = ORIGIN.get();
+        if (origin != null && origin.entity == actor && origin.world == world && origin.kind == Kind.OTHER) {
+            Search bounds = new Search(world, actor);
+            setPosition.invoke(actor, inset(origin.x, bounds.minX, bounds.maxX), origin.y,
+                inset(origin.z, bounds.minZ, bounds.maxZ));
+        }
+    }
+
+    /** Keep a return address only for a completed transfer between actual portals. */
+    public static void complete(Object entity, Object target) throws ReflectiveOperationException {
+        clearOrigin();
+        PortalReturn.finish(entity, target, entityX.getDouble(entity), entityY.getDouble(entity), entityZ.getDouble(entity));
+    }
+
+    private static void clearOrigin() {
         ORIGIN.remove();
+        VETHEA_HOME.remove();
+    }
+
+    /** Consume the original position at the one DivineRPG bed write for this transfer. */
+    public static long vetheaBed(long nativePosition) {
+        Long home = VETHEA_HOME.get();
+        VETHEA_HOME.remove();
+        return home == null ? nativePosition : home;
     }
 
     private static String portalName(Object teleporter, Kind kind) throws ReflectiveOperationException {
         switch (kind) {
         case NETHER: return "minecraft:portal";
         case ATUM: return "atum:portal";
+        case AETHER: return "aether_legacy:aether_portal";
         case DIVINE:
             String name = PortalFrame.registryName(divinePortal.get(teleporter));
             switch (name) {

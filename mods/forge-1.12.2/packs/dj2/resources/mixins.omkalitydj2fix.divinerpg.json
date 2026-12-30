@@ -4,7 +4,8 @@
   "package": "net.omkality.patches.mixin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
-    "DivinePortalBorderMixin"
+    "DivinePortalBorderMixin",
+    "VetheaPortalMixin"
   ],
   "injectors": {
     "defaultRequire": 1

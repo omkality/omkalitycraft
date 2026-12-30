@@ -49,6 +49,36 @@ final class PortalFrame {
         return null;
     }
 
+    /** A native exit may be beside the frame or just above a horizontal pool. */
+    static double[] nearest(Object world, String portal, double x, double y, double z, boolean horizontal)
+            throws ReflectiveOperationException {
+        double closest = 16.0;
+        Point candidate = null;
+        Object owner = null;
+        for (int ix = floor(x) - 3; ix <= floor(x) + 3; ix++) {
+            for (int iy = floor(y) - 3; iy <= floor(y) + 3; iy++) {
+                for (int iz = floor(z) - 3; iz <= floor(z) + 3; iz++) {
+                    double dx = ix + .5 - x, dy = iy + .5 - y, dz = iz + .5 - z;
+                    double distance = dx * dx + dy * dy + dz * dz;
+                    if (distance >= closest) continue;
+                    Object found = blockAt(world, ix, iy, iz);
+                    if (found != null && portal.equals(registryName(found))) {
+                        closest = distance;
+                        candidate = new Point(ix, iy, iz);
+                        owner = found;
+                    }
+                }
+            }
+        }
+        return candidate == null ? null : rectangle(world, owner, candidate, horizontal);
+    }
+
+    /** The caller checks world bounds before reading the previously visited center. */
+    static boolean active(Object world, String portal, double[] point) throws ReflectiveOperationException {
+        Object pos = position.newInstance(floor(point[0]), floor(point[1]), floor(point[2]));
+        return portal.equals(registryName(block.invoke(state.invoke(world, pos))));
+    }
+
     private static double[] rectangle(Object world, Object portal, Point first,
                                       boolean horizontal) throws ReflectiveOperationException {
         Set<Point> seen = new HashSet<>();

@@ -12,9 +12,9 @@
       "sha256": "40478c272d2527aef7a370c08f8d6227ebd2532527ebfa2801be9f527c746051"
     },
     "dj2fix": {
-      "version": "0.1.24",
-      "file": "OmkalityDJ2Fix-0.1.24.jar",
-      "sha256": "c75d8eba8c95fe95ab2fc377100c27939d8a89f977e8f8a7fb61ab2b3f96a28a"
+      "version": "0.1.25",
+      "file": "OmkalityDJ2Fix-0.1.25.jar",
+      "sha256": "4bbcf1f7bff63f52b7ea0e276ba26e37661ed268d1332acaf0006b58222946b9"
     },
     "client": {
       "version": "0.1.17",

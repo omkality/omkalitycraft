@@ -176,6 +176,13 @@ if args.target in {"all", "dj2"}:
             str(project / "tests/java/net/omkality/BoundedModLogControlsTest.java"),
             str(project / "tests/java/net/omkality/GroovyLogReloadControlsTest.java"),
             str(project / "tests/java/net/omkality/DisconnectDropControlsTest.java"),
+            str(
+                project
+                / "tests/java/net/omkality/patches/DimensionCapsControlsTest.java"
+            ),
+            str(
+                project / "tests/java/net/omkality/patches/PortalScaleControlsTest.java"
+            ),
         ],
         check=True,
     )
@@ -183,6 +190,8 @@ if args.target in {"all", "dj2"}:
         "BoundedModLogControlsTest",
         "GroovyLogReloadControlsTest",
         "DisconnectDropControlsTest",
+        "patches.DimensionCapsControlsTest",
+        "patches.PortalScaleControlsTest",
     ):
         with tempfile.TemporaryDirectory(prefix="omk-forge-controls-") as directory:
             subprocess.run(

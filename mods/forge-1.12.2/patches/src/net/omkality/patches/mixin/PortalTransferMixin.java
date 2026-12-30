@@ -20,8 +20,20 @@ public abstract class PortalTransferMixin {
         NetherPortalBorder.capture(entity, source, destination, teleporter);
     }
 
+    @Inject(method = TRANSFER, at = @At(value = "INVOKE",
+        target = "Lnet/minecraftforge/common/util/ITeleporter;placeEntity("
+            + "Lnet/minecraft/world/World;Lnet/minecraft/entity/Entity;F)V"),
+        require = 1, allow = 1, remap = false)
+    private void omkality$prepareSearch(@Coerce Object entity, int sourceId, @Coerce Object source,
+                                       @Coerce Object destination, @Coerce Object teleporter,
+                                       CallbackInfo callback) throws ReflectiveOperationException {
+        NetherPortalBorder.beforePlacement(entity, destination);
+    }
+
     @Inject(method = TRANSFER, at = @At("RETURN"), require = 1, allow = 1, remap = false)
-    private void omkality$releaseSourceFrame(CallbackInfo callback) {
-        NetherPortalBorder.clearOrigin();
+    private void omkality$releaseSourceFrame(@Coerce Object entity, int sourceId, @Coerce Object source,
+                                           @Coerce Object destination, @Coerce Object teleporter,
+                                           CallbackInfo callback) throws ReflectiveOperationException {
+        NetherPortalBorder.complete(entity, destination);
     }
 }
