@@ -2,12 +2,16 @@
 
 import io
 import json
+import os
 from datetime import timedelta
 from zipfile import ZipFile
 
 import pytest
 
-from omk.owner import hourly_backups as hb
+from omk.owner import (
+    hourly_backups as hb,
+    native_hybrid as nh,
+)
 from omk.owner.panels import owner_console
 from tests.fixtures.unit.owner.native_hybrid import native_job_fixture  # noqa: F401
 
@@ -98,3 +102,84 @@ def test_wakeup_credits_only_the_elapsed_slot(native_job):
         assert last["daily"] == last["slot"] and first["daily"] != last["daily"]
     else:
         assert first["daily"] is last["daily"] is None
+
+
+@pytest.mark.parametrize("native_job", ["cte2"], indirect=True)
+@pytest.mark.parametrize(
+    ("case", "success"),
+    [
+        ("empty", True),
+        ("monitor", True),
+        ("appended", True),
+        ("preexisting", False),
+        ("rotated", False),
+        ("incomplete", False),
+        ("chat", False),
+        ("order", False),
+        ("duplicate", False),
+        ("no_level_write", False),
+        ("explicit_failure", False),
+        ("timeout", False),
+        ("restart", False),
+        ("oversized", False),
+        ("other", False),
+    ],
+)
+def test_cte2_overlapping_rcon_needs_new_save_evidence(
+    native_job, monkeypatch, case, success
+):
+    job = native_job
+    log = job.root / "logs/latest.log"
+    log.parent.mkdir()
+    prefix = (
+        b"[03Jan2026 01:02:03.456] [Server thread/INFO] "
+        b"[net.minecraft.server.MinecraftServer/]: "
+    )
+    flush = prefix + b"ThreadedAnvilChunkStorage: All dimensions are saved\n"
+    ack = prefix + b"[Rcon: Saved the game]\n"
+    log.write_bytes(flush + ack)
+    level = job.world / "level.dat"
+    os.utime(level, (10, 10))
+    send = nh.command
+    job.error = case == "timeout"
+    job.restart = case == "restart"
+    monitor = "There are 0 of a max of 10 players online:"
+    monkeypatch.setattr(nh.time, "sleep", lambda _: None)
+
+    def collision(endpoint, secret, text, **kwargs):
+        if text != "save-all flush":
+            return send(endpoint, secret, text, **kwargs)
+        if case != "no_level_write":
+            level.write_bytes(b"fresh")
+        if case == "rotated":
+            log.rename(log.with_suffix(".old"))
+            log.write_bytes(flush + ack)
+        with log.open("ab") as stream:
+            stream.write(
+                {
+                    "preexisting": b"",
+                    "incomplete": flush,
+                    "chat": flush + b"[chat] " + ack,
+                    "order": ack + flush,
+                    "duplicate": flush + ack + ack,
+                    "oversized": bytes(262144) + b"\n" + flush + ack,
+                }.get(case, flush + ack)
+            )
+        send(endpoint, secret, text, **kwargs)
+        return {
+            "empty": "",
+            "appended": "Saved the game\n" + monitor,
+            "explicit_failure": "The game could not be saved\n" + monitor,
+            "other": "Unexpected console output",
+        }.get(case, monitor)
+
+    monkeypatch.setattr(nh, "command", collision)
+    assert job.run() is success
+    assert job.published == ([b"fresh"] if success else [])
+    if not success:
+        assert not job.run()
+    assert job.commands == [
+        hb.BACKUP_CHAT["started"],
+        "save-all flush",
+        hb.BACKUP_CHAT["complete" if success else "failed"],
+    ]
