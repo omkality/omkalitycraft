@@ -26,7 +26,7 @@ def test_preview_then_apply_is_reversible_and_only_changes_two_values(
     assert preview == {
         "ok": True,
         "previous_monster_cap": 70,
-        "monster_cap": 210,
+        "monster_cap": 170,
         "change_required": True,
         "writes": False,
     }
@@ -35,9 +35,9 @@ def test_preview_then_apply_is_reversible_and_only_changes_two_values(
         **preview,
         "writes": True,
     }
-    assert path.read_bytes() == spawn_config(210, newline)
+    assert path.read_bytes() == spawn_config(170, newline)
     assert not configure_spawns(staged_dj2, apply=True)["writes"]
-    for previous, cap in ((210, 140), (140, 70)):
+    for previous, cap in ((170, 210), (210, 140), (140, 70)):
         monkeypatch.setenv(dj2_spawns.ENV, str(cap))
         result = configure_spawns(staged_dj2, apply=True)
         assert result["previous_monster_cap"] == previous and result["writes"]
@@ -45,7 +45,24 @@ def test_preview_then_apply_is_reversible_and_only_changes_two_values(
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("cap", ["0", "211", "-1", "70 ", "210\n", ""])
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_default_migrates_existing_triple_cap_without_other_edits(staged_dj2, newline):
+    path = staged_dj2 / "config" / dj2_spawns.TWEAKS
+    before = spawn_config(210, newline)
+    path.write_bytes(before)
+    assert configure_spawns(staged_dj2) == {
+        "previous_monster_cap": 210,
+        "monster_cap": 170,
+        "change_required": True,
+        "writes": False,
+    }
+    assert path.read_bytes() == before
+    assert configure_spawns(staged_dj2, apply=True)["writes"]
+    assert path.read_bytes() == before.replace(b'Monster Cap"=210', b'Monster Cap"=170')
+    assert not configure_spawns(staged_dj2, apply=True)["writes"]
+
+
+@pytest.mark.parametrize("cap", ["0", "130", "171", "211", "-1", "70 ", "210\n", ""])
 def test_reject_unreviewed_limits(staged_dj2, monkeypatch, cap):
     monkeypatch.setenv(dj2_spawns.ENV, cap)
     with pytest.raises(ValueError, match="OMK_DJ2_MONSTER_CAP"):
@@ -123,5 +140,5 @@ def test_new_lab_stages_policy_without_touching_source(staged_dj2, tmp_path):
         argparse.Namespace(server_source=staged_dj2, core=core, mods_json=mods),
         tmp_path,
     )
-    assert (lab / "config" / dj2_spawns.TWEAKS).read_bytes() == spawn_config(210)
+    assert (lab / "config" / dj2_spawns.TWEAKS).read_bytes() == spawn_config(170)
     assert (staged_dj2 / "config" / dj2_spawns.TWEAKS).read_bytes() == spawn_config()

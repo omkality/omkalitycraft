@@ -20,9 +20,9 @@ public final class IceikaSpawns {
     private IceikaSpawns() {}
 
     private static int configuredLimit(String setting) {
-        if (setting == null || setting.isEmpty()) return 105;
-        if (!setting.matches("70|105|140|210")) {
-            throw new IllegalArgumentException("OMK_DJ2_ICEIKA_MONSTER_CAP must be 70, 105, 140 or 210");
+        if (setting == null || setting.isEmpty()) return 130;
+        if (!setting.matches("70|105|130|140|170|210")) {
+            throw new IllegalArgumentException("OMK_DJ2_ICEIKA_MONSTER_CAP must be 70, 105, 130, 140, 170 or 210");
         }
         return Integer.parseInt(setting);
     }
