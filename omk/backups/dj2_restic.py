@@ -32,6 +32,7 @@ WORLD = "dj2-world"
 GIB = 1024**3
 OPTIONS = {"max_expanded_bytes": 16 * GIB, "path_policy": "linux-server"}
 RETENTION = 13
+MAX_RETENTION = 673
 CHECK_INTERVAL = 12
 TAG = re.compile(r"omk-dj2-([a-f0-9]{64})-[a-f0-9]{32}")
 
@@ -50,6 +51,39 @@ def _private(path):
         info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700,
         "Expected an owner-only DJ2 directory",
     )
+
+
+def _configured_keep(folder: Path) -> tuple[int, bool]:
+    path = folder / "retention.json"
+    try:
+        mode = path.lstat()
+    except FileNotFoundError:
+        return RETENTION, False
+    _require(
+        regular_file(path) <= 512
+        and mode.st_uid == os.geteuid()
+        and mode.st_nlink == 1
+        and stat.S_IMODE(mode.st_mode) == 0o600,
+        "Expected an owner-only DJ2 retention policy",
+    )
+
+    def unique(pairs):
+        data = dict(pairs)
+        _require(len(data) == len(pairs), "Duplicate DJ2 retention key")
+        return data
+
+    data = json.loads(path.read_bytes(), object_pairs_hook=unique)
+    _require(
+        isinstance(data, dict)
+        and set(data) in ({"schema", "keep"}, {"schema", "keep", "adaptive"})
+        and data.get("adaptive", True) is True
+        and type(data["schema"]) is int
+        and data["schema"] == 1
+        and type(data["keep"]) is int
+        and RETENTION <= data["keep"] <= MAX_RETENTION,
+        "Invalid DJ2 retention policy",
+    )
+    return data["keep"], data.get("adaptive", False)
 
 
 def _permissions(folder):
@@ -86,6 +120,35 @@ def _space(path, required):
     # temporary metadata and an independent restore before touching retention.
     if shutil.disk_usage(path).free < 16 * GIB + 256 * 1024**2 + required:
         raise OSError("Insufficient space to preserve the DJ2 free-space reserve")
+
+
+def _repo_bytes(folder):
+    return sum(
+        regular_file(path) for path in (folder / "repo").rglob("*") if not path.is_dir()
+    )
+
+
+def _capacity(folder, size):
+    # The current capture still occupies disk. Add back only Restic itself
+    # to avoid feedback as it grows. Leave space for a second repo on prune.
+    used = _repo_bytes(folder)
+    free = shutil.disk_usage(folder).free
+    headroom = max(40 * GIB, 18 * GIB + 3 * size)
+    budget = min(16 * GIB, max(0, free + used - headroom) // 2)
+    return {"repository_bytes": used, "budget_bytes": budget, "free_bytes": free}
+
+
+def _window(count, ceiling, capacity):
+    # A snapshot's logical bytes are not its unique contribution. Shed at
+    # most 1/8 of prior history (rounded up), then remeasure after prune.
+    if capacity is None or count <= RETENTION:
+        return ceiling
+    used, budget = capacity["repository_bytes"], capacity["budget_bytes"]
+    if used <= budget:
+        return ceiling
+    target = count * 9 * budget // (10 * used)
+    batch = (count - 1 + 7) // 8
+    return min(ceiling, max(RETENTION, count - batch, target))
 
 
 def _digest(files):
@@ -182,6 +245,9 @@ class _Repo:
                 {
                     "repository": rid,
                     "sequence": 0,
+                    "keep": RETENTION,
+                    "adaptive": False,
+                    "evicted": 0,
                     "kept": [],
                     "retired": [],
                     "pending": None,
@@ -190,20 +256,42 @@ class _Repo:
             )
         state = _json_read(path)
         sequence, kept, retired = state["sequence"], state["kept"], state["retired"]
+        # Legacy ledgers have already discarded sequence - RETENTION verified
+        # points. Raising the target cannot make those missing IDs reappear.
+        if "keep" not in state and "evicted" not in state and type(sequence) is int:
+            state.update(keep=RETENTION, evicted=max(0, sequence - RETENTION))
+        state.setdefault("adaptive", False)
         _require(
             state["repository"] == rid
+            and type(state["adaptive"]) is bool
             and type(state["needs_check"]) is bool
             and type(sequence) is int
             and sequence >= 0
             and isinstance(kept, list)
             and isinstance(retired, list)
-            and len(kept) == min(sequence, RETENTION)
+            and type(state.get("keep")) is int
+            and RETENTION <= state["keep"] <= MAX_RETENTION
+            and type(state.get("evicted")) is int
+            and 0 <= state["evicted"] <= max(0, sequence - RETENTION)
+            and min(sequence, RETENTION)
+            <= len(kept)
+            == sequence - state["evicted"]
+            <= state["keep"]
             and all(SHA256.fullmatch(sid) for sid in kept + retired)
             and len(set(kept + retired)) == len(kept) + len(retired)
             and (state["pending"] is None or TAG.fullmatch(state["pending"])),
             "DJ2 repository or retention ledger changed",
         )
         return state
+
+    def extend(self, state):
+        # A lost setting or deployment of an older config cannot truncate history.
+        # Restore consults only the stored ledger, not the current write policy.
+        keep, adaptive = _configured_keep(self.folder)
+        if keep > state["keep"] or (adaptive and not state["adaptive"]):
+            state["keep"] = max(keep, state["keep"])
+            state["adaptive"] |= adaptive
+            self.commit(state)
 
     def reconcile(self, state):
         """Classify a partial result by its exact pre-recorded random tag."""
@@ -229,20 +317,31 @@ class _Repo:
         result = _summary(self.cli("check", "--read-data"))
         _require(result["num_errors"] == 0, "Restic full data check failed")
 
-    def confirm(self, state, sid):
-        # A failed periodic read must leave the preceding retention set intact.
-        # The next scheduled capture repeats that check before advancing.
+    def confirm(self, state, sid, size):
         sequence = state["sequence"] + 1
-        due = sequence == 1 or sequence % CHECK_INTERVAL == 0
+        kept = [*state["kept"], sid]
+        capacity = _capacity(self.folder, size) if state["adaptive"] else None
+        limit = _window(len(kept), state["keep"], capacity)
+        removed = kept[:-limit]
+        evicted = state["evicted"] + len(removed)
+        # When already at the protected minimum, batch garbage collection
+        # on the regular cadence instead of repacking all shared data twice an hour.
+        pressure = bool(removed) and limit < state["keep"] and len(kept) > RETENTION + 1
+        due = sequence == 1 or sequence % CHECK_INTERVAL == 0 or pressure
+        prune = (due and evicted > 0) or state["needs_check"]
         if due:
             self.check()
-        kept = [*state["kept"], sid]
+        if removed or prune:
+            # Do not surrender any confirmed ID in the hope of freeing
+            # enough space for prune. Even forget alone frees almost nothing.
+            _space(self.folder, _repo_bytes(self.folder))
         state.update(
             sequence=sequence,
-            kept=kept[-RETENTION:],
-            retired=state["retired"] + kept[:-RETENTION],
+            evicted=evicted,
+            kept=kept[-limit:],
+            retired=state["retired"] + removed,
             pending=None,
-            needs_check=due and sequence > RETENTION,
+            needs_check=prune,
         )
         self.commit(state)
 
@@ -253,12 +352,7 @@ class _Repo:
             set(self.snapshots()) == set(state["kept"]), "Unexpected retention result"
         )
         if state["needs_check"]:
-            size = sum(
-                regular_file(p)
-                for p in (self.folder / "repo").rglob("*")
-                if not p.is_dir()
-            )
-            _space(self.folder, size)
+            _space(self.folder, _repo_bytes(self.folder))
             self.cli("prune", "--max-unused", "0")
             self.check()
             state["needs_check"] = False
@@ -291,10 +385,11 @@ def _locked(folder: Path) -> Generator[_Repo]:
 
 
 def initialize(folder: Path) -> dict:
-    """Bind the owner ledger to an existing, empty v2 repo or check its identity."""
+    """Check repository ownership and persist any increase in retention."""
     with _locked(folder) as repo:
         state = repo.state()
         repo.reconcile(state)
+        repo.extend(state)
         return state
 
 
@@ -309,7 +404,7 @@ def _mirror(folder, kept):
 
 
 def publish(folder: Path, source: Path, files: dict) -> dict:
-    """Verify one stable DJ2 capture and retain the last 13 verified snapshots."""
+    """Verify one DJ2 capture and rotate only above the confirmed retention limit."""
     validate_inventory(files, **OPTIONS)
     _private(source)
     _require(
@@ -324,10 +419,16 @@ def publish(folder: Path, source: Path, files: dict) -> dict:
     with _locked(folder) as repo:
         _space(folder, 2 * size + len(files) * 4096)
         state = repo.state()
+        repo.extend(state)
         # No later rotation or mirror publication can skip a failed post-prune check.
+        if state["adaptive"]:
+            # Allow for restore()'s full 16 GiB admission above the base
+            # reserve, in addition to this backup and its verification.
+            _space(folder, OPTIONS["max_expanded_bytes"] + 2 * size + len(files) * 4096)
         if state["needs_check"]:
             repo.check()
-            state["needs_check"] = False
+            # Preserve the cleanup obligation until a later verified
+            # publication completes BOTH prune and the post-prune check.
         tag = f"omk-dj2-{digest}-{secrets.token_hex(16)}"
         state.update(retired=repo.reconcile(state), pending=tag)
         repo.commit(state)
@@ -346,7 +447,7 @@ def publish(folder: Path, source: Path, files: dict) -> dict:
         )
         with tempfile.TemporaryDirectory(dir=folder) as temp:
             repo.verify(sid, digest, Path(temp))
-        repo.confirm(state, sid)
+        repo.confirm(state, sid, size)
         repo.rotate(state)
         ready = _mirror(folder, state["kept"])
         return {
@@ -354,6 +455,8 @@ def publish(folder: Path, source: Path, files: dict) -> dict:
             "bytes": size,
             "count": len(state["kept"]),
             "mirror_ready": ready,
+            "keep": state["keep"],
+            "capacity": _capacity(folder, size) if state["adaptive"] else None,
         }
 
 
