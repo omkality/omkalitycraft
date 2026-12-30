@@ -73,10 +73,45 @@ views {
         project.control.forge -> project.cte2 'Передаёт команду Forge'
         project.cte2 -> project.archives 'Записывает ZIP на VPS'
       }
+      else 'Horizon' {
+        project.control.backup -> project.control.forge 'Запрашивает архив мира'
+        project.control.forge -> project.horizon 'Вызывает супервизор'
+        project.control.backup -> project.archives 'Оставляет в ZIP только файлы мира Horizon'
+      }
     }
     project.control.backup -> project.archives 'Проверяет ZIP перед подтверждением'
     project.control.backup -> project.control.broker 'Возвращает время, размер и путь к архиву'
   }
+  dynamic view scheduledBackups {
+    title 'Полчасовые снимки и ежедневные ZIP'
+    project.control.backup -> project.control.forge 'Занимает блокировку и запрашивает сохранение выбранного сервера'
+    alt {
+      when 'DJ2 в 00 и 30 минут' {
+        project.control.forge -> project.dj2 'Предупреждает в чате и ждёт подтверждения DJ2Fix'
+        project.control.backup -> project.worlds 'Сверяет снимок DJ2 с исходными файлами'
+      }
+      else 'CTE2 в 10 и 40 минут' {
+        project.control.forge -> project.cte2 'Предупреждает в чате и ждёт завершения сохранения Forge'
+        project.control.backup -> project.worlds 'Сверяет снимок CTE2 с исходными файлами'
+      }
+      else 'Horizon в 20 и 50 минут' {
+        project.control.forge -> project.horizon 'Предупреждает в чате и ждёт ответа супервизора'
+        project.control.backup -> project.horizonWorlds 'Сверяет снимок Horizon с исходными файлами'
+      }
+    }
+    opt 'Ежедневный ZIP для DJ2 или Horizon' {
+      project.control.backup -> project.archives 'Проверяет и публикует ZIP из тех же файлов'
+    }
+    project.control.backup -> project.archives 'Сохраняет снимок в Restic и проверяет отдельное восстановление'
+    project.control.backup -> project.control.forge 'Передаёт результат для игрового чата'
+    opt 'Независимый таймер Simple Backups' {
+      project.cte2 -> project.archives 'Создаёт ежедневный ZIP CTE2 с сообщениями в чате'
+    }
+    opt 'Компьютер доступен' {
+      offsite -> project.archives 'Забирает недостающие файлы и подтверждает приём каждого формата'
+    }
+  }
+
   dynamic view worldReset {
     title 'Подтверждённый вайп мира'
     alt {

@@ -1,0 +1,11 @@
+[Unit]
+Description=OmkalityCraft half-hourly horizon snapshot
+
+[Timer]
+OnCalendar=*-*-* *:20,50:00 UTC
+AccuracySec=1s
+Persistent=true
+Unit=omk-profile-backup@horizon.service
+
+[Install]
+WantedBy=timers.target
