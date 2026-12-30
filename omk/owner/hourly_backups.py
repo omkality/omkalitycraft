@@ -18,7 +18,7 @@ from omk.backups.backup_archive import MAX_MANIFEST_BYTES, regular_file
 from omk.backups.backup_store import BackupPolicy, BackupStore, _json_read, _lock
 from omk.backups.stopped_world_backup import inventory
 from omk.deployment import ingress
-from omk.labs.recovery.recovery_console import command, online_players
+from omk.labs.recovery.recovery_console import ConsoleError, command, online_players
 from omk.owner import (
     admin_backups as backups,
     admin_maintenance as maintenance,
@@ -228,7 +228,16 @@ def _package(world, folder, stage, verify_source, *, read_input=inventory, plan=
 
 def _capture(send, world, folder, stage, verify_source, *, plan=None):
     stage("saving")
-    confirm_dj2_save(send(DJ2_SAVE_COMMAND))
+    try:
+        reply = send(DJ2_SAVE_COMMAND)
+    except ConsoleError, OSError:
+        print("DJ2 backup save: RCON exchange failed", file=sys.stderr)
+        raise
+    try:
+        confirm_dj2_save(reply)
+    except ConsoleError:
+        print("DJ2 backup save: DJ2Fix receipt invalid", file=sys.stderr)
+        raise
     return copy_stable(world, folder, stage, verify_source, plan=plan)
 
 

@@ -87,7 +87,8 @@ views {
     project.control.backup -> project.control.forge 'Занимает блокировку и запрашивает сохранение выбранного сервера'
     alt {
       when 'DJ2 в 00 и 30 минут' {
-        project.control.forge -> project.dj2 'Предупреждает в чате и ждёт подтверждения DJ2Fix'
+        project.control.forge -> project.dj2 'Предупреждает в чате. При обрыве до ответа на запрос аутентификации RCON может подключиться ещё раз'
+        project.control.forge -> project.dj2 'Один раз запрашивает сохранение и ждёт подтверждения DJ2Fix'
         project.control.backup -> project.worlds 'Сверяет снимок DJ2 с исходными файлами'
       }
       else 'CTE2 в 10 и 40 минут' {

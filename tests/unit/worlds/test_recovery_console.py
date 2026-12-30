@@ -3,11 +3,13 @@ import socket
 import struct
 import threading
 import time
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
 
 from omk.labs.recovery import recovery_console as module
+from tests.fixtures.unit.worlds.recovery_console import handshake_fixture  # noqa: F401
 
 
 @pytest.mark.parametrize(
@@ -226,3 +228,143 @@ def test_after_notice_write_disconnect_never_issues_again(monkeypatch):
             == module.BACKUP_CHAT["complete"]
         )
     assert len(attempted) == 1
+
+
+def _requests(peer):
+    peer.settimeout(1)
+    raw = bytearray()
+    while part := peer.recv(4096):
+        raw.extend(part)
+    packets = []
+    while raw:
+        size, number, kind = struct.unpack_from("<iii", raw)
+        packets.append((number, kind, raw[12 : size + 2].decode()))
+        del raw[: size + 4]
+    return packets
+
+
+@pytest.mark.parametrize(
+    "text", ["save-all flush", "list uuids", *module.BACKUP_CHAT.values()]
+)
+def test_dj2_early_eof_reconnects_before_command_only(handshake, text, capsys):
+    responses, peers = handshake
+    ready = module._packet(1, 2, "")
+    responses.extend(
+        [b"", ready + module._packet(2, 0, "OK") + module._packet(3, 0, "")]
+    )
+    cfg = module.ConsoleConfig(25665, "test.json")
+    secret = "private-test-password"
+    assert module.command(cfg, secret, text) == "OK"
+    first, second = map(_requests, peers)
+    assert first == [(1, 3, secret)]
+    assert second == [*first, (2, 2, text), (3, 2, "list uuids")]
+    log = capsys.readouterr().err
+    assert "before command" in log and secret not in log and text not in log
+
+
+def test_dj2_repeated_handshake_eof_stops_after_two_connections(handshake):
+    responses, peers = handshake
+    responses.extend([b"", b""])
+    with pytest.raises(module.ConsoleError):
+        module.command(
+            module.ConsoleConfig(25665, "test.json"),
+            "private-test-password",
+            "save-all flush",
+        )
+    assert len(peers) == 2
+    assert all(_requests(peer) == [(1, 3, "private-test-password")] for peer in peers)
+
+
+@pytest.mark.parametrize(
+    ("failure", "allowed"),
+    [(BrokenPipeError, True), (ConnectionResetError, True), (TimeoutError, False)],
+)
+def test_dj2_login_socket_errors(monkeypatch, failure, allowed):
+    stream = MagicMock()
+    stream.__enter__.return_value = stream
+    if failure is BrokenPipeError:
+        stream.sendall.side_effect = failure
+    else:
+        stream.recv.side_effect = failure
+    connect = MagicMock(return_value=stream)
+    monkeypatch.setattr(socket, "create_connection", connect)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    with pytest.raises(module.ConsoleError if allowed else TimeoutError):
+        module.command(
+            module.ConsoleConfig(25665, "test.json"),
+            "fixture-password",
+            "save-all flush",
+        )
+    assert connect.call_count == stream.sendall.call_count == (2 if allowed else 1)
+    assert all(
+        call.args == (module._packet(1, 3, "fixture-password"),)
+        for call in stream.sendall.call_args_list
+    )
+
+
+def test_dj2_notice_shares_connect_and_login_retry_budget(monkeypatch, handshake):
+    responses, peers = handshake
+    responses.append(b"")
+    connect = socket.create_connection
+    attempts = []
+
+    def refuse_first(address, *, timeout):
+        attempts.append(address)
+        if len(attempts) == 1:
+            raise ConnectionRefusedError
+        return connect(address, timeout=timeout)
+
+    monkeypatch.setattr(socket, "create_connection", refuse_first)
+    with pytest.raises(module.ConsoleError):
+        module.command(
+            module.ConsoleConfig(25665, "test.json"),
+            "fixture-password",
+            module.BACKUP_CHAT["started"],
+        )
+    assert len(attempts) == 2 and len(peers) == 1
+    assert _requests(peers[0]) == [(1, 3, "fixture-password")]
+
+
+@pytest.mark.parametrize(
+    ("response", "sent"),
+    [
+        (module._packet(-1, 2, ""), False),
+        (b"\x0a", False),
+        (b"\xff" * 4, False),
+        (module._packet(1, 0, ""), False),
+        (module._packet(1, 2, ""), True),
+        (module._packet(1, 2, "") + module._packet(2, 0, "done"), True),
+    ],
+)
+def test_dj2_never_retries_rejected_partial_or_post_dispatch(handshake, response, sent):
+    responses, peers = handshake
+    responses.append(response)
+    with pytest.raises(module.ConsoleError):
+        module.command(
+            module.ConsoleConfig(25665, "test.json"),
+            "private-test-password",
+            "save-all flush",
+        )
+    assert len(peers) == 1
+    assert sum(
+        kind == 2 and number == 2 for number, kind, _ in _requests(peers[0])
+    ) == int(sent)
+
+
+@pytest.mark.parametrize(
+    ("adapter", "text", "timeout"),
+    [
+        ("forge120-rcon-v1", "save-all flush", 8),
+        ("omk-core112-rcon-v1", "forge tps", 8),
+        ("omk-core112-rcon-v1", "save-all flush", 1),
+    ],
+)
+def test_no_early_retry_for_other_commands_or_short_deadlines(
+    handshake, adapter, text, timeout
+):
+    responses, peers = handshake
+    responses.append(b"")
+    cfg = module.ConsoleConfig(25665, "test.json", adapter=adapter)
+    with pytest.raises(module.ConsoleError):
+        module.command(cfg, "private-test-password", text, timeout=timeout)
+    assert len(peers) == 1

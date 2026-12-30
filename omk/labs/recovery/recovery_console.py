@@ -4,7 +4,10 @@ import json
 import re
 import socket
 import struct
+import sys
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -69,6 +72,13 @@ class ConsoleError(RuntimeError):
     pass
 
 
+class _HandshakeClosed(ConsoleError):
+    """The peer disconnected before the first byte of its authentication reply."""
+
+
+_DISCONNECTED = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
+
 @dataclass(frozen=True)
 class ConsoleConfig:
     """Describe the console connection and timing used by the recovery fixture."""
@@ -107,22 +117,31 @@ def _packet(number, kind, text):
     return struct.pack("<i", len(body)) + body
 
 
-def _read(stream, size, deadline):
+def _read(stream, size, deadline, *, first=False):
     value = bytearray()
     while len(value) < size:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ConsoleError("Recovery console response timed out")
         stream.settimeout(remaining)
-        chunk = stream.recv(size - len(value))
+        try:
+            chunk = stream.recv(size - len(value))
+        except _DISCONNECTED:
+            if first and not value:
+                raise _HandshakeClosed(
+                    "RCON disconnected before login response"
+                ) from None
+            raise
         if not chunk:
+            if first and not value:
+                raise _HandshakeClosed("RCON closed before login response")
             raise ConsoleError("Recovery console closed its connection")
         value.extend(chunk)
     return bytes(value)
 
 
-def _receive(stream, deadline):
-    size = struct.unpack("<i", _read(stream, 4, deadline))[0]
+def _receive(stream, deadline, *, first=False):
+    size = struct.unpack("<i", _read(stream, 4, deadline, first=first))[0]
     if not 10 <= size <= 4096:
         raise ConsoleError("Invalid recovery console frame size")
     body = _read(stream, size, deadline)
@@ -190,6 +209,52 @@ def command(config, password, text, *, timeout=8):
     return _exchange(config, password, text, timeout=timeout)
 
 
+def _authenticate(stream, password, deadline):
+    try:
+        stream.sendall(_packet(1, 3, password))
+    except _DISCONNECTED:
+        raise _HandshakeClosed("RCON disconnected during login") from None
+    for index in range(3):
+        number, kind, _ = _receive(stream, deadline, first=index == 0)
+        if number == -1:
+            raise ConsoleError("Recovery console authentication failed")
+        if number == 1 and kind == 2:
+            return
+    raise ConsoleError("Invalid recovery console authentication response")
+
+
+@contextmanager
+def _session(config, password, text, deadline) -> Generator[socket.socket]:
+    address = (config.host, config.port)
+    notice = text in BACKUP_CHAT.values()
+    dj2_backup = config.adapter == "omk-core112-rcon-v1" and (
+        notice or text in {"save-all flush", "list uuids"}
+    )
+    for attempt in range(2):
+        try:
+            connection = socket.create_connection(address, timeout=3)
+        except ConnectionRefusedError, ConnectionResetError, TimeoutError:
+            if not notice or attempt or deadline - time.monotonic() < 3.5:
+                raise
+        else:
+            with connection as stream:
+                try:
+                    _authenticate(stream, password, deadline)
+                except _HandshakeClosed as error:
+                    # The 1.12 RCON worker can exit at startup before reading input.
+                    if not dj2_backup or attempt or deadline - time.monotonic() < 3.5:
+                        raise ConsoleError(str(error)) from None
+                    print(
+                        "DJ2 RCON disconnected before command, reconnecting once",
+                        file=sys.stderr,
+                    )
+                else:
+                    # The caller sends the command outside both retry handlers.
+                    yield stream
+                    return
+        time.sleep(0.25)
+
+
 def _exchange(config, password, text, *, timeout):
     if (
         not isinstance(password, str)
@@ -198,26 +263,7 @@ def _exchange(config, password, text, *, timeout):
     ):
         raise ConsoleError("Invalid recovery console credential")
     deadline = time.monotonic() + timeout
-    address = (config.host, config.port)
-    try:
-        connection = socket.create_connection(address, timeout=3)
-    except ConnectionRefusedError, ConnectionResetError, TimeoutError:
-        # Only a transient connect failure, before auth or any command was sent.
-        # Neither an ambiguous broadcast nor a world save may be repeated.
-        if text not in BACKUP_CHAT.values() or deadline - time.monotonic() < 3.5:
-            raise
-        time.sleep(0.25)
-        connection = socket.create_connection(address, timeout=3)
-    with connection as stream:
-        stream.sendall(_packet(1, 3, password))
-        for _ in range(3):
-            number, kind, _ = _receive(stream, deadline)
-            if number == -1:
-                raise ConsoleError("Recovery console authentication failed")
-            if number == 1 and kind == 2:
-                break
-        else:
-            raise ConsoleError("Invalid recovery console authentication response")
+    with _session(config, password, text, deadline) as stream:
         # A second read-only command marks the end of a possibly split response.
         # Older Minecraft RCON reads one request at a time; do not pipeline requests
         # into the same TCP write. Wait for the first response before the delimiter.
