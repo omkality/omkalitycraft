@@ -113,6 +113,16 @@ views {
     }
   }
 
+  dynamic view backupDeployment {
+    title 'Проверка выкладки служб резервного копирования'
+    owner -> project.control.backup 'Устанавливает одну ревизию и фиксирует время переключения'
+    project.control.backup -> project.archives 'По таймерам создаёт и проверяет новые снимки DJ2, CTE2 и Horizon'
+    owner -> project.control.backup 'Сверяет версии служб, хеши модулей, запуски по таймерам и подтверждения Restic'
+    opt 'Все три профиля прошли локальную проверку' {
+      owner -> github 'Регистрирует коммит и сводные хеши в vps-prod'
+    }
+  }
+
   dynamic view worldReset {
     title 'Подтверждённый вайп мира'
     alt {
