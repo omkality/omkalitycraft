@@ -6,7 +6,7 @@
 
 | Потребитель | Файл и имя проекта |
 | --- | --- |
-| API/CDN | [api/compose.yaml](api/compose.yaml), имя omkalitycraft-api, [пример env](api/example.env) |
+| API/CDN | [api/compose.yaml](api/compose.yaml), на VPS вторым файлом [api/compose.ghcr.yaml](api/compose.ghcr.yaml), имя omkalitycraft-api, [пример env](api/example.env) |
 | Зеркала CDN | [Синхронизация, TLS и проверка зеркал](cdn/README.md) |
 | Drasl | [auth/compose.yaml](auth/compose.yaml), рабочее имя omk-auth, [пример env](auth/example.env) |
 | TLS ingress | [ingress/compose.yaml](ingress/compose.yaml), рабочее имя omk-ingress |
@@ -24,6 +24,17 @@
 Для [служб резервного копирования](#проверка-служб-резервного-копирования)
 используйте команду `backups`. Команда `vps --component` больше не принимает
 `profile-backups`, `hourly-backups`, `recovery-console` и `dj2-backup`.
+
+После [обновления API на VPS](../docs/API_RUNTIME.md#обновление-api-на-vps)
+сверьте digest образа запущенного контейнера с закреплённым в Compose.
+Для `--verified-digest` сохраните в приватном файле одну строку с 64 знаками
+SHA-256 из фактического `RepoDigests` для репозитория API. Укажите в `REVISION`
+полный SHA из `Image source`, в `VERSION` версию из `/version`, в `EXPECTED_SHA256`
+ожидаемый digest из сводки workflow. Оба значения digest нужны без `sha256:`.
+
+```sh
+uv run --group shared python -m scripts.release.record_deployment vps --component api --revision "$REVISION" --version "$VERSION" --sha256 "$EXPECTED_SHA256" --verified-digest "$VERIFIED_DIGEST_FILE"
+```
 
 После замены другого компонента VPS проверьте запуск службы, состояние её рабочего
 интерфейса и SHA-256 установленного артефакта. Сохраните вывод `sha256sum`
