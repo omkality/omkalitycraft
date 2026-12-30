@@ -183,3 +183,46 @@ def test_untrusted_frame_length_rejected_without_allocating_payload(body):
 
     with pytest.raises(module.ConsoleError):
         module._receive(Stream(), float("inf"))
+
+
+@pytest.mark.parametrize(
+    ("text", "attempts"),
+    [(module.BACKUP_CHAT["started"], 2), ("save-all flush", 1), ("list uuids", 1)],
+)
+def test_only_notice_connect_can_retry_before_writing(monkeypatch, text, attempts):
+    calls = []
+
+    def refuse(address, *, timeout):
+        calls.append(address)
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    with pytest.raises(ConnectionRefusedError):
+        module.command(
+            module.ConsoleConfig(25665, "test.json"), "test-only-password", text
+        )
+    assert len(calls) == attempts
+
+
+def test_after_notice_write_disconnect_never_issues_again(monkeypatch):
+    attempted = []
+    config = module.ConsoleConfig(25665, "test.json")
+    client, server = socket.socketpair()
+
+    def connect(*args, **kwargs):
+        attempted.append(True)
+        return client
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    with server:
+        server.sendall(module._packet(1, 2, ""))
+        server.shutdown(socket.SHUT_WR)
+        with pytest.raises(module.ConsoleError):
+            module.command(config, "test-only-password", module.BACKUP_CHAT["complete"])
+        assert module._receive(server, time.monotonic() + 2)[1] == 3
+        assert (
+            module._receive(server, time.monotonic() + 2)[2]
+            == module.BACKUP_CHAT["complete"]
+        )
+    assert len(attempted) == 1
