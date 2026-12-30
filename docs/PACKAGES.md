@@ -30,8 +30,17 @@
 а `Image` содержит адрес образа с digest. При повторном использовании образа
 коммиты могут различаться.
 
-Для [обновления API на VPS](API_RUNTIME.md#обновление-api-на-vps) оператор
-сверяет `Image source` и `Image` с [compose.ghcr.yaml](../deploy/api/compose.ghcr.yaml).
-Образ выбирается по закреплённому digest. Публикация не запускает выкладку.
+Один образ API используют два отдельных проекта Compose.
+
+| Роль | Конфигурация | Компонент в GitHub Deployments |
+| --- | --- | --- |
+| Статус серверов и настройки авторизации Horizon | [compose.status.yaml](../deploy/api/compose.status.yaml) | `api-status` |
+| Приём отчётов о сбоях | [compose.client-reports.yaml](../deploy/api/compose.client-reports.yaml) | `api-reports` |
+
+Оба проекта берут образ по digest из [compose.ghcr.yaml](../deploy/api/compose.ghcr.yaml).
+После успешного CI в `dev` и `master` оператор сверяет `Image source` и `Image`
+с этим файлом, проверяет хеши на VPS и [обновляет роли вручную](API_RUNTIME.md#обновление-api-на-vps).
+Для каждой проверенной роли в `vps-prod` указывают коммит из `Image source`
+и digest запущенного образа. Публикация в GHCR сама по себе не запускает выкладку.
 
 [Сборка, подпись и публикация лаунчера и сборок](RELEASES.md) · [Развёртывание сервисов](../deploy/README.md)

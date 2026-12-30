@@ -12,7 +12,8 @@ views {
         owner -> project.content 'Получает исходный снимок и подписывает три цели офлайн'
         owner -> github 'Публикует проверенные ZIP без смены Latest'
         owner -> project.content 'Проверяет резервные ZIP и переключает один timestamp'
-        project.launcher.updater -> project.content 'Проверяет подписи и новую версию'
+        project.launcher.updater -> project.edge 'Запрашивает метаданные TUF для проверки подписей и версии'
+        project.edge -> project.content 'Читает метаданные из /updates/'
         project.launcher.updater -> github 'Получает версионный ZIP и сверяет SHA-256'
         owner -> github 'После трёх обновлений проверяет Latest и регистрирует выкладку'
       }
@@ -21,26 +22,36 @@ views {
   dynamic view playerLaunch {
     title 'От входа в лаунчер до игры'
     player -> project.launcher.catalog 'Выбирает сборку и входит'
+    project.launcher.catalog -> project.edge 'Запрашивает статус серверов для карточек'
+    project.edge -> project.status 'GET /servers/status'
     project.launcher.catalog -> project.edge 'Передаёт запрос входа по HTTPS'
     project.edge -> project.auth 'Получает игровую сессию Drasl'
     project.launcher.catalog -> project.launcher.installer 'Передаёт выбранный профиль'
-    project.launcher.installer -> project.content 'Проверяет подпись и SHA-256 файлов, сохраняет режим поиска МЭ в DJ2'
-    project.launcher.installer -> project.launcher.runner 'Передаёт готовую сборку'
+    project.launcher.installer -> project.edge 'Запрашивает манифест и файлы сборки'
+    project.edge -> project.content 'Читает файлы из /releases/'
+    project.launcher.installer -> project.launcher.runner 'Передаёт сборку после проверки подписи и SHA-256 файлов'
     alt {
       when 'Divine Journey 2 RU' {
-        project.launcher.runner -> project.dj2 'Запускает Minecraft 1.12.2'
+        project.launcher.runner -> project.dj2 'Запускает Minecraft 1.12.2 с сохранённым режимом поиска МЭ'
         project.dj2 -> project.auth 'Проверяет игровую сессию'
       }
       else 'Craft to Exile 2 RU' {
         project.launcher.runner -> project.cte2 'Запускает Minecraft 1.20.1'
         project.cte2 -> project.auth 'Проверяет игровую сессию'
       }
+      else 'Horizon' {
+        project.launcher.runner -> project.edge 'Нативный клиент запрашивает адреса служб авторизации'
+        project.edge -> project.status 'GET /launcher/horizon/discovery'
+        project.launcher.runner -> project.horizon 'Подключается к серверу Horizon'
+        project.horizon -> project.auth 'Проверяет игровую сессию'
+      }
     }
     opt 'Лаунчер собрал краш-отчёт' {
       project.launcher.runner -> project.launcher.diagnostics 'Передаёт локальные данные сбоя'
     }
     opt 'Есть новый отчёт, выпуск поддерживает отправку и игрок её разрешил' {
-      project.launcher.diagnostics -> project.reports 'Отправляет краткий отчёт'
+      project.launcher.diagnostics -> project.edge 'Отправляет краткий отчёт'
+      project.edge -> project.reports 'POST /reports/client'
       project.reports -> project.auth 'Сверяет игрока с игровым токеном'
       project.reports -> project.incidents 'Сохраняет подтверждённый отчёт'
     }

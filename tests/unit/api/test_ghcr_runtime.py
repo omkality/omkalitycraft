@@ -27,10 +27,20 @@ def test_reject_stale_pin_before_docker(monkeypatch):
 
 @pytest.mark.parametrize(
     "change",
-    ["legacy", "verified", "repository", "revision", "digest", "platform", "inputs"],
+    [
+        "legacy",
+        "missing",
+        "verified",
+        "repository",
+        "revision",
+        "digest",
+        "platform",
+        "inputs",
+    ],
 )
 def test_verify_pulled_image_before_running(monkeypatch, change):
     monkeypatch.setattr(smoke, "fingerprint", lambda ref: INPUTS)
+    monkeypatch.setattr(smoke, "legacy_producer", lambda ref: change == "legacy")
     labels = {
         "org.opencontainers.image.source": smoke.SOURCE,
         "org.opencontainers.image.revision": REVISION,
@@ -41,7 +51,7 @@ def test_verify_pulled_image_before_running(monkeypatch, change):
         "RepoDigests": [IMAGE],
         "Config": {"Labels": labels},
     }
-    if change != "legacy":
+    if change not in {"legacy", "missing"}:
         labels["io.omkalitycraft.api.inputs.sha256"] = INPUTS
     if change == "repository":
         labels["org.opencontainers.image.source"] = "https://example.invalid"

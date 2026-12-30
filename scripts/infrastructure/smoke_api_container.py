@@ -13,7 +13,7 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 from uuid import uuid4
 
-from scripts.ci.api_image import SOURCE, fingerprint
+from scripts.ci.api_image import SOURCE, fingerprint, legacy_producer
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -77,14 +77,14 @@ def _pull_verified_image(call, expect, image, revision):
     call(["docker", "pull", "--platform", "linux/amd64", image], timeout=600)
     info = json.loads(call(["docker", "image", "inspect", image]).stdout)[0]
     labels = info["Config"]["Labels"] or {}
+    recorded = labels.get("io.omkalitycraft.api.inputs.sha256")
     expect(
         image in info["RepoDigests"]
         and info["Os"] == "linux"
         and info["Architecture"] == "amd64"
         and labels.get("org.opencontainers.image.source") == SOURCE
         and labels.get("org.opencontainers.image.revision") == revision
-        # Images published before input tracking have no inputs label.
-        and labels.get("io.omkalitycraft.api.inputs.sha256", inputs) == inputs,
+        and (recorded == inputs or (recorded is None and legacy_producer(revision))),
         "ghcr_digest_platform_and_source_verified",
     )
 
