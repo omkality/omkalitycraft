@@ -207,3 +207,239 @@ def test_slot_proof_cannot_be_substituted(dj2_repository):
     path.write_text(json.dumps(d))
     with pytest.raises(ValueError, match="ledger"):
         lab.publish()
+
+
+def _policy(lab, keep):
+    path = lab.folder / "retention.json"
+    path.write_text(json.dumps({"schema": 1, "keep": keep}))
+    path.chmod(0o600)
+    return path
+
+
+@pytest.mark.parametrize("keep", [145, 337])
+def test_extended_window_rotates_only_after_full_span(dj2_repository, keep):
+    lab = dj2_repository
+    path = _policy(lab, keep)
+    rows = [lab.publish() for _ in range(keep)]
+    assert rows[-1]["keep"] == rows[-1]["count"] == keep
+    assert "forget" not in lab.calls
+    assert "prune" not in lab.calls
+    assert lab.generation == [r["id"] for r in rows]
+    path.unlink()
+    next_row = lab.publish()
+    assert next_row["keep"] == next_row["count"] == keep
+    assert lab.generation == [*(r["id"] for r in rows[1:]), next_row["id"]]
+    assert lab.calls.count("forget") == 1
+    assert lab.calls.count("restore") == keep + 1
+    assert lab.calls.count("check") == 1 + (keep + 1) // dj.CHECK_INTERVAL
+
+
+def test_increase_legacy_limit_after_prior_rotation(dj2_repository):
+    lab = dj2_repository
+    ids = [lab.publish()["id"] for _ in range(19)]
+    ledger = lab.folder / "ledger.json"
+    legacy = json.loads(ledger.read_bytes())
+    del legacy["keep"], legacy["evicted"]
+    ledger.write_text(json.dumps(legacy))
+    assert dj.initialize(lab.folder)["kept"] == ids[-13:]
+    _policy(lab, 145)
+    state = dj.initialize(lab.folder)
+    assert state["keep"] == 145 and state["evicted"] == 6
+    assert state["kept"] == ids[-13:]
+    assert lab.publish()["count"] == 14
+    path = _policy(lab, 13)
+    row = lab.publish()
+    assert row["keep"] == 145 and row["count"] == 15
+    path.unlink()
+    row = lab.publish()
+    assert row["keep"] == 145 and row["count"] == 16
+    assert lab.generation[:13] == ids[-13:]
+    _policy(lab, 673)
+    assert lab.publish()["keep"] == 673
+    assert lab.calls.count("forget") == 6
+    assert dj.initialize(lab.folder)["kept"] == list(lab.snapshots)
+    assert dj.restore(lab.folder, ids[-13], lab.root / "manual")["id"] == ids[-13]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        b'{"schema": 1,"keep":12}',
+        b'{"schema": 1,"keep":674}',
+        b'{"schema": 1,"keep":true}',
+        b'{"schema": true,"keep":145}',
+        b'{"schema": 1,"keep":145.0}',
+        b'{"schema": 1,"keep":"145"}',
+        b'{"schema":1,"keep":145,"keep":13}',
+        b'{"schema":1,"keep":145,"allow_shrink":true}',
+        b'{"schema":1,"keep":145,"adaptive":false}',
+        b'{"schema":1,"keep":145,"adaptive":1}',
+        b'{"schema":1,"keep":145}' + b" " * 512,
+        b"",
+    ],
+)
+def test_bad_policy_blocks_publication_but_not_restore(dj2_repository, value):
+    lab = dj2_repository
+    path = _policy(lab, 145)
+    sid = lab.publish()["id"]
+    path.write_bytes(value)
+    with pytest.raises(ValueError):
+        lab.publish()
+    assert lab.calls.count("backup") == 1
+    assert "forget" not in lab.calls
+    assert dj.restore(lab.folder, sid, lab.root / "manual")["count"] == 1
+
+
+@pytest.mark.parametrize("kind", ["permissions", "symlink", "hardlink", "dangling"])
+def test_policy_must_be_owner_only_and_unlinked(dj2_repository, kind):
+    lab = dj2_repository
+    path = _policy(lab, 145)
+    if kind == "permissions":
+        path.chmod(0o640)
+    elif kind == "hardlink":
+        (lab.root / "alias").hardlink_to(path)
+    else:
+        path.rename(lab.root / "symlink")
+        path.symlink_to(lab.root / kind)
+    with pytest.raises(ValueError):
+        lab.publish()
+    assert "backup" not in lab.calls
+
+
+@pytest.mark.parametrize(
+    "field,value", [("keep", 674), ("evicted", 1), ("evicted", -1), ("keep", False)]
+)
+def test_mutated_retention_receipt_cannot_authorize_rotation(
+    dj2_repository, field, value
+):
+    lab = dj2_repository
+    lab.publish()
+    path = lab.folder / "ledger.json"
+    record = json.loads(path.read_bytes())
+    record[field] = value
+    path.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="ledger"):
+        lab.publish()
+    assert lab.calls.count("backup") == 1
+
+
+def _adaptive(lab):
+    path = lab.folder / "retention.json"
+    path.write_text('{"schema":1,"keep":337,"adaptive":true}')
+    path.chmod(0o600)
+    return path
+
+
+def test_adaptive_restores_history_as_space_returns(dj2_repository, monkeypatch):
+    lab = dj2_repository
+    path = _adaptive(lab)
+    monkeypatch.setattr(dj, "_repo_bytes", lambda folder: 8 * dj.GIB)
+    lab.free = 56 * dj.GIB
+    ids = [lab.publish()["id"] for _ in range(32)]
+    assert dj.initialize(lab.folder)["adaptive"] is True
+    path.unlink()
+    lab.free -= 12 * dj.GIB
+    lab.calls.clear()
+    point = lab.publish()
+    assert point["keep"] == 337
+    assert point["capacity"] == {
+        "budget_bytes": 6 * dj.GIB,
+        "repository_bytes": 8 * dj.GIB,
+        "free_bytes": 44 * dj.GIB,
+    }
+    assert lab.generation == [*ids[4:], point["id"]]
+    relevant = {"restore", "check", "forget", "prune"}
+    assert [op for op in lab.calls if op in relevant] == [
+        "restore",
+        "check",
+        "forget",
+        "prune",
+        "check",
+    ]
+    lab.free = 90 * dj.GIB
+    next_row = lab.publish()
+    assert next_row["capacity"]["budget_bytes"] == 16 * dj.GIB
+    assert lab.generation == [*ids[4:], point["id"], next_row["id"]]
+    _policy(lab, 13)
+    current = dj.initialize(lab.folder)
+    assert current["keep"] == 337 and current["adaptive"] is True
+    assert current["evicted"] == 4
+
+
+def test_floor_during_sustained_pressure_and_independent_restore(
+    dj2_repository, monkeypatch
+):
+    lab = dj2_repository
+    _adaptive(lab)
+    ids = [lab.publish()["id"] for _ in range(32)]
+    monkeypatch.setattr(dj, "_repo_bytes", lambda folder: 17 * dj.GIB)
+    for _ in range(42):
+        row = lab.publish()
+        ids.append(row["id"])
+        assert row["count"] >= 13
+        assert lab.generation == ids[-row["count"] :]
+        assert row["capacity"]["repository_bytes"] > row["capacity"]["budget_bytes"]
+    assert row["count"] == 13
+    assert dj.restore(lab.folder, ids[-13], lab.root / "manual")["id"] == ids[-13]
+    assert dj.initialize(lab.folder)["evicted"] == len(ids) - 13
+
+
+def test_growth_of_world_raises_adaptive_reserve(dj2_repository, monkeypatch):
+    lab = dj2_repository
+    monkeypatch.setattr(dj, "_repo_bytes", lambda folder: 10 * dj.GIB)
+    lab.free = 60 * dj.GIB
+    assert dj._capacity(lab.folder, 2 * dj.GIB)["budget_bytes"] == 15 * dj.GIB
+    assert dj._capacity(lab.folder, 12 * dj.GIB)["budget_bytes"] == 8 * dj.GIB
+    assert dj._capacity(lab.folder, 16 * dj.GIB)["budget_bytes"] == 2 * dj.GIB
+    lab.free = 36 * dj.GIB
+    assert dj._capacity(lab.folder, 16 * dj.GIB)["budget_bytes"] == 0
+
+
+@pytest.mark.parametrize("failure", ["check", "restore", "reserve", "repack"])
+def test_pressure_never_trades_history_for_failed_or_unsafe_rotation(
+    dj2_repository, monkeypatch, failure
+):
+    lab = dj2_repository
+    _adaptive(lab)
+    ids = [lab.publish()["id"] for _ in range(20)]
+    lab.calls.clear()
+    lab.free = (32 if failure == "reserve" else 36) * dj.GIB
+    monkeypatch.setattr(
+        dj, "_repo_bytes", lambda folder: (21 if failure == "repack" else 5) * dj.GIB
+    )
+    lab.fail = failure
+    with pytest.raises((OffsiteError, OSError)):
+        lab.publish()
+    assert "forget" not in lab.calls and "prune" not in lab.calls
+    assert ("backup" in lab.calls) is (failure != "reserve")
+    assert lab.generation == ids == dj.initialize(lab.folder)["kept"]
+    lab.free = 80 * dj.GIB
+    lab.fail = None
+    monkeypatch.setattr(dj, "_repo_bytes", lambda folder: 5 * dj.GIB)
+    next_row = lab.publish()
+    assert lab.generation == [*ids, next_row["id"]]
+
+
+def test_interrupted_prune_does_not_lose_maintenance_when_pressure_lifts(
+    dj2_repository, monkeypatch
+):
+    lab = dj2_repository
+    _adaptive(lab)
+    monkeypatch.setattr(dj, "_repo_bytes", lambda folder: 6 * dj.GIB)
+    ids = [lab.publish()["id"] for _ in range(20)]
+    lab.free = 39 * dj.GIB
+    lab.fail = "prune"
+    with pytest.raises(OffsiteError):
+        lab.publish()
+    assert dj.initialize(lab.folder)["needs_check"]
+    assert lab.generation == ids
+    lab.free = 80 * dj.GIB
+    lab.fail = None
+    lab.calls.clear()
+    lab.publish()
+    assert (
+        lab.calls.index("check") < lab.calls.index("backup") < lab.calls.index("prune")
+    )
+    assert lab.calls.count("check") == 2
+    assert not dj.initialize(lab.folder)["needs_check"]
+    assert lab.generation == list(lab.snapshots)
