@@ -36,6 +36,12 @@ def test_half_hour_save_and_native_daily_export(native_job):
     rows = json.loads(_read(job, "list"))
     assert len(rows) == (3 if job.server == "horizon" else 1)
     assert len(hb._exports(job.folder)) == (2 if job.server == "horizon" else 0)
+    destination = rf"F:\omkalitycraft_backup\dj2\half-hourly\{job.server}"
+    pending = owner_console._view(job.cfg, "backup-status", job.server)
+    assert destination in pending.splitlines()
+    minutes = ":10 и :40" if job.server == "cte2" else ":20 и :50"
+    assert f"Restic каждые 30 минут · {minutes}" in pending
+    assert ":04 и :34" in pending
     for entry in rows:
         raw = _read(job, "get " + entry["snapshot"])
         with ZipFile(io.BytesIO(raw)) as z:
@@ -49,7 +55,7 @@ def test_half_hour_save_and_native_daily_export(native_job):
     )
     overview = owner_console._view(job.cfg, "backup-status", job.server)
     assert "2 из 145" in overview and "30 минут" in overview
-    assert job.server in overview
+    assert rf"{destination}\{newest['snapshot']}\archive.zip" in overview.splitlines()
     if job.server == "horizon":
         assert "06:20" in overview
         job.source.unlink()

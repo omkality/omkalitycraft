@@ -200,35 +200,68 @@ impl App {
     }
 
     pub fn live_section(&self) -> Option<&'static str> {
+        if let Some(panel) = &self.backups {
+            return panel.showing_status().then_some("backup-status");
+        }
         if self.detail.is_some() {
             return None;
         }
         match self.section.as_ref()?.0.as_str() {
             "roster" => Some("roster"),
-            "backup-status" => Some("backup-status"),
             "mirrors" => Some("mirrors"),
             _ => None,
         }
     }
 
+    /// The project backup picker can target a different server than the overview.
+    pub fn live_target(&self) -> Option<(&str, &'static str)> {
+        let command = self.live_section()?;
+        let server = self
+            .backups
+            .as_ref()
+            .map(|panel| panel.server.as_str())
+            .or_else(|| self.server())?;
+        Some((server, command))
+    }
+
+    /// Discard stale status text when the background read fails.
+    pub fn section_unavailable(&mut self) {
+        match self.live_section() {
+            Some("backup-status") => self.refresh_section(
+                "backup-status",
+                "Состояние резервных копий недоступно.".into(),
+            ),
+            Some("mirrors") => {
+                self.refresh_section("mirrors", "Состояние зеркал недоступно.".into())
+            }
+            _ => {}
+        }
+    }
+
     pub fn accept_section_refresh(&mut self, value: ConsoleResult) {
         let command = value.command.as_str();
-        if self.live_section() != Some(command) || self.server() != Some(value.server_id.as_str()) {
+        if self.live_target() != Some((value.server_id.as_str(), command)) {
             return;
         }
         let message = match command {
             "roster" => value
                 .membership_message()
                 .unwrap_or_else(|| ROSTER_UNAVAILABLE.into()),
-            "backup-status" if value.ok => value.output,
-            "mirrors" if value.ok => value.output,
-            "mirrors" => "Состояние зеркал недоступно.".into(),
+            "backup-status" | "mirrors" if value.ok && !value.output.trim().is_empty() => {
+                value.output
+            }
+            "backup-status" | "mirrors" => return self.section_unavailable(),
             _ => return,
         };
         self.refresh_section(command, message);
     }
 
     pub fn refresh_section(&mut self, command: &str, message: String) {
+        if command == "backup-status"
+            && let Some(panel) = &mut self.backups
+        {
+            return panel.update_status(message);
+        }
         if let Some((current, page)) = &mut self.section
             && current == command
         {
@@ -619,8 +652,13 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         "Esc назад"
     };
+    let footer_text = if app.live_section() == Some("backup-status") {
+        format!(" ↑/↓ или PgUp/PgDn листать   r обновить   s/Esc к ZIP  |  Обзор: {status}")
+    } else {
+        format!(" r обновить   ← → сервер   Enter открыть   {back_hint}  |  {status}")
+    };
     let mut footer = vec![Line::styled(
-        format!(" r обновить   ← → сервер   Enter открыть   {back_hint}  |  {status}"),
+        footer_text,
         Style::default().fg(if app.loading {
             ACCENT
         } else if app.failed || age.is_some_and(|a| a > 20) {
@@ -744,7 +782,7 @@ fn render_commands(frame: &mut Frame, area: Rect, app: &mut App) {
     });
     let mut content = panel.inner(area);
     frame.render_widget(panel, area);
-    if let Some(backups) = &app.backups {
+    if let Some(backups) = &mut app.backups {
         backups.draw(frame, content);
         return;
     }

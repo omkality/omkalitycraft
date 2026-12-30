@@ -13,6 +13,8 @@ from omk.owner.admin import AdminError, OperatorConfig, _read_json, _write_priva
 from omk.owner.hourly_backup_schedule import MOSCOW, hybrid_boundaries
 from omk.shared.fs import regular
 
+HYBRID_MINUTES = {"dj2": 0, "cte2": 10, "horizon": 20}
+
 
 def _initial_zip(config: OperatorConfig, folder: Path, cutoff: datetime) -> bool:
     # On switchover, credit an existing verified ZIP from this daily window.
@@ -56,12 +58,12 @@ class HybridSlot:
     def __init__(
         self, config: OperatorConfig, folder: Path, now: datetime, *, profile="dj2"
     ):
-        if profile not in ("dj2", "cte2", "horizon"):
+        if profile not in HYBRID_MINUTES:
             raise AdminError("Unsupported backup profile")
         self.profile = profile
         self.config = config
         self.folder = folder
-        offset = timedelta(minutes={"dj2": 0, "cte2": 10, "horizon": 20}[profile])
+        offset = timedelta(minutes=HYBRID_MINUTES[profile])
         slot, cutoff = hybrid_boundaries(now - offset)
         self.slot, self.cutoff = slot + offset, cutoff + offset
         self.daily: datetime | None = None
