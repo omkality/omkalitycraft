@@ -144,12 +144,14 @@ def pumpkin_ticks(root: Path) -> tuple[float, float]:
         raise ConsoleError("Pumpkin tick measurement unavailable") from None
 
 
-def save_forge120(endpoint, credential, rcon) -> str:
+def save_forge120(endpoint, credential, rcon, *, confirm_overlap=None) -> str:
     """Wait for Forge 1.20 to confirm that its save-and-flush command finished."""
     reply = rcon(endpoint, credential, FORGE_ACTIONS["save"], timeout=60)
-    if not reply.strip().endswith("Saved the game"):
-        raise ConsoleError("Forge 1.20 did not acknowledge the world save")
-    return reply
+    if reply.strip().endswith("Saved the game"):
+        return reply
+    if confirm_overlap is not None and confirm_overlap(reply):
+        return reply
+    raise ConsoleError("Forge 1.20 did not acknowledge the world save")
 
 
 def menu_action(endpoint, credential, action, root: Path, rcon) -> str:
