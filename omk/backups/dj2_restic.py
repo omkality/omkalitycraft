@@ -393,6 +393,31 @@ def initialize(folder: Path) -> dict:
         return state
 
 
+def confirm_initial_limit(folder: Path, *, previous: int, requested: int) -> None:
+    """Explicitly correct a new repository's ceiling before it exceeds the protected floor.
+
+    This operation never forgets a snapshot or runs maintenance. Ordinary writes
+    cannot reduce the pinned maximum by editing or removing the policy file.
+    """
+    with _locked(folder) as repo:
+        state = repo.state()
+        _require(
+            type(previous) is int
+            and type(requested) is int
+            and RETENTION <= requested < previous == state["keep"]
+            and _configured_keep(folder) == (requested, state["adaptive"])
+            and state["sequence"] <= RETENTION
+            and not state["evicted"]
+            and not state["retired"]
+            and state["pending"] is None
+            and not state["needs_check"]
+            and not repo.reconcile(state),
+            "Cannot change the initial DJ2 retention ceiling",
+        )
+        state["keep"] = requested
+        repo.commit(state)
+
+
 def _mirror(folder, kept):
     from omk.backups.dj2_mirror import publish_generation  # noqa: PLC0415
 
