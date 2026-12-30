@@ -82,6 +82,14 @@ def _candidates(tags: set[str], history: list[str]):
             yield sha, tag
 
 
+def legacy_producer(revision: str) -> bool:
+    """Only the reviewed publisher predating the input label can omit it."""
+    return (
+        BUILD_FLAGS == LEGACY_FLAGS
+        and _git("rev-parse", f"{revision}:{WORKFLOW}").strip() == LEGACY_WORKFLOW_BLOB
+    )
+
+
 def select(
     registry: Registry, revision: str, inputs: str, history: list[str]
 ) -> tuple[str, Image | None]:
@@ -103,11 +111,7 @@ def select(
             raise ValueError("API revision label does not match tag")
         if image.inputs == inputs:
             return tag, image
-        if (
-            image.inputs is None
-            and BUILD_FLAGS == LEGACY_FLAGS
-            and _git("rev-parse", f"{sha}:{WORKFLOW}").strip() == LEGACY_WORKFLOW_BLOB
-        ):
+        if image.inputs is None and legacy_producer(sha):
             return tag, image
         if sha == revision:
             raise ValueError("Existing API image has unexpected build inputs")
