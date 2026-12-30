@@ -445,23 +445,26 @@ def test_interrupted_prune_does_not_lose_maintenance_when_pressure_lifts(
     assert lab.generation == list(lab.snapshots)
 
 
-def test_explicit_correction_before_window_fills_preserves_every_id(dj2_repository):
+@pytest.mark.parametrize("keep", [49, 145])
+def test_explicit_correction_before_window_fills_preserves_every_id(
+    dj2_repository, keep
+):
     lab = dj2_repository
     path = _adaptive(lab)
     ids = [lab.publish()["id"] for _ in range(13)]
-    path.write_text('{"schema":1,"keep":49,"adaptive":true}')
+    path.write_text(json.dumps({"schema": 1, "keep": keep, "adaptive": True}))
     assert dj.initialize(lab.folder)["keep"] == 337
-    dj.confirm_initial_limit(lab.folder, previous=337, requested=49)
+    dj.confirm_initial_limit(lab.folder, previous=337, requested=keep)
     data = dj.initialize(lab.folder)
-    assert data["keep"] == 49 and data["adaptive"]
+    assert data["keep"] == keep and data["adaptive"]
     assert data["kept"] == lab.generation == list(lab.snapshots) == ids
     assert "forget" not in lab.calls and "prune" not in lab.calls
     with pytest.raises(ValueError, match="initial"):
-        dj.confirm_initial_limit(lab.folder, previous=337, requested=49)
-    for _ in range(36):
+        dj.confirm_initial_limit(lab.folder, previous=337, requested=keep)
+    for _ in range(keep - len(ids)):
         ids.append(lab.publish()["id"])
     assert lab.generation == ids
-    assert lab.publish()["count"] == 49
+    assert lab.publish()["count"] == keep
     assert lab.generation[:-1] == ids[1:]
 
 
