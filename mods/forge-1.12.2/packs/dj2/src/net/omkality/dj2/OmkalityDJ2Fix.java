@@ -11,12 +11,14 @@ import net.omkality.patches.*;
 import org.apache.logging.log4j.Logger;
 
 /** Reviewed patch composition for DJ2; reusable implementations live in patches/. */
-@Mod(modid="omkalitydj2fix",name="Omkality DJ2 Fix",version="0.1.22",
+@Mod(modid="omkalitydj2fix",name="Omkality DJ2 Fix",version="0.1.23",
     acceptedMinecraftVersions="[1.12.2]",serverSideOnly=true,acceptableRemoteVersions="*",
     dependencies="required-after:omkalitycore@[0.3.18,0.4.0);required-after:mixinbooter")
 public final class OmkalityDJ2Fix {
     @Mod.EventHandler
     public void load(FMLPreInitializationEvent event) {
+        RemoteWorldSave.install(event.getModLog());
+        event.getModLog().info("DJ2 Iceika natural monster cap ceiling: {}", IceikaSpawns.limit());
         // Announce the feature during login. Requests still use the checked server command.
         NetworkRegistry.INSTANCE.newEventDrivenChannel("omk:crate_sort");
         CoreServices.register("omkalitydj2fix",1,new ServerExtension() {
