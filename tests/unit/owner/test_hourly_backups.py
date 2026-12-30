@@ -108,6 +108,10 @@ def test_backup_announces_start_and_result_and_exports_only_verified_archives(
     )
     status = hourly.overview(settings, "dj2")
     assert "Копия на Windows проверена" in status and row["snapshot"] in status
+    assert (
+        rf"F:\omkalitycraft_backup\dj2\hourly\{row['snapshot']}\archive.zip" in status
+    )
+    assert ":04 и :34" not in status
     with pytest.raises(ValueError):
         hourly.export(settings, "dj2", "get ../../auth.json", received)
 

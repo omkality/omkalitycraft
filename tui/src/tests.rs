@@ -9,6 +9,114 @@ fn parse(v: &serde_json::Value) -> bool {
     Overview::parse(&serde_json::to_vec(v).unwrap()).is_ok()
 }
 
+fn compact_screen(app: &mut App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(84, 28)).unwrap();
+    terminal.draw(|frame| ui::draw(frame, app)).unwrap();
+    terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect::<String>()
+}
+
+#[test]
+fn backup_status_is_scoped_to_the_panel_and_preserves_the_zip_selection() {
+    let mut app = App::new(false);
+    app.accept(Overview::parse(include_bytes!("../fixtures/demo.json")).unwrap());
+    for server in ["dj2", "cte2", "horizon"] {
+        let mut panel = backup_panel::Panel::new(server.into(), true);
+        panel.list(
+            ["first", "second"]
+                .map(|name| protocol::BackupEntry {
+                    path: format!("/{name}.zip"),
+                    clock: name.into(),
+                    time: 0,
+                    bytes: 42,
+                })
+                .into(),
+        );
+        panel.key(KeyCode::Down);
+        app.backups = Some(panel);
+        assert!(compact_screen(&mut app).contains("s статус"));
+        let key = |app: &mut App, key| app.backups.as_mut().unwrap().key(key);
+        assert!(matches!(
+            key(&mut app, KeyCode::Char('s')),
+            Some(backup_panel::Input::Status)
+        ));
+        assert_eq!(app.live_target(), Some((server, "backup-status")));
+        assert!(compact_screen(&mut app).contains("Загружаем статус"));
+        assert_eq!(app.server(), Some("dj2"));
+        for code in [
+            KeyCode::Char('n'),
+            KeyCode::Right,
+            KeyCode::Enter,
+            KeyCode::Char('c'),
+            KeyCode::Char('p'),
+        ] {
+            assert!(key(&mut app, code).is_none());
+        }
+        assert!(matches!(
+            key(&mut app, KeyCode::Char('r')),
+            Some(backup_panel::Input::Status)
+        ));
+        assert!(app.dismiss_dialog());
+        assert_eq!(app.live_target(), None);
+        let list = compact_screen(&mut app);
+        assert!(list.contains("› second") && !list.contains("/second.zip"));
+        assert!(
+            matches!(key(&mut app, KeyCode::Enter), Some(backup_panel::Input::Download(path)) if path == "/second.zip")
+        );
+    }
+    let mut pumpkin = backup_panel::Panel::new("pumpkin".into(), false);
+    assert!(pumpkin.key(KeyCode::Char('s')).is_none());
+    assert!(!pumpkin.showing_status());
+}
+
+#[test]
+fn backup_status_scrolls_wrapped_rows_and_rejects_late_replies() {
+    let mut app = App::new(false);
+    app.accept(Overview::parse(include_bytes!("../fixtures/demo.json")).unwrap());
+    app.backups = Some(backup_panel::Panel::new("cte2".into(), false));
+    let reply = |server: &str, ok| {
+        let text = format!(
+            "Windows · :04 и :34\n{}\n{}",
+            "длинная строка ".repeat(50),
+            r"F:\omkalitycraft_backup\dj2\half-hourly\cte2"
+        );
+        let json = serde_json::json!({
+            "schema_version": 1, "action": "owner.console", "server_id": server,
+            "command": "backup-status", "effect": "none", "ok": ok,
+            "output": if ok { &text } else { "" },
+            "error": if ok { None } else { Some("console_unavailable") },
+        });
+        ConsoleResult::parse(&serde_json::to_vec(&json).unwrap(), server, "backup-status").unwrap()
+    };
+    app.backups.as_mut().unwrap().key(KeyCode::Char('s'));
+    app.accept_section_refresh(reply("dj2", true));
+    assert!(compact_screen(&mut app).contains("Загружаем статус"));
+    app.accept_section_refresh(reply("cte2", true));
+    let top = compact_screen(&mut app);
+    assert!(top.contains("Windows · :04 и :34") && !top.contains("half-hourly"));
+    for _ in 0..4 {
+        app.backups.as_mut().unwrap().key(KeyCode::PageDown);
+    }
+    assert!(compact_screen(&mut app).contains("half-hourly"));
+    app.accept_section_refresh(reply("cte2", true));
+    assert!(compact_screen(&mut app).contains("half-hourly"));
+    app.accept_section_refresh(reply("cte2", false));
+    assert!(compact_screen(&mut app).contains("Состояние резервных копий недоступно"));
+    app.accept_section_refresh(reply("cte2", true));
+    assert!(compact_screen(&mut app).contains("Windows · :04 и :34"));
+    app.section_unavailable();
+    assert!(compact_screen(&mut app).contains("Состояние резервных копий недоступно"));
+    app.backups.as_mut().unwrap().key(KeyCode::Char('s'));
+    app.accept_section_refresh(reply("cte2", true));
+    assert_eq!(app.live_target(), None);
+    assert!(compact_screen(&mut app).contains("Готовых архивов пока нет."));
+}
+
 #[test]
 fn bedrock_header_pairs_two_texture_rows_per_terminal_row() {
     use ratatui::{layout::Rect, style::Color};
