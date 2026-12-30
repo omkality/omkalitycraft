@@ -1,6 +1,7 @@
 """Index native CTE2 and Horizon ZIPs and stream only their verified world data."""
 
 import hashlib
+import os
 import re
 import stat
 import zipfile
@@ -199,6 +200,20 @@ def _repack(config, path, stamp, *, output=None, expected=None):
     }
 
 
+# On Windows st_ctime records creation time. Equal size and mtime can
+# survive an in-place replacement, so a cache hit must verify the bytes.
+_VERIFY_CACHED_CONTENT = os.name == "nt"
+
+
+def _cached(path, row):
+    if _stamp(path) != row["stamp"]:
+        return False
+    if _VERIFY_CACHED_CONTENT:
+        with open_archive(path, row["stamp"][2]) as source:
+            archive_sha256(source, expected=row["native"])
+    return True
+
+
 def sync(config, server, folder) -> int:
     """Under the owner lock index up to six complete native ZIPs, skipping bad ones."""
     directory = _directory(config, server, folder)
@@ -216,6 +231,8 @@ def sync(config, server, folder) -> int:
             row = old.get(path.name)
             if row is None or row["stamp"] != stamp:
                 row = _repack(config, path, stamp)
+            elif not _cached(path, row):
+                raise ValueError("Native archive changed while indexing")
             files[path.name] = row
         except (
             FileNotFoundError,
@@ -239,7 +256,7 @@ def _available(config, server, folder):
     for name, row in sorted(_catalog(config, server, folder).items()):
         path = directory / name
         try:
-            if _stamp(path) != row["stamp"]:
+            if not _cached(path, row):
                 continue
         except FileNotFoundError, ValueError:
             continue

@@ -201,3 +201,17 @@ def test_linked_sources_and_index_are_refused(tmp_path):
     marker.symlink_to(other)
     with pytest.raises(RuntimeError):
         native_daily.sync(*args)
+
+
+def test_creation_time_filesystem_rechecks_cached_content(tmp_path, monkeypatch):
+    args, (path, *_) = _setup(tmp_path, "cte2")
+    _create(path)
+    monkeypatch.setattr(native_daily, "_VERIFY_CACHED_CONTENT", True)
+    stamp = native_daily._stamp(path)
+    monkeypatch.setattr(native_daily, "_stamp", lambda _: stamp)
+    assert native_daily.sync(*args) == 1
+    assert native_daily.sync(*args) == 1
+    _create(path, b"other")
+    assert path.stat().st_size == stamp[2]
+    assert not native_daily.exports(*args)
+    assert native_daily.sync(*args) == 0
