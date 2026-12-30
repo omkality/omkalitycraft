@@ -1,24 +1,19 @@
 package net.omkality.patches.mixin;
 
-import net.omkality.patches.NetherPortalBorder;
+import net.omkality.patches.PlatformPortals;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(targets = "me.modmuss50.svw.blocks.BlockPortal", remap = false)
 public abstract class SimpleVoidPortalMixin {
-    @Inject(method = "func_180639_a", at = @At(value = "INVOKE", ordinal = 0,
+    @Redirect(method = "func_180639_a", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/server/management/PlayerList;transferPlayerToDimension("
             + "Lnet/minecraft/entity/player/EntityPlayerMP;ILnet/minecraft/world/Teleporter;)V"),
-        cancellable = true, require = 1, allow = 1, remap = false)
-    private void omkality$checkDestination(@Coerce Object world, @Coerce Object pos, @Coerce Object state,
-                                           @Coerce Object player, @Coerce Object hand, @Coerce Object side,
-                                           float hitX, float hitY, float hitZ, CallbackInfoReturnable<Boolean> callback)
-            throws ReflectiveOperationException {
-        if (NetherPortalBorder.rejectSimpleVoidExit(world, pos, player)) {
-            callback.setReturnValue(true);
-        }
+        require = 2, allow = 2, remap = false)
+    private void omkality$transfer(@Coerce Object list, @Coerce Object player, int target,
+                                    @Coerce Object teleporter) throws Exception {
+        PlatformPortals.transfer(list, player, target, teleporter, false);
     }
 }
