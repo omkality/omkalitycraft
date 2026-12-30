@@ -16,7 +16,7 @@ SLOT = 1_800_000_000
 
 def _proof():
     return {
-        "schema": 1,
+        "schema": 2,
         "after": SLOT - 1,
         "checked": SLOT + 1250,
         "profiles": {
@@ -28,6 +28,9 @@ def _proof():
                 },
                 "slot": SLOT + offset * 60,
                 "completed": SLOT + offset * 60 + 10,
+                "trigger": (SLOT + offset * 60) * 1_000_000 + 100_000,
+                "start": (SLOT + offset * 60) * 1_000_000 + 120_000,
+                "exit": (SLOT + offset * 60 + 10) * 1_000_000 + 250_000,
                 "snapshot": str(i) * 64,
             }
             for i, (name, offset) in enumerate(check.PROFILES.items())
@@ -65,6 +68,26 @@ def test_record_only_contains_code_digests(tmp_path, monkeypatch):
     path.write_text(json.dumps(data), encoding="utf-8")
     assert deploy.verify_backups(api, SHA, path).payload == item.payload
     assert "snapshot" not in json.dumps(item.payload)
+
+
+@pytest.mark.parametrize(
+    "field,seconds",
+    [
+        ("trigger", -1800),
+        ("start", -1800),
+        ("exit", -1800),
+        ("exit", -1),
+        ("exit", 3600),
+        ("start", 15),
+    ],
+)
+def test_snapshot_must_come_from_the_scheduled_invocation(
+    tmp_path, monkeypatch, field, seconds
+):
+    data = _proof()
+    data["profiles"]["cte2"][field] += seconds * 1_000_000
+    with pytest.raises(ValueError):
+        check.verify_proof(SHA, _installed(tmp_path, monkeypatch, data))
 
 
 @pytest.mark.parametrize("profile", ["dj2", "cte2", "horizon"])
@@ -119,7 +142,7 @@ def test_profile_drift_prevents_github_call(tmp_path, monkeypatch, profile, faul
 def test_all_profiles_must_be_fresh_and_verifiable(tmp_path, monkeypatch, fault):
     data = _proof()
     if fault == "version":
-        data["schema"] = 2
+        data["schema"] = 1
     if fault == "stale":
         data["checked"] -= 3601
     if fault == "future":

@@ -23,6 +23,14 @@ MODULES = (
     "omk.labs.recovery.recovery_console",
     "omk.owner.dj2_save",
     "omk.owner.hourly_backup_schedule",
+    "omk.backups.dj2_mirror",
+    "omk.backups.backup_store",
+    "omk.backups.backup_archive",
+    "omk.backups.offsite_process",
+    "omk.backups.stopped_world_backup",
+    "omk.owner.cte2_reset",
+    "omk.owner.horizon_reset",
+    "omk.owner.operation_windows",
 )
 CONFIG = Path("/etc/omkalitycraft")
 # Run inside the same interpreter, working directory and module search path as python -m.
@@ -187,10 +195,41 @@ def _receipt(folder, after):
     return {"slot": slot, "completed": max(times), "snapshot": snapshot}
 
 
+def _timer_run(unit):
+    # D-Bus exposes integer microseconds independent of the host locale or DST.
+    def fields(name, interface, *keys):
+        escaped = re.sub(r"[^a-zA-Z0-9]", lambda m: f"_{ord(m[0]):02x}", name)
+        raw = subprocess.check_output(
+            [
+                "busctl",
+                "--system",
+                "--json=short",
+                "get-property",
+                "org.freedesktop.systemd1",
+                "/org/freedesktop/systemd1/unit/" + escaped,
+                "org.freedesktop.systemd1." + interface,
+                *keys,
+            ],
+            timeout=10,
+            text=True,
+            stderr=subprocess.PIPE,
+        )
+        return [json.loads(line)["data"] for line in raw.splitlines()]
+
+    timer = unit.removesuffix(".service") + ".timer"
+    trigger, target = fields(timer, "Timer", "LastTriggerUSec", "Unit")
+    _require(target == unit, timer)
+    start, end = fields(
+        unit, "Service", "ExecMainStartTimestamp", "ExecMainExitTimestamp"
+    )
+    return {"trigger": trigger, "start": start, "exit": end}
+
+
 def _collect(profile, after):
     unit, env, folder = _settings(profile)
     result = _runtime(unit, env)
     result.update(_receipt(folder, after))
+    result.update(_timer_run(unit))
     _require(
         _prop(unit, "ActiveState") == "inactive"
         and _prop(unit, "Result") == "success"
@@ -210,7 +249,7 @@ def collect(after: int) -> dict:
             f"Различаются версии или хеши модулей DJ2 и {name}.",
         )
     return {
-        "schema": 1,
+        "schema": 2,
         "after": after,
         "checked": int(time.time()),
         "profiles": profiles,
@@ -245,7 +284,7 @@ def verify_proof(revision: str, proof: Path) -> dict[str, str]:
         rows = data["profiles"]
         after, checked = data["after"], data["checked"]
         _require(
-            data["schema"] == 1
+            data["schema"] == 2
             and isinstance(rows, dict)
             and rows.keys() == PROFILES.keys(),
             "Expected DJ2, CTE2 and Horizon",
@@ -266,6 +305,7 @@ def verify_proof(revision: str, proof: Path) -> dict[str, str]:
                 "Wrong backup revision or module: " + profile,
             )
             slot, completed = row["slot"], row["completed"]
+            trigger, start, end = row["trigger"], row["start"], row["exit"]
             _require(
                 type(slot) is int
                 and type(completed) is int
@@ -275,6 +315,16 @@ def verify_proof(revision: str, proof: Path) -> dict[str, str]:
                 and completed < slot + 1800
                 and re.fullmatch("[0-9a-f]{64}", row["snapshot"]),
                 "Missing or stale backup: " + profile,
+            )
+            # Receipts are timestamped to the second. A later manual invocation
+            # in the same slot must not be paired with an earlier timer event.
+            _require(
+                all(type(value) is int for value in (trigger, start, end))
+                and slot <= trigger // 1_000_000
+                and trigger <= start <= trigger + 5_000_000
+                and start <= end
+                and start // 1_000_000 <= completed <= end // 1_000_000 <= checked,
+                "Unconfirmed timer invocation: " + profile,
             )
             manifest = json.dumps(row["modules"], sort_keys=True, separators=(",", ":"))
             hashes[profile] = hashlib.sha256(manifest.encode("ascii")).hexdigest()

@@ -242,6 +242,7 @@ def test_collect_requires_all_three_matching_successful_services(
     monkeypatch.setattr(check, "_settings", lambda name: (name, {}, Path(name)))
     monkeypatch.setattr(check, "_runtime", runtime)
     monkeypatch.setattr(check, "_receipt", lambda folder, after: {"slot": after})
+    monkeypatch.setattr(check, "_timer_run", lambda unit: {}, raising=False)
     monkeypatch.setattr(check, "_prop", prop)
     if difference:
         with pytest.raises(ValueError):
@@ -252,3 +253,25 @@ def test_collect_requires_all_three_matching_successful_services(
         assert set(proof["profiles"]) == {"dj2", "cte2", "horizon"}
         assert all(result["slot"] == 123 for result in proof["profiles"].values())
     assert sorted(seen) == ["cte2", "dj2", "horizon"]
+
+
+@pytest.mark.parametrize(
+    "target", ["omk-profile-backup@cte2.service", "unrelated.service"]
+)
+def test_systemd_timer_must_target_the_checked_unit(monkeypatch, target):
+    def bus(args, **kwargs):
+        assert args[0] == "busctl"
+        timer = args[-1] == "Unit"
+        suffix = "timer" if timer else "service"
+        assert any(
+            arg.endswith("omk_2dprofile_2dbackup_40cte2_2e" + suffix) for arg in args
+        )
+        values = [10, target] if timer else [12, 14]
+        return "\n".join(json.dumps({"data": v}) for v in values)
+
+    monkeypatch.setattr(check.subprocess, "check_output", bus)
+    if target == "unrelated.service":
+        with pytest.raises(ValueError):
+            check._timer_run("omk-profile-backup@cte2.service")
+    else:
+        assert check._timer_run(target) == {"trigger": 10, "start": 12, "exit": 14}
