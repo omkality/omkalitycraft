@@ -108,6 +108,11 @@ Read `docs/DEVELOPMENT.md` and `CHANGELOG.md` before changing the architecture.
   every shipped profile. Regenerate existing player references from the launcher
   guide when its command data changes.
 - Keep the package catalog aligned with actual publication and delivery workflows.
+- Rebuild, publish or deploy a component only when its inputs change, no suitable
+  verified artifact exists, or the operator explicitly requests a rebuild.
+  Compare file paths, modes and contents, dependencies, build settings, target
+  platforms and base images. Use Git SHAs for provenance and record the commit
+  actually deployed. Reusing an artifact must preserve all required CI checks.
 - Record verified production VPS and launcher rollouts in GitHub Deployments
   using the deployed revision and the verified artifact digests.
 - Keep README technology badges aligned with actual dependencies, runtime profiles and
