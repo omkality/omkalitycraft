@@ -11,6 +11,7 @@ from scripts.release import (
 )
 
 SHA = "c" * 40
+REFERENCE = "d" * 40
 SLOT = 1_800_000_000
 
 
@@ -38,11 +39,13 @@ def _proof():
     }
 
 
-def _installed(tmp_path, monkeypatch, data):
+def _installed(tmp_path, monkeypatch, data, *, changed_in=None):
     def git(args, **kwargs):
         assert args[:4] == ["git", "--no-replace-objects", "cat-file", "blob"]
         rev, file = args[4].split(":")
-        assert rev == SHA and file.endswith(".py")
+        assert rev in {SHA, REFERENCE} and file.endswith(".py")
+        if rev == changed_in and file == "omk/backups/dj2_mirror.py":
+            return b"other mirror implementation"
         return file[:-3].replace("/", ".").encode()
 
     monkeypatch.setattr(check.time, "time", lambda: SLOT + 1251)
@@ -50,6 +53,70 @@ def _installed(tmp_path, monkeypatch, data):
     path = tmp_path / "proof.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     return path
+
+
+def test_identical_code_reuses_deployment_for_installed_commit(tmp_path, monkeypatch):
+    proof = _installed(tmp_path, monkeypatch, _proof())
+    api = Mock(spec=deploy.GitHub)
+    api.request.side_effect = lambda method, path: {
+        "sha": path.removeprefix("commits/")
+    }
+    original = deploy.verify_backups(api, SHA, proof)
+    api.request.reset_mock()
+    compared = deploy.verify_backups(api, REFERENCE, proof)
+    assert [c.args for c in api.request.call_args_list] == [
+        ("GET", f"commits/{SHA}"),
+        ("GET", f"commits/{REFERENCE}"),
+    ]
+    assert original == compared
+    assert compared.revision == SHA and compared.version == SHA[:12]
+    api.request.reset_mock()
+    api.request.side_effect = [
+        [{"id": 42, "payload": original.payload}],
+        [{"state": "success"}],
+    ]
+    assert deploy.record(api, compared) == 42
+    assert "sha=" + SHA in api.request.call_args_list[0].args[1]
+    assert [call.args[0] for call in api.request.call_args_list] == ["GET", "GET"]
+
+
+@pytest.mark.parametrize("unknown", [SHA, REFERENCE])
+def test_unknown_commit_blocks_registration_even_with_matching_hashes(
+    tmp_path, monkeypatch, unknown
+):
+    proof = _installed(tmp_path, monkeypatch, _proof())
+    api = Mock(spec=deploy.GitHub)
+
+    def lookup(method, path):
+        assert method == "GET"
+        rev = path.removeprefix("commits/")
+        return {"sha": "0" * 40 if rev == unknown else rev}
+
+    api.request.side_effect = lookup
+    with pytest.raises(ValueError, match="SHA"):
+        deploy.verify_backups(api, REFERENCE, proof)
+
+
+@pytest.mark.parametrize(
+    "changed_in,reason",
+    [(SHA, "целостност"), (REFERENCE, "обновлен")],
+)
+def test_installed_integrity_and_freshness_are_independent(
+    tmp_path, monkeypatch, changed_in, reason
+):
+    proof = _installed(tmp_path, monkeypatch, _proof(), changed_in=changed_in)
+    api = Mock(spec=deploy.GitHub)
+    with pytest.raises(ValueError, match=reason):
+        deploy.verify_backups(api, REFERENCE, proof)
+    api.request.assert_not_called()
+
+
+def test_one_deployment_cannot_represent_mixed_installed_commits(tmp_path, monkeypatch):
+    data = _proof()
+    data["profiles"]["cte2"]["revision"] = REFERENCE
+    proof = _installed(tmp_path, monkeypatch, data)
+    with pytest.raises(ValueError, match="разные коммиты"):
+        check.verify_proof(REFERENCE, proof)
 
 
 def test_record_only_contains_code_digests(tmp_path, monkeypatch):
