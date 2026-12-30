@@ -53,7 +53,7 @@ def test_backups_command_requires_verified_profiles_and_commit(
     commit = "0123456789abcdef" * 2 + "12345678"
     proof = tmp_path / "proof.json"
     digests = {"dj2": "1" * 64, "cte2": "2" * 64, "horizon": "3" * 64}
-    verify = Mock(return_value=digests)
+    verify = Mock(return_value=(commit, digests))
     if failure == "proof":
         verify.side_effect = ValueError("Incomplete backup proof")
     monkeypatch.setattr(record_deployment, "verify_proof", verify)

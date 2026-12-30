@@ -206,9 +206,11 @@ def _require_commit(github: GitHub, commit: str) -> None:
 
 def verify_backups(github: GitHub, commit: str, proof: Path) -> Deployment:
     """Verify all three backup profiles before recording their shared release."""
-    digests = verify_proof(commit, proof)
-    _require_commit(github, commit)
-    return Deployment("vps-prod", commit, "profile-backups", commit[:12], digests)
+    installed, digests = verify_proof(commit, proof)
+    _require_commit(github, installed)
+    if commit != installed:
+        _require_commit(github, commit)
+    return Deployment("vps-prod", installed, "profile-backups", installed[:12], digests)
 
 
 def verify_vps(
@@ -302,7 +304,12 @@ def main() -> int:
     launcher.add_argument("--trust-root", required=True, type=Path)
     launcher.add_argument("--version", required=True, type=version)
     backups = modes.add_parser("backups")
-    backups.add_argument("--revision", required=True, type=revision)
+    backups.add_argument(
+        "--revision",
+        required=True,
+        type=revision,
+        help="Полный SHA эталонного коммита. В Deployments записывается коммит из отчёта VPS.",
+    )
     backups.add_argument("--proof", required=True, type=Path)
     vps = modes.add_parser("vps")
     vps.add_argument("--revision", required=True, type=revision)
