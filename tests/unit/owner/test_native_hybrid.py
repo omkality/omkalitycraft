@@ -8,6 +8,7 @@ from zipfile import ZipFile
 
 import pytest
 
+from omk.labs.recovery.recovery_console import BACKUP_CHAT
 from omk.owner import (
     hourly_backups as hb,
     native_hybrid as nh,
@@ -24,7 +25,7 @@ def _read(job, cmd):
 
 def test_half_hour_save_and_native_daily_export(native_job):
     job = native_job
-    calls = [hb.BACKUP_CHAT["started"], "save-all flush", hb.BACKUP_CHAT["complete"]]
+    calls = [BACKUP_CHAT["started"], "save-all flush", BACKUP_CHAT["complete"]]
     assert job.run() and job.run()
     assert job.commands == calls
     assert job.published == [b"old"]
@@ -63,9 +64,9 @@ def test_failed_capture_never_reissues_save_and_zip_still_available(native_job, 
     job.restart = reason == "restart"
     assert not job.run() and not job.run()
     assert job.commands == [
-        hb.BACKUP_CHAT["started"],
+        BACKUP_CHAT["started"],
         "save-all flush",
-        hb.BACKUP_CHAT["failed"],
+        BACKUP_CHAT["failed"],
     ]
     assert not job.published
     assert len(json.loads(_read(job, "list"))) == 1
@@ -179,7 +180,7 @@ def test_cte2_overlapping_rcon_needs_new_save_evidence(
     if not success:
         assert not job.run()
     assert job.commands == [
-        hb.BACKUP_CHAT["started"],
+        BACKUP_CHAT["started"],
         "save-all flush",
-        hb.BACKUP_CHAT["complete" if success else "failed"],
+        BACKUP_CHAT["complete" if success else "failed"],
     ]

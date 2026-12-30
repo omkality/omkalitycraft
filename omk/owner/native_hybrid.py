@@ -1,15 +1,15 @@
 """Half-hour capture for running CTE2 and Horizon servers and checked world-only downloads."""
 
-import os
 import re
 import sys
 import time
 from datetime import UTC, datetime
 
 from omk.deployment.ingress import operations_clear
-from omk.labs.recovery.recovery_console import BACKUP_CHAT, command
+from omk.labs.recovery.recovery_console import command
 from omk.owner import (
     admin_backups,
+    forge_backup_log,
     game_adapter,
     horizon_console,
     hourly_backups as hb,
@@ -56,12 +56,14 @@ def _identity(config, server, world):
     return Forge120ResetAdapter(config, server).invocation()
 
 
-def _announce(endpoint, secret, state):
+def _announce(endpoint, secret, state, root):
     try:
         if horizon_console.is_horizon(endpoint):
             horizon_console.backup_notice(endpoint, secret, state)
         else:
-            command(endpoint, secret, BACKUP_CHAT[state], timeout=8)
+            forge_backup_log.notify_forge(
+                lambda text: command(endpoint, secret, text, timeout=8), state, root
+            )
     except ERRORS as error:
         print(f"Backup notice {state} failed ({type(error).__name__})", file=sys.stderr)
 
@@ -77,15 +79,14 @@ _SAVE_EVENTS = re.compile(
     + rb"(ThreadedAnvilChunkStorage: All dimensions are saved|\[Rcon: Saved the game\])\r?\n",
     re.MULTILINE,
 )
-_LOG_LIMIT = 256 * 1024
 
 
 def _save_cursor(world):
-    log = world.parent / "logs/latest.log"
+    log = forge_backup_log.cursor(world.parent)
     level = world / "level.dat"
     try:
-        if regular(log, world.parent) and regular(level, world):
-            return log.stat(), level.stat()
+        if log and regular(level, world):
+            return log, level.stat()
     except OSError:
         pass
     return None
@@ -103,25 +104,14 @@ def _confirm_overlap(world, before, reply):
     if "could not" in reply.lower() or "failed" in reply.lower():
         return False
     log, level = before
-    path = world.parent / "logs/latest.log"
+    current = world / "level.dat"
     for _ in range(10):
-        current = _save_cursor(world)
-        if not current or not os.path.samestat(log, current[0]):
+        data = forge_backup_log.appended(world.parent, log)
+        if data is None or not regular(current, world):
             return False
-        length = current[0].st_size - log.st_size
-        if not 0 <= length <= _LOG_LIMIT:
-            return False
-        with path.open("rb") as stream:
-            if not os.path.samestat(os.fstat(stream.fileno()), log):
-                return False
-            if log.st_size:
-                stream.seek(log.st_size - 1)
-                if stream.read(1) != b"\n":
-                    return False
-            data = stream.read(length)
         # Require a fresh level.dat and just one ordered pair from the main
         # thread. Discard history, player chat and ambiguous saves.
-        if current[1].st_mtime_ns > level.st_mtime_ns and _SAVE_EVENTS.findall(
+        if current.stat().st_mtime_ns > level.st_mtime_ns and _SAVE_EVENTS.findall(
             data
         ) == [
             b"ThreadedAnvilChunkStorage: All dimensions are saved",
@@ -147,7 +137,7 @@ def _save(config, server, folder, world, stage):
         return
     stage("saving")
     started = time.time()
-    _announce(endpoint, secret, "started")
+    _announce(endpoint, secret, "started", world.parent)
     complete = False
     try:
         if server == "cte2":
@@ -164,7 +154,7 @@ def _save(config, server, folder, world, stage):
         hb.copy_stable(world, folder, stage, verify, plan=plan)
         complete = True
     finally:
-        _announce(endpoint, secret, "complete" if complete else "failed")
+        _announce(endpoint, secret, "complete" if complete else "failed", world.parent)
         record_window(config, server, "hourly_backup", started, time.time())
 
 
