@@ -55,11 +55,16 @@ docker compose --env-file deploy/api/example.env -f deploy/api/compose.yaml conf
 `OMK_API_CONTENT_SOURCE`. Для запуска из другого cwd указывайте абсолютные
 пути сразу к `--env-file` и `-f`. Имя Compose-проекта по умолчанию
 `omkalitycraft-api`. Перед переходом остановите прежний экземпляр API его
-штатной командой. Прежний `docker compose up` из корня заменяется так:
+штатной командой. Если входные данные изменились или подходящего проверенного
+образа ещё нет, соберите локальный образ и запустите API.
 
 ```powershell
 docker compose --env-file <api.env> -f deploy/api/compose.yaml up -d --build
 ```
+
+Для запуска уже проверенного локального образа с теми же входными данными
+замените `--build` на `--no-build`. [Публикация образа в GHCR](PACKAGES.md#образ-api)
+не обновляет работающий сервис автоматически.
 
 - Публикация на `127.0.0.1`. Внутри контейнера `API_HOST=0.0.0.0` и
   `CONTENT_ROOT=/data/content`. Bind доступен на чтение. Compose отклоняет
