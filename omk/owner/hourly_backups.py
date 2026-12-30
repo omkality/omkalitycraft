@@ -12,7 +12,7 @@ import time
 import zipfile
 from collections.abc import Generator
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from omk.backups.backup_archive import MAX_MANIFEST_BYTES, regular_file
 from omk.backups.backup_store import BackupPolicy, BackupStore, _json_read, _lock
@@ -24,11 +24,12 @@ from omk.owner import (
     admin_maintenance as maintenance,
 )
 from omk.owner.admin import AdminError, _read_json, _write_private, load_operator_config
-from omk.owner.dj2_hybrid import HybridSlot
+from omk.owner.dj2_hybrid import HYBRID_MINUTES, HybridSlot
 from omk.owner.dj2_save import DJ2_SAVE_COMMAND, DJ2_SAVE_TIMEOUT, confirm_dj2_save
 from omk.owner.forge_backup_log import notify_forge
 from omk.owner.hourly_backup_schedule import (
     HOUR,
+    HYBRID_DAILY_HOUR,
     MOSCOW,
     daily_due,
     had_players,
@@ -68,7 +69,8 @@ TRANSFER = {
     "complete": "Копия на Windows проверена",
     "failed": "Сбой при передаче на Windows",
 }
-LOCAL_PATH = r"F:\omkalitycraft_backup"
+WINDOWS_ROOT = PureWindowsPath(r"F:\omkalitycraft_backup")
+WINDOWS_MIRROR = WINDOWS_ROOT / "dj2" / "half-hourly"
 
 
 class WorldChanged(ValueError):
@@ -512,6 +514,19 @@ def _hybrid_overview(config, folder):
     return [*lines, ""]
 
 
+def _schedule(server, hybrid):
+    if not hybrid:
+        return ["После каждого часа с игроками. Ежедневная копия к 04:00 МСК."]
+    minute = HYBRID_MINUTES[server]
+    return [
+        f"VPS · Restic каждые 30 минут · :{minute:02} и :{minute + 30:02}",
+        "Ежедневный ZIP создаёт сама игра."
+        if server == "cte2"
+        else f"Ежедневный ZIP к {HYBRID_DAILY_HOUR:02}:{minute:02} МСК.",
+        "Синхронизация Windows · :04 и :34 каждого часа",
+    ]
+
+
 def overview(config, server):
     """Show current, last successful server and last verified local backup state."""
     folder = _path(config, server)
@@ -523,19 +538,7 @@ def overview(config, server):
     received = _read(config, folder / "received.json")
     hybrid = (folder / "hybrid.json").is_file()
     native = server in ("cte2", "horizon") and hybrid
-    lines = [
-        "Резервные копии мира",
-        (
-            "Restic каждые 30 минут. Ежедневный ZIP к 06:20 МСК."
-            if server == "horizon"
-            else "Restic каждые 30 минут. Ежедневный ZIP создаёт сама игра."
-        )
-        if native
-        else "Restic каждые 30 минут. Ежедневный ZIP к 06:00 МСК."
-        if hybrid
-        else "После каждого часа с игроками. Ежедневная копия к 04:00 МСК.",
-        "",
-    ]
+    lines = ["Резервные копии мира", *_schedule(server, hybrid), ""]
     if status:
         stage = STAGES[status["stage"]]
         if status["stage"] == "failed":
@@ -565,20 +568,20 @@ def overview(config, server):
     lines.append("")
     if transfer:
         lines.append(_moscow(transfer["time"]) + "  " + TRANSFER[transfer["stage"]])
-    destination = LOCAL_PATH + (
-        "\\dj2\\hourly\\" + server if native else "\\" + server + "\\hourly"
-    )
+    destination = WINDOWS_MIRROR if hybrid else WINDOWS_ROOT / server / "hourly"
+    if native:
+        destination /= server
     if received:
         lines += [
-            "Последняя копия на Windows · " + _moscow(received["time"]),
-            destination + "\\" + received["snapshot"] + "\\archive.zip",
+            "Последний подтверждённый ZIP на Windows · " + _moscow(received["time"]),
+            str(destination / received["snapshot"] / "archive.zip"),
         ]
     else:
         lines += [
             "Ожидаем первый ZIP на Windows"
             if hybrid
             else "Ожидаем первую почасовую копию на Windows",
-            destination,
+            str(destination),
         ]
     return "\n".join(lines)
 

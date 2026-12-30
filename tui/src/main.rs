@@ -347,8 +347,8 @@ fn interactive(
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
                 _ => {
-                    if app.live_section() == Some("mirrors") && !work.overview {
-                        app.refresh_section("mirrors", "Состояние зеркал недоступно.".into());
+                    if !work.overview {
+                        app.section_unavailable();
                     }
                     background = None;
                 }
@@ -531,16 +531,10 @@ fn interactive(
                         }
                         Ok(Reply::Console(v)) => {
                             app.failed = !v.ok;
-                            if matches!(v.command.as_str(), "roster" | "backup-status") {
+                            if v.command == "roster" {
                                 next_section_refresh = Instant::now() + Duration::from_secs(5);
                             }
-                            let message = if v.command == "backup-status" {
-                                if v.ok {
-                                    v.output
-                                } else {
-                                    "Состояние резервных копий недоступно.".into()
-                                }
-                            } else if let Some(list) = v.membership_message() {
+                            let message = if let Some(list) = v.membership_message() {
                                 list
                             } else if v.command == "roster" {
                                 ui::ROSTER_UNAVAILABLE.into()
@@ -666,6 +660,9 @@ fn interactive(
                 continue;
             }
             if key.code == KeyCode::Esc {
+                if app.live_section() == Some("backup-status") {
+                    drop(background.take());
+                }
                 if app.client_reports.take().is_some() {
                     if pending.as_ref().is_some_and(|work| !work.overview) {
                         drop(pending.take());
@@ -873,10 +870,15 @@ fn interactive(
                     });
                 }
             } else if let Some(panel) = &mut app.backups {
-                if pending.is_none()
+                if pending.as_ref().is_none_or(|work| work.overview)
                     && let Some(action) = panel.key(shortcut)
                 {
+                    drop(pending.take());
                     match action {
+                        backup_panel::Input::Status => {
+                            drop(background.take());
+                            next_section_refresh = Instant::now();
+                        }
                         backup_panel::Input::Refresh => {
                             request = Some(Request::Console {
                                 server: panel.server.clone(),
@@ -1144,8 +1146,7 @@ fn interactive(
             && background.is_none()
             && pending.is_none()
             && request.is_none()
-            && let (Some(b), Some(server), Some(command)) =
-                (&backend, app.server(), app.live_section())
+            && let (Some(b), Some((server, command))) = (&backend, app.live_target())
         {
             next_section_refresh = Instant::now() + Duration::from_secs(5);
             background = Some(Pending::start(

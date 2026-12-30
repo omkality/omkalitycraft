@@ -166,9 +166,12 @@ def test_overview_separates_zip_and_mirror_acknowledgements(hybrid_job):
     job = hybrid_job
     assert job.run()
     status = hourly.overview(job.settings, "dj2")
-    assert "Restic каждые 30 минут" in status
+    assert "Restic каждые 30 минут · :00 и :30" in status
     assert "Передача Restic на Windows ещё не подтверждена" in status
     assert "Ожидаем первый ZIP на Windows" in status
+    destination = r"F:\omkalitycraft_backup\dj2\half-hourly"
+    assert destination in status.splitlines()
+    assert ":04 и :34" in status
     hourly._write(
         job.settings,
         job.folder / "restic" / "mirror-received.json",
@@ -180,9 +183,15 @@ def test_overview_separates_zip_and_mirror_acknowledgements(hybrid_job):
     assert "Ожидаем первый ZIP на Windows" in status
     listed = io.BytesIO()
     hourly.export(job.settings, "dj2", "list", listed)
-    assert [r["snapshot"] for r in json.loads(listed.getvalue())] == [
-        job.read("latest.json")["snapshot"]
-    ]
+    [row] = json.loads(listed.getvalue())
+    assert row["snapshot"] == job.read("latest.json")["snapshot"]
+    hourly.export(
+        job.settings, "dj2", f"complete {row['snapshot']} {row['sha256']}", io.BytesIO()
+    )
+    status = hourly.overview(job.settings, "dj2")
+    assert rf"{destination}\{row['snapshot']}\archive.zip" in status.splitlines()
+    assert "Последний подтверждённый ZIP на Windows" in status
+    assert "Ожидаем первый ZIP" not in status
 
 
 def test_legacy_restic_receipt_uses_initial_limit(hybrid_job):

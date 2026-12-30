@@ -2,16 +2,56 @@ use crate::protocol::BackupEntry;
 use ratatui::{
     Frame,
     crossterm::event::KeyCode,
-    layout::Rect,
-    text::Line,
+    layout::{Constraint, Layout, Rect},
+    text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
+use unicode_segmentation::UnicodeSegmentation;
 
 pub enum Input {
     Copy(String),
     Download(String),
     Refresh,
+    Status,
     Create,
+}
+
+struct Status {
+    message: String,
+    scroll: u16,
+}
+
+impl Status {
+    fn draw(&mut self, frame: &mut Frame, area: Rect, server: &str) {
+        let [title, body] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
+        frame.render_widget(
+            Line::from(format!(
+                "{} · обновление статуса каждые 5 с",
+                server.to_uppercase()
+            )),
+            title,
+        );
+        // Use the same visual rows for scrolling and rendering, even for long paths.
+        let mut rows = Vec::new();
+        for mut line in self.message.lines() {
+            let mut width = 0;
+            while let Some((end, _)) = line.grapheme_indices(true).find(|(index, glyph)| {
+                width += Span::raw(*glyph).width();
+                *index > 0 && width > usize::from(body.width)
+            }) {
+                let split = line[..end].rfind(' ').map_or(end, |i| i + 1);
+                rows.push(Line::raw(&line[..split]));
+                line = &line[split..];
+                width = 0;
+            }
+            rows.push(Line::raw(line));
+        }
+        self.scroll = self
+            .scroll
+            .min(rows.len().saturating_sub(body.height.into()) as u16);
+        frame.render_widget(Paragraph::new(rows).scroll((self.scroll, 0)), body);
+    }
 }
 
 pub struct Panel {
@@ -22,6 +62,7 @@ pub struct Panel {
     notice: String,
     reveal_path: bool,
     downloads: bool,
+    status: Option<Status>,
 }
 
 impl Panel {
@@ -34,6 +75,7 @@ impl Panel {
             notice: String::new(),
             reveal_path: false,
             downloads,
+            status: None,
         }
     }
 
@@ -57,10 +99,41 @@ impl Panel {
     }
 
     pub fn dismiss(&mut self) -> bool {
-        self.confirm.take().is_some()
+        self.status.take().is_some() || self.confirm.take().is_some()
+    }
+
+    fn supports_status(&self) -> bool {
+        matches!(self.server.as_str(), "dj2" | "cte2" | "horizon")
+    }
+
+    /// Only the status view polls the backend, never the ZIP list.
+    pub fn showing_status(&self) -> bool {
+        self.status.is_some()
+    }
+
+    /// Replace the visible report without resetting its current scroll position.
+    pub fn update_status(&mut self, message: String) {
+        if let Some(status) = &mut self.status {
+            status.message = message;
+        }
     }
 
     pub fn key(&mut self, key: KeyCode) -> Option<Input> {
+        if let Some(status) = &mut self.status {
+            match key {
+                KeyCode::Up => status.scroll = status.scroll.saturating_sub(1),
+                KeyCode::Down => status.scroll = status.scroll.saturating_add(1),
+                KeyCode::PageUp => status.scroll = status.scroll.saturating_sub(10),
+                KeyCode::PageDown => status.scroll = status.scroll.saturating_add(10),
+                KeyCode::Char('r') => return Some(Input::Status),
+                KeyCode::Char('s') => {
+                    self.status = None;
+                    return Some(Input::Status);
+                }
+                _ => {}
+            }
+            return None;
+        }
         if let Some(approved) = &mut self.confirm {
             return match key {
                 KeyCode::Left => {
@@ -85,6 +158,13 @@ impl Panel {
                 self.selected = (self.selected + 1).min(self.rows.len().saturating_sub(1))
             }
             KeyCode::Char('n') => self.confirm = Some(false),
+            KeyCode::Char('s') if self.supports_status() => {
+                self.status = Some(Status {
+                    message: "Загружаем статус…".into(),
+                    scroll: 0,
+                });
+                return Some(Input::Status);
+            }
             KeyCode::Char('p') => self.reveal_path = !self.reveal_path,
             KeyCode::Char('r') => return Some(Input::Refresh),
             KeyCode::Enter if self.downloads => {
@@ -104,11 +184,15 @@ impl Panel {
         None
     }
 
-    pub fn draw(&self, frame: &mut Frame, area: Rect) {
-        let mut lines = vec![
-            Line::from(format!("Резервные копии · {}", self.server.to_uppercase())),
-            Line::from(""),
-        ];
+    pub fn draw(&mut self, frame: &mut Frame, area: Rect) {
+        if let Some(status) = &mut self.status {
+            return status.draw(frame, area, &self.server);
+        }
+        let mut title = format!("Резервные копии · {}", self.server.to_uppercase());
+        if self.supports_status() && self.confirm.is_none() {
+            title.push_str(" · s статус");
+        }
+        let mut lines = vec![Line::from(title), Line::from("")];
         for (index, row) in self.rows.iter().enumerate() {
             let mark = if index == self.selected { "›" } else { " " };
             lines.push(Line::from(format!(

@@ -107,7 +107,7 @@ views {
     opt 'Независимый таймер Simple Backups' {
       project.cte2 -> project.archives 'Создаёт ежедневный ZIP CTE2 с сообщениями в чате'
     }
-    opt 'Компьютер доступен' {
+    opt 'Задача Windows в :04 и :34 при доступном ПК' {
       offsite -> project.archives 'Забирает недостающие файлы и подтверждает приём каждого формата'
     }
   }
