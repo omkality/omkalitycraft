@@ -1,7 +1,7 @@
 """Find played clock hours from the Forge connection log and current roster."""
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 HOUR = timedelta(hours=1)
 MOSCOW = timezone(timedelta(hours=3))
@@ -49,3 +49,15 @@ def had_players(boundary, logs, online):
             elif player not in recent_joins:
                 return True  # An already connected player left just after the hour.
     return any(name.casefold() not in recent_joins for name in online)
+
+
+def hybrid_boundaries(when: datetime) -> tuple[datetime, datetime]:
+    """Return the latest elapsed half-hour and 04:00 Moscow cutoffs in UTC."""
+    local = when.astimezone(MOSCOW)
+    slot = local.replace(
+        minute=30 if local.minute >= 30 else 0, second=0, microsecond=0
+    )
+    daily = slot.replace(hour=DAILY_HOUR, minute=0)
+    if slot < daily:
+        daily -= timedelta(days=1)
+    return slot.astimezone(UTC), daily.astimezone(UTC)
