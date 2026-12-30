@@ -7,7 +7,7 @@ from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from uuid import uuid4
 
-from omk.labs.recovery.recovery_console import ConsoleConfig, ConsoleError
+from omk.labs.recovery.recovery_console import BACKUP_CHAT, ConsoleConfig, ConsoleError
 from omk.owner.owner_access import require_private
 from omk.shared.fs import regular
 
@@ -180,6 +180,18 @@ def tps_report(endpoint, token) -> str:
                 f"{_DIMENSION_LABELS.get(name, name)} · чанков {chunks} · сущностей {entities}"
             )
     return "\n".join(lines)
+
+
+def backup_notice(endpoint, token, state: str) -> None:
+    """Broadcast one fixed backup status through the loopback supervisor."""
+    line = BACKUP_CHAT[state]
+    reply = _request(endpoint, token, "command", {"line": line}, timeout=8)
+    expected = "[Server] " + line.removeprefix("say ")
+    rows = reply.get("output")
+    if not isinstance(rows, list) or not any(
+        isinstance(v, str) and v.endswith(expected) for v in rows
+    ):
+        raise ConsoleError("Horizon did not acknowledge the backup notice")
 
 
 def save(endpoint, token) -> None:

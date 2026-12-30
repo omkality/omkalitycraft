@@ -10,15 +10,23 @@ import shutil
 import subprocess
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
 SNAPSHOT = re.compile(r"snapshot-[a-f0-9]{32}")
 SHA256 = re.compile(r"[a-f0-9]{64}")
 RETENTION = 6
+EXTRA_PROFILES = ("cte2", "horizon")
+ALL_PROFILES = b"OmkalityCraft Windows receiver v1: dj2 cte2 horizon\n"
 
 
 def _remote(args, request, *, output=subprocess.PIPE, timeout=20):
+    profile = getattr(args, "profile", "dj2")
+    if profile != "dj2":
+        if profile not in EXTRA_PROFILES:
+            raise ValueError("Invalid backup profile")
+        request = f"profile {profile} {request}"
     result = subprocess.run(
         [
             str(args.ssh),
@@ -135,6 +143,8 @@ def sync(args, previous):
     remote = json.loads(raw) if len(raw) <= 8192 else None
     if not isinstance(remote, list) or len(remote) > RETENTION:
         raise ValueError("Invalid backup listing")
+    if not remote and getattr(args, "profile", "dj2") in EXTRA_PROFILES:
+        raise ValueError("First verified ZIP is not available yet")
     rows = sorted(map(_metadata, remote), key=lambda row: row["sequence"])
     for path in (args.destination, *args.destination.parents):
         _not_link(path)
@@ -430,20 +440,97 @@ def _pull(args, previous):
     return row
 
 
+def _marked(path, expected):
+    _not_link(path)
+    if not path.exists():
+        return False
+    if (
+        not path.is_file()
+        or path.stat().st_size != len(expected)
+        or path.read_bytes() != expected
+    ):
+        raise ValueError("Unexpected receiver marker")
+    return True
+
+
+def _profile_args(args, profile):
+    if profile == "dj2":
+        return args
+    if profile not in EXTRA_PROFILES:
+        raise ValueError("Invalid backup profile")
+    folder = args.destination / profile
+    for path in (folder, *folder.parents):
+        _not_link(path)
+    if not folder.anchor or not Path(folder.anchor).is_dir():
+        raise OSError("Backup drive is unavailable")
+    marker = folder / ".omk-receiver"
+    expected = f"OmkalityCraft Windows receiver v1: {profile}\n".encode()
+    # Never adopt an existing directory: retention and repair must touch
+    # only a profile directory explicitly created for this receiver.
+    if not folder.exists():
+        folder.mkdir(parents=True)
+        with marker.open("xb") as stream:
+            stream.write(expected)
+            stream.flush()
+            os.fsync(stream.fileno())
+    if not _marked(marker, expected):
+        raise ValueError("Unmanaged backup directory")
+    return argparse.Namespace(
+        ssh=args.ssh,
+        ssh_config=args.ssh_config,
+        destination=folder,
+        state=folder / "state.json",
+        profile=profile,
+    )
+
+
+def _run_profile(args, profile):
+    try:
+        local = _profile_args(args, profile)
+        for path in (local.state, *local.state.parents):
+            _not_link(path)
+        previous = []
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            saved = json.loads(local.state.read_bytes())["received"]
+            if isinstance(saved, list) and all(SNAPSHOT.fullmatch(s) for s in saved):
+                previous = saved
+        row = _pull(local, previous)
+        _atomic(local.state, json.dumps(row).encode())
+        return row["ok"]
+    except FAILURES:
+        # A missing drive, an occupied folder or a failed state write must
+        # never cancel the other profiles or cause a write outside their roots.
+        return False
+
+
+def _run(args):
+    marker = Path(__file__ + ".all-profiles")
+    if not args.all_profiles and not _marked(marker, ALL_PROFILES):
+        return _run_profile(args, "dj2")
+    profiles = ("dj2", *EXTRA_PROFILES)
+    state = Path(os.path.abspath(args.state))
+    if any(
+        state.is_relative_to(Path(os.path.abspath(args.destination / p)))
+        for p in EXTRA_PROFILES
+    ):
+        raise ValueError("Existing DJ2 state overlaps another profile")
+    # A slow first mirror must not keep the other two offline for an entire
+    # scheduled interval. Each worker owns a separate root and receipt file.
+    with ThreadPoolExecutor(max_workers=len(profiles)) as pool:
+        pending = [pool.submit(_run_profile, args, p) for p in profiles]
+        return all(job.result() for job in pending)
+
+
 def main():
-    """Run a single unattended synchronization and retain its local result."""
+    """Run one scheduled synchronization, optionally covering all three worlds."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--ssh", type=Path, required=True)
     parser.add_argument("--ssh-config", type=Path, required=True)
     parser.add_argument("--destination", type=Path, required=True)
     parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--all-profiles", action="store_true")
     args = parser.parse_args()
-    previous = []
-    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-        previous = json.loads(args.state.read_text(encoding="utf-8"))["received"]
-    row = _pull(args, previous)
-    _atomic(args.state, json.dumps(row).encode())
-    return int(not row["ok"])
+    return int(not _run(args))
 
 
 if __name__ == "__main__":

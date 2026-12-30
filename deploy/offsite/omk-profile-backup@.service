@@ -1,0 +1,13 @@
+[Unit]
+Description=OmkalityCraft verified world snapshot for %i
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/omkalitycraft/profile-backup.env
+ExecStart=/usr/bin/env ${OMK_PROFILE_PYTHON} -m omk.owner.hourly_backups --config ${OMK_PROFILE_OPERATOR} --server %i hybrid
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+TimeoutStartSec=28min

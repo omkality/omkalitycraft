@@ -1,4 +1,4 @@
-"""One private DJ2 repository. Only restored and byte-checked IDs enter retention.
+"""One private repository per game profile. Only restored and byte-checked IDs enter retention.
 
 The caller supplies a closed, private capture, never the running game directory.
 The ledger orders snapshots independently of wall clock changes and identifies
@@ -34,7 +34,13 @@ OPTIONS = {"max_expanded_bytes": 16 * GIB, "path_policy": "linux-server"}
 RETENTION = 13
 MAX_RETENTION = 673
 CHECK_INTERVAL = 12
-TAG = re.compile(r"omk-dj2-([a-f0-9]{64})-[a-f0-9]{32}")
+WORLDS = {"dj2": WORLD, "cte2": "world", "horizon": "world"}
+TAG = re.compile(r"omk-(?:dj2|cte2|horizon)-([a-f0-9]{64})-[a-f0-9]{32}")
+
+
+def _world(profile):
+    _require(profile in WORLDS, "Unknown backup profile")
+    return WORLDS[profile]
 
 
 def _require(ok, reason):
@@ -168,6 +174,10 @@ def _summary(raw):
 class _Repo:
     folder: Path
     lock: int
+    profile: str
+
+    def valid_tag(self, tag):
+        return TAG.fullmatch(tag) and tag.startswith(f"omk-{self.profile}-")
 
     def cli(self, *args, cwd=None):
         """Keep the advisory lock alive in the worker if the parent is killed."""
@@ -208,10 +218,10 @@ class _Repo:
             _require(
                 SHA256.fullmatch(sid)
                 and sid not in result
-                and row["hostname"] == HOST
-                and TAG.fullmatch(tag)
+                and row["hostname"] == f"omk-{self.profile}"
+                and self.valid_tag(tag)
                 and len(row["paths"]) == 1
-                and Path(row["paths"][0]).name == WORLD,
+                and Path(row["paths"][0]).name == _world(self.profile),
                 "Unexpected snapshot in dedicated DJ2 repository",
             )
             result[sid] = tag
@@ -244,6 +254,7 @@ class _Repo:
             self.commit(
                 {
                     "repository": rid,
+                    "profile": self.profile,
                     "sequence": 0,
                     "keep": RETENTION,
                     "adaptive": False,
@@ -263,6 +274,7 @@ class _Repo:
         state.setdefault("adaptive", False)
         _require(
             state["repository"] == rid
+            and state.get("profile", "dj2") == self.profile
             and type(state["adaptive"]) is bool
             and type(state["needs_check"]) is bool
             and type(sequence) is int
@@ -279,7 +291,7 @@ class _Repo:
             <= state["keep"]
             and all(SHA256.fullmatch(sid) for sid in kept + retired)
             and len(set(kept + retired)) == len(kept) + len(retired)
-            and (state["pending"] is None or TAG.fullmatch(state["pending"])),
+            and (state["pending"] is None or self.valid_tag(state["pending"])),
             "DJ2 repository or retention ledger changed",
         )
         return state
@@ -308,8 +320,9 @@ class _Repo:
 
     def verify(self, sid, expected, target):
         self.cli("restore", sid, "--target", str(target))
-        _require(list(target.iterdir()) == [target / WORLD], "Unexpected restore root")
-        files = inventory(target / WORLD, world_name=WORLD, **OPTIONS)
+        world = _world(self.profile)
+        _require(list(target.iterdir()) == [target / world], "Unexpected restore root")
+        files = inventory(target / world, world_name=world, **OPTIONS)
         _require(_digest(files) == expected, "DJ2 restore differs from captured files")
         return sum(v["bytes"] for v in files.values())
 
@@ -360,11 +373,12 @@ class _Repo:
 
 
 @contextlib.contextmanager
-def _locked(folder: Path) -> Generator[_Repo]:
+def _locked(folder: Path, profile="dj2") -> Generator[_Repo]:
     if os.name != "posix":
         raise RuntimeError("The DJ2 publisher needs a POSIX host")
     import fcntl  # noqa: PLC0415
 
+    _world(profile)
     _permissions(folder)
     fd = os.open(folder / "lock", os.O_NOFOLLOW | os.O_RDWR | os.O_CREAT, 0o600)
     with os.fdopen(fd, "r+b"):
@@ -378,15 +392,15 @@ def _locked(folder: Path) -> Generator[_Repo]:
                 if attempt == 20:
                     raise
                 time.sleep(0.2)
-        repo = _Repo(folder, fd)
+        repo = _Repo(folder, fd, profile)
         if any((folder / "repo" / "locks").iterdir()):
             repo.cli("unlock")  # Stale restic locks only, never --remove-all.
         yield repo
 
 
-def initialize(folder: Path) -> dict:
+def initialize(folder: Path, *, profile="dj2") -> dict:
     """Check repository ownership and persist any increase in retention."""
-    with _locked(folder) as repo:
+    with _locked(folder, profile) as repo:
         state = repo.state()
         repo.reconcile(state)
         repo.extend(state)
@@ -428,20 +442,21 @@ def _mirror(folder, kept):
     return True
 
 
-def publish(folder: Path, source: Path, files: dict) -> dict:
+def publish(folder: Path, source: Path, files: dict, *, profile="dj2") -> dict:
     """Verify one DJ2 capture and rotate only above the confirmed retention limit."""
+    world = _world(profile)
     validate_inventory(files, **OPTIONS)
     _private(source)
     _require(
-        list(source.iterdir()) == [source / WORLD]
-        and not (source / WORLD).is_symlink()
-        and WORLD + "/level.dat" in files
-        and all(k.startswith(WORLD + "/") for k in files),
+        list(source.iterdir()) == [source / world]
+        and not (source / world).is_symlink()
+        and world + "/level.dat" in files
+        and all(k.startswith(world + "/") for k in files),
         "Expected a staged DJ2 capture",
     )
     size = sum(v["bytes"] for v in files.values())
     digest = _digest(files)
-    with _locked(folder) as repo:
+    with _locked(folder, profile) as repo:
         _space(folder, 2 * size + len(files) * 4096)
         state = repo.state()
         repo.extend(state)
@@ -454,12 +469,19 @@ def publish(folder: Path, source: Path, files: dict) -> dict:
             repo.check()
             # Preserve the cleanup obligation until a later verified
             # publication completes BOTH prune and the post-prune check.
-        tag = f"omk-dj2-{digest}-{secrets.token_hex(16)}"
+        tag = f"omk-{profile}-{digest}-{secrets.token_hex(16)}"
         state.update(retired=repo.reconcile(state), pending=tag)
         repo.commit(state)
         summary = _summary(
             repo.cli(
-                "backup", "--force", "--host", HOST, "--tag", tag, WORLD, cwd=source
+                "backup",
+                "--force",
+                "--host",
+                f"omk-{profile}",
+                "--tag",
+                tag,
+                world,
+                cwd=source,
             )
         )
         sid = summary["snapshot_id"]
@@ -485,7 +507,9 @@ def publish(folder: Path, source: Path, files: dict) -> dict:
         }
 
 
-def restore(folder: Path, snapshot_id: str, destination: Path) -> dict:
+def restore(
+    folder: Path, snapshot_id: str, destination: Path, *, profile="dj2"
+) -> dict:
     """Restore a confirmed full ID under a fresh private destination, without cutover."""
     _require(SHA256.fullmatch(snapshot_id), "Expected a full DJ2 snapshot ID")
     _private(destination.parent)
@@ -493,7 +517,7 @@ def restore(folder: Path, snapshot_id: str, destination: Path) -> dict:
         not destination.exists() and not destination.is_symlink(),
         "Restore target exists",
     )
-    with _locked(folder) as repo:
+    with _locked(folder, profile) as repo:
         state = repo.state()
         _require(snapshot_id in state["kept"], "Snapshot not in DJ2 ledger")
         tag = repo.snapshots()[snapshot_id]
