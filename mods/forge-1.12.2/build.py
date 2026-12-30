@@ -176,8 +176,13 @@ if args.target in {"all", "dj2"}:
             str(project / "tests/java/net/omkality/BoundedModLogControlsTest.java"),
             str(project / "tests/java/net/omkality/GroovyLogReloadControlsTest.java"),
             str(project / "tests/java/net/omkality/DisconnectDropControlsTest.java"),
-            str(project / "tests/java/net/omkality/patches/DimensionCapsControlsTest.java"),
-            str(project / "tests/java/net/omkality/patches/PortalScaleControlsTest.java"),
+            str(
+                project
+                / "tests/java/net/omkality/patches/DimensionCapsControlsTest.java"
+            ),
+            str(
+                project / "tests/java/net/omkality/patches/PortalScaleControlsTest.java"
+            ),
         ],
         check=True,
     )
