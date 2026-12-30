@@ -1,0 +1,47 @@
+# Public ingress exposes only server status and Horizon discovery.
+name: omkalitycraft-status
+services:
+  status:
+    extends:
+      file: compose.ghcr.yaml
+      service: api
+    networks: [profiles]
+    ports:
+      - "127.0.0.1:${OMK_STATUS_PORT:-18231}:8000"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    environment:
+      API_HOST: "0.0.0.0"
+      API_PORT: "8000"
+      CONTENT_ROOT: /data/content
+      SERVER_STATUS_TARGETS: ${SERVER_STATUS_TARGETS:?Set the profile targets}
+      SERVER_STATUS_STATE_DIR: /data/server-state
+      HORIZON_AUTH_ORIGIN: ${HORIZON_AUTH_ORIGIN:?Set the public Horizon origin}
+    cpus: 1.0
+    mem_limit: 512m
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - type: bind
+        source: ${OMK_API_CONTENT_SOURCE:?Set the existing content directory}
+        target: /data/content
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMK_STATUS_STATE_SOURCE:?Set the existing state directory}
+        target: /data/server-state
+        read_only: true
+        bind:
+          create_host_path: false
+networks:
+  profiles:
+    external: true
+    name: ${OMK_STATUS_NETWORK:?Set an existing bridge network}

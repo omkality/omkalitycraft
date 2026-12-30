@@ -3,7 +3,9 @@
 name: omkalitycraft-client-reports
 services:
   reports:
-    image: ${OMK_REPORTS_API_IMAGE:?Set the verified API image}
+    extends:
+      file: compose.ghcr.yaml
+      service: api
     network_mode: host
     restart: unless-stopped
     read_only: true
@@ -19,6 +21,11 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     cpus: 0.5
     mem_limit: 384m
+    logging:
+      driver: local
+      options:
+        max-size: "20m"
+        max-file: "3"
     volumes:
       - type: bind
         source: ${OMK_CLIENT_REPORTS_SOURCE:?Set the private owner reports directory}

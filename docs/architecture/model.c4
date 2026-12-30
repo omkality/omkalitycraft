@@ -53,7 +53,7 @@ model {
 
     edge = container 'HTTPS-шлюз' {
       technology 'Nginx'
-      description 'Раздаёт подписанные файлы и направляет разрешённые запросы к авторизации, статусу и приёму отчётов.'
+      description 'Раздаёт файлы из /releases/ и /updates/ напрямую. Передаёт запросы входа в Drasl. За статусом серверов и настройками Horizon обращается к роли status, отчёты о сбоях направляет в reports.'
     }
     content = storage 'Игровые файлы и обновления' {
       description 'Версионированные манифесты сборок, ресурсы и метаданные TUF. Владелец подписывает пакеты игр отдельным ключом. CLI использует указанную платформу выпуска и определяет её по компьютеру только при отсутствии параметра. На Windows, Linux и macOS для обновления действующего канала используются проверенный публичный корень и три ключа ролей TUF. Подпись проходит офлайн, перед публикацией владелец сверяет версии. Закрытые ключи остаются у владельца.'
@@ -66,13 +66,13 @@ model {
       technology 'Drasl / Yggdrasil'
       description 'Управляет приглашениями и профилями. Подтверждает игровые сессии лаунчера, Forge и приёмника отчётов. Linux-образ выбирает ресурсы Drasl для amd64 или arm64 при сборке.'
     }
-    status = container 'Статус серверов' {
+    status = container 'Статус серверов и настройки Horizon' {
       technology 'Litestar / Granian'
-      description 'Ограниченные запросы к игровым серверам для карточек лаунчера. CDN API работает с непривилегированным UID и корнем только для чтения. На VPS владелец обновляет только API через Compose по закреплённому digest образа GHCR и проверяет состояние сервиса и выдачу файлов.'
+      description 'Роль status опрашивает серверы для карточек лаунчера и сообщает Horizon адреса служб авторизации. Только эта роль получает настройки опроса профилей, параметры Horizon и доступ на чтение к меткам остановки серверов.'
     }
-    reports = container 'Приём клиентских крашей' {
+    reports = container 'Приём отчётов о сбоях' {
       technology 'Litestar / Granian'
-      description 'Проверяет игровой токен и принимает краткий отчёт в выделенный закрытый том. Чтение и экспорт доступны владельцу.'
+      description 'Роль reports проверяет игровой токен через Drasl. Только эта роль API может записывать отчёты в закрытый журнал. Владелец читает и выгружает их через свои инструменты.'
     }
     incidents = storage 'Закрытый журнал инцидентов' {
       technology 'SQLite'
@@ -161,10 +161,10 @@ model {
   project.launcher -> project.dj2 'Запускает клиент DJ2'
   project.launcher -> project.cte2 'Запускает клиент CTE2'
   project.launcher -> project.horizon 'Запускает нативный клиент и передаёт сессию через stdin'
-  project.edge -> project.content 'Раздаёт подписанные файлы'
+  project.edge -> project.content 'Читает файлы из /releases/ и /updates/'
   project.edge -> project.auth 'Проксирует игровые запросы'
-  project.edge -> project.status 'Запрашивает статус'
-  project.edge -> project.reports 'Передаёт POST с кратким отчётом'
+  project.edge -> project.status 'GET /servers/status и /launcher/horizon/discovery'
+  project.edge -> project.reports 'POST /reports/client'
   project.status -> project.dj2 'Проверяет доступность DJ2'
   project.status -> project.cte2 'Проверяет доступность CTE2'
   project.reports -> project.auth 'Проверяет игровой токен'
@@ -216,14 +216,14 @@ model {
   offsite -> project.archives 'Получает ZIP и объекты Restic для DJ2, CTE2 и Horizon, сверяет SHA-256 и подтверждает приём отдельно'
 
   project.launcher.catalog -> project.launcher.installer 'Выбирает профиль'
-  project.launcher.catalog -> project.auth 'Регистрирует приглашение и получает сессию'
-  project.launcher.installer -> project.content 'Проверяет манифест и игровые файлы'
-  project.launcher.updater -> project.content 'Получает метаданные TUF'
+  project.launcher.catalog -> project.edge 'Запрашивает статус серверов и входит через Drasl'
+  project.launcher.installer -> project.edge 'Получает манифест и игровые файлы'
+  project.launcher.updater -> project.edge 'Получает метаданные TUF и резервный ZIP'
   project.launcher.installer -> project.launcher.runner 'Передаёт установленный профиль'
   project.launcher.runner -> project.launcher.diagnostics 'Передаёт результат запуска и журналы'
   project.launcher.runner -> project.launcher.presence 'Передаёт игровой этап и идентификатор сервера проекта'
   project.launcher.presence -> discord 'Обновляет активность через локальное IPC'
-  project.launcher.diagnostics -> project.reports 'По выбору игрока передаёт отчёт с игровым токеном'
+  project.launcher.diagnostics -> project.edge 'По выбору игрока передаёт отчёт с игровым токеном'
 }
 
 views {

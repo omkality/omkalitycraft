@@ -47,6 +47,7 @@ def test_report_compose_writes_only_its_private_volume(api_image):
     override.write_text(
         "services:\n"
         "  reports:\n"
+        f"    image: {image}\n"
         "    restart: 'no'\n"
         "    network_mode: service:issuer\n"
         "    depends_on:\n"
@@ -73,7 +74,6 @@ def test_report_compose_writes_only_its_private_volume(api_image):
     )
     env_file = directory / "fixture.env"
     env_file.write_text(
-        f"OMK_REPORTS_API_IMAGE={image}\n"
         f"OMK_REPORTS_PORT={REPORT_PORT}\n"
         f"CLIENT_REPORTS_AUTH_URL=http://127.0.0.1:{AUTH_PORT}\n"
         f'OMK_CLIENT_REPORTS_SOURCE="{directory.as_posix()}"\n',
