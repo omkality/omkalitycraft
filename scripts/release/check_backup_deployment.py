@@ -239,14 +239,24 @@ def _collect(profile, after):
     return result
 
 
+def _installed_revision(profiles: dict) -> str:
+    """One deployment record must identify one installed Git commit."""
+    installed = profiles["dj2"]["revision"]
+    _require(
+        all(row["revision"] == installed for row in profiles.values()),
+        "У профилей разные коммиты. Нельзя зарегистрировать одну общую выкладку.",
+    )
+    return installed
+
+
 def collect(after: int) -> dict:
     """Read systemd and private receipts without running a backup or game command."""
     profiles = {name: _collect(name, after) for name in PROFILES}
+    _installed_revision(profiles)
     for name in ("cte2", "horizon"):
         _require(
-            profiles[name]["revision"] == profiles["dj2"]["revision"]
-            and profiles[name]["modules"] == profiles["dj2"]["modules"],
-            f"Различаются версии или хеши модулей DJ2 и {name}.",
+            profiles[name]["modules"] == profiles["dj2"]["modules"],
+            f"Различаются хеши модулей DJ2 и {name}.",
         )
     return {
         "schema": 2,
@@ -277,8 +287,8 @@ def _unique(items):
     return result
 
 
-def verify_proof(revision: str, proof: Path) -> dict[str, str]:
-    """Accept fresh evidence for all three runtimes and export only code digests."""
+def verify_proof(revision: str, proof: Path) -> tuple[str, dict[str, str]]:
+    """Compare code with the reference and return the installed SHA and code digests."""
     try:
         data = json.loads(proof.read_bytes(), object_pairs_hook=_unique)
         rows = data["profiles"]
@@ -296,13 +306,14 @@ def verify_proof(revision: str, proof: Path) -> dict[str, str]:
             and 0 <= time.time() - checked <= 3600,
             "Stale backup proof",
         )
-        expected = _expected(revision)
+        installed = _installed_revision(rows)
+        expected = _expected(installed)
         hashes = {}
         for profile, offset in PROFILES.items():
             row = rows[profile]
             _require(
-                row["revision"] == revision and row["modules"] == expected,
-                "Wrong backup revision or module: " + profile,
+                row["modules"] == expected,
+                f"Нарушена целостность модулей {profile} относительно установленного коммита.",
             )
             slot, completed = row["slot"], row["completed"]
             trigger, start, end = row["trigger"], row["start"], row["exit"]
@@ -328,7 +339,14 @@ def verify_proof(revision: str, proof: Path) -> dict[str, str]:
             )
             manifest = json.dumps(row["modules"], sort_keys=True, separators=(",", ":"))
             hashes[profile] = hashlib.sha256(manifest.encode("ascii")).hexdigest()
-        return hashes
+        if revision != installed:
+            reference = _expected(revision)
+            changed = [name for name in MODULES if expected[name] != reference[name]]
+            _require(
+                not changed,
+                "Требуется обновление служб. Изменились модули " + ", ".join(changed),
+            )
+        return installed, hashes
     except (KeyError, TypeError, subprocess.CalledProcessError) as error:
         raise ValueError("Invalid backup proof or missing Git revision") from error
 
