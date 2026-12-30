@@ -12,14 +12,16 @@ from pathlib import Path
 
 from launcher.pack.log_policy import prepare_logging
 from omk.game.project_moderation import initialize
+from omk.labs.recovery.recovery_console import ConsoleConfig, command
 from omk.observability.logging_runtime import stage_logging_runtime
 from omk.observability.monitoring_config import render
-from omk.owner.admin import _write_private
-from omk.owner.panels.owner_console import run as console
+from omk.owner.admin import _write_private, load_operator_config
+from omk.owner.admin_maintenance import credential
 from omk.owner.panels.owner_overview import run as overview
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "omk-tui-sandbox"
+LAB_PORTS = {"alpha": 25611, "beta": 25621}
 
 
 def stage_core(runtime, artifact):
@@ -112,7 +114,7 @@ def prepare(root, source, core=None):
     private.mkdir(mode=0o700)
     initialize(private)
     entries = ["schema=1"]
-    for name, port in (("alpha", 25611), ("beta", 25621)):
+    for name, port in LAB_PORTS.items():
         seed = root / name
         seed.mkdir()
         password = secrets.token_urlsafe(24)
@@ -162,10 +164,35 @@ def prepare(root, source, core=None):
     print(json.dumps({"prepared": str(root), "config": str(private / "operator.toml")}))
 
 
-def compose(root, *arguments):
+def _require_fixture(root):
     manifest = json.loads((root / "fixture.json").read_bytes())
     if manifest.get("project") != PROJECT or manifest.get("fixture") is not True:
         raise ValueError("Not a recognized local TUI fixture")
+
+
+def _save_fixture(root):
+    # These two plain Forge test servers do not load the DJ2Fix pack.
+    _require_fixture(root)
+    config = load_operator_config(root / ".omk-admin/operator.toml")
+    for name, port in LAB_PORTS.items():
+        server = f"lab-{name}"
+        if config.servers.get(server) != root / name or config.recovery_consoles.get(
+            server
+        ) != ConsoleConfig(port, f"rcon-{name}.json"):
+            raise ValueError("Unexpected local TUI fixture endpoint")
+    for name in LAB_PORTS:
+        endpoint, password = credential(config, f"lab-{name}")
+        reply = command(endpoint, password, "save-all flush", timeout=60)
+        if (
+            "Saving failed" in reply
+            or "Flushing completed" not in reply
+            or not reply.rstrip().endswith("Saved the world")
+        ):
+            raise RuntimeError("Fixture save not confirmed; inspect before stopping")
+
+
+def compose(root, *arguments):
+    _require_fixture(root)
     environment = {
         **os.environ,
         "OMK_TUI_LAB_ROOT": str(root.resolve()),
@@ -209,14 +236,7 @@ def main():
             )
         )
     else:
-        for server in ("lab-alpha", "lab-beta"):
-            result = console(
-                root / ".omk-admin/operator.toml", server, "save", confirmed=True
-            )
-            if not result["ok"]:
-                raise RuntimeError(
-                    "Fixture save not confirmed; inspect before stopping"
-                )
+        _save_fixture(root)
         compose(root, "stop", "-t", "30")
 
 

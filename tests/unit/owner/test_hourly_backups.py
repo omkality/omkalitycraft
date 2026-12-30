@@ -5,15 +5,19 @@ import zipfile
 from contextlib import contextmanager
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from omk.labs.recovery.recovery_console import ConsoleError
 from omk.owner import hourly_backups as hourly
 from tests.fixtures.unit.owner.operator_commands import config
 
 ONLINE = (
     "There are 1/20 players online: TestPlayer (11111111-1111-1111-1111-111111111111)"
 )
+SAVED = "Saving...Flushing all saves...Flushing completedSaved the world"
+CONFIRMED = SAVED + "\nOMK_DJ2_SAVE_V1 main_thread=true"
 
 
 @pytest.mark.parametrize(
@@ -48,13 +52,12 @@ def test_backup_announces_start_and_result_and_exports_only_verified_archives(
     monkeypatch.setattr(hourly, "daily_due", lambda *args: False)
     requests = []
 
-    def send(_endpoint, _password, text, **_options):
+    def send(_endpoint, _password, text, *, timeout):
         requests.append(text)
+        assert timeout == (60 if text == "save-all flush" else 8)
         return {
             "list uuids": ONLINE if online else "There are 0/20 players online:",
-            "save-all flush": (
-                "Saving...Flushing completedSaved the world" if flush_confirmed else ""
-            ),
+            "save-all flush": CONFIRMED if flush_confirmed else SAVED,
         }.get(text, "")
 
     monkeypatch.setattr(hourly, "command", send)
@@ -107,6 +110,29 @@ def test_backup_announces_start_and_result_and_exports_only_verified_archives(
     assert "Копия на Windows проверена" in status and row["snapshot"] in status
     with pytest.raises(ValueError):
         hourly.export(settings, "dj2", "get ../../auth.json", received)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        TimeoutError(),
+        SAVED,
+        "Saving failed: error\n" + CONFIRMED,
+        "Flushing completedOMK_DJ2_SAVE_V1 main_thread=true",
+    ],
+)
+def test_unconfirmed_save_never_retries_or_starts_copy(monkeypatch, reply):
+    send = Mock(side_effect=[reply])
+    package = Mock(side_effect=AssertionError("unconfirmed save must not be copied"))
+    monkeypatch.setattr(hourly, "_package", package)
+    stages = []
+
+    with pytest.raises((ConsoleError, TimeoutError)):
+        hourly._capture(send, None, None, stages.append, lambda: None)
+
+    send.assert_called_once_with("save-all flush")
+    assert stages == ["saving"]
+    package.assert_not_called()
 
 
 def test_changes_during_snapshot_cannot_publish_or_replace_an_existing_copy(
@@ -193,14 +219,12 @@ def test_transient_world_changes_wait_for_a_stable_verified_archive(
 
     monkeypatch.setattr(hourly, "_copy_snapshot_file", copy_and_save)
 
-    def send(text):
-        assert text == "save-all flush"
-        return "Saving...Flushing completedSaved the world"
-
+    send = Mock(return_value=CONFIRMED)
     result = hourly._capture(send, world, folder, stage, lambda: None)
+    send.assert_called_once_with("save-all flush")
     assert delays == [5, 15]
     assert stages.count("retrying") == 2
-    assert stages.count("saving") == 3
+    assert stages.count("saving") == 1
     assert stages.count("publishing") == 1
     archived = folder / "store" / result["id"] / "archive.zip"
     with zipfile.ZipFile(archived) as archive:

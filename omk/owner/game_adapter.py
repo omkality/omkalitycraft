@@ -15,9 +15,11 @@ from omk.labs.recovery.recovery_console import (
     online_players,
 )
 from omk.owner import horizon_console
+from omk.owner.dj2_save import DJ2_SAVE_COMMAND, DJ2_SAVE_TIMEOUT, confirm_dj2_save
 from omk.shared.fs import regular
 
 PUMPKIN = "pumpkin-msmp-v1"
+FORGE112 = "omk-core112-rcon-v1"
 FORGE120 = "forge120-rcon-v1"
 FORGE_ACTIONS = {"players": "list uuids", "tps": "forge tps", "save": "save-all flush"}
 _NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
@@ -154,8 +156,15 @@ def menu_action(endpoint, credential, action, root: Path, rcon) -> str:
     """Dispatch one named owner menu action without relaying free-form commands."""
     horizon = horizon_console.is_horizon(endpoint)
     if not horizon and not is_pumpkin(endpoint):
-        if action == "save" and getattr(endpoint, "adapter", None) == FORGE120:
-            return save_forge120(endpoint, credential, rcon)
+        if action == "save":
+            if endpoint.adapter == FORGE120:
+                return save_forge120(endpoint, credential, rcon)
+            if endpoint.adapter != FORGE112:
+                raise ConsoleError("Unsupported Forge save adapter")
+            reply = rcon(
+                endpoint, credential, DJ2_SAVE_COMMAND, timeout=DJ2_SAVE_TIMEOUT
+            )
+            return confirm_dj2_save(reply)
         return rcon(endpoint, credential, FORGE_ACTIONS[action])
     if action == "players":
         rows = player_roster(endpoint, credential, rcon)

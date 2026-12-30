@@ -8,9 +8,12 @@ from omk.owner.admin import _write_private
 from omk.owner.panels import owner_console as console
 from tests.fixtures.unit.owner.operator_commands import config
 
+SAVED = "Saving...Flushing all saves...Flushing completedSaved the world"
+MARKER = "\nOMK_DJ2_SAVE_V1 main_thread=true"
 
-@pytest.mark.parametrize("action,text", console.COMMANDS.items())
-def test_fixed_actions_use_private_transport_once(tmp_path, monkeypatch, action, text):
+
+@pytest.mark.parametrize("action", sorted(console.COMMANDS.keys() - {"save"}))
+def test_fixed_actions_use_private_transport_once(tmp_path, monkeypatch, action):
     _, path = config(tmp_path)
     monkeypatch.setattr(
         "omk.owner.admin_maintenance.credential",
@@ -20,8 +23,42 @@ def test_fixed_actions_use_private_transport_once(tmp_path, monkeypatch, action,
     monkeypatch.setattr("omk.labs.recovery.recovery_console.command", command)
     result = console.run(path, "dj2", action, confirmed=True)
     assert console.ConsoleResult.model_validate(result).ok
-    assert command.call_count == 1 and command.call_args.args[2] == text
-    assert result["effect"] == ("unknown" if action == "save" else "none")
+    assert command.call_count == 1
+    assert command.call_args.args[2] == console.COMMANDS[action]
+    assert result["effect"] == "none"
+
+
+@pytest.mark.parametrize(
+    ("reply", "saved"),
+    [
+        (SAVED + MARKER, True),
+        (SAVED + MARKER + "\n", True),
+        (SAVED, False),
+        (SAVED + "\nOMK_DJ2_SAVE_V1 main_thread=false", False),
+        (SAVED + MARKER + " error", False),
+        (SAVED + MARKER + MARKER, False),
+        ("Saving failed: error\n" + SAVED + MARKER, False),
+        ("Saved the world" + MARKER, False),
+        ("Flushing completed" + MARKER, False),
+        (MARKER, False),
+    ],
+)
+def test_dj2_save_requires_flush_and_main_thread_receipt(
+    tmp_path, monkeypatch, reply, saved
+):
+    _, path = config(tmp_path)
+    endpoint = ConsoleConfig(25577, "rcon.json")
+    credential = "synthetic-private-password"
+    monkeypatch.setattr(console, "game_credential", lambda *_: (endpoint, credential))
+    command = Mock(return_value=reply)
+    monkeypatch.setattr("omk.labs.recovery.recovery_console.command", command)
+
+    receipt = console.run(path, "dj2", "save", confirmed=True)
+
+    assert receipt["ok"] is saved
+    assert receipt["effect"] == "unknown"
+    assert receipt["output"] == (SAVED if saved else "")
+    command.assert_called_once_with(endpoint, credential, "save-all flush", timeout=60)
 
 
 def test_unconfirmed_save_or_unbound_server_does_not_touch_transport(
@@ -68,7 +105,15 @@ def test_confirmed_game_command_reaches_private_forge_console(
 
 @pytest.mark.parametrize(
     "line",
-    ["stop", "minecraft:save-off", "op Alex", "execute run stop", "tp Alex\nstop"],
+    [
+        "stop",
+        "minecraft:save-off",
+        "save-all flush",
+        "/minecraft:save-all flush",
+        "op Alex",
+        "execute run stop",
+        "tp Alex\nstop",
+    ],
 )
 def test_game_command_rejects_lifecycle_and_nested_commands(
     tmp_path, monkeypatch, line
