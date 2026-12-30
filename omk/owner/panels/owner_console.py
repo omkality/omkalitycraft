@@ -151,7 +151,7 @@ def _simple_backups(config, server):
     output = (
         "Резервные копии · "
         + server
-        + "\nПолная копия раз в сутки. До 6 копий и 12 ГБ."
+        + "\nПри игре каждые 30 минут, при простое каждые 6 часов. До 13 ZIP и 12 ГБ."
     )
     try:
         if not folder.is_dir() or folder.resolve() != folder:

@@ -35,6 +35,9 @@ def hybrid_job_fixture(tmp_path, monkeypatch):
         level=level,
         folder=folder,
         calls=[],
+        roster="There are 1/20 players online: Fixture (11111111-1111-1111-1111-111111111111)",
+        logs=Mock(return_value=""),
+        started="2026-11-22T00:00:00Z",
         captures=[],
         reply=CONFIRMED,
         running=True,
@@ -49,6 +52,11 @@ def hybrid_job_fixture(tmp_path, monkeypatch):
 
     def send(_endpoint, _password, text, *, timeout):
         job.calls.append(text)
+        if text == "list uuids":
+            assert timeout == 8
+            if isinstance(job.roster, Exception):
+                raise job.roster
+            return job.roster
         if text == "save-all flush":
             assert timeout == 60
             if isinstance(job.reply, Exception):
@@ -82,9 +90,12 @@ def hybrid_job_fixture(tmp_path, monkeypatch):
     ):
         monkeypatch.setattr(module, name, lambda *a, value=value: value)
     monkeypatch.setattr(
-        hourly.maintenance, "snapshot", lambda *_: {"running": job.running}
+        hourly.maintenance,
+        "snapshot",
+        lambda *_: {"running": job.running, "started": job.started},
     )
     monkeypatch.setattr(hourly, "POLICY", replace(hourly.POLICY, reserve_bytes=1))
+    monkeypatch.setattr(hourly.backups, "docker", job.logs)
     monkeypatch.setattr(hourly, "command", send)
     monkeypatch.setattr(hourly, "datetime", Clock)
     monkeypatch.setattr(dj2_hybrid, "datetime", Clock)

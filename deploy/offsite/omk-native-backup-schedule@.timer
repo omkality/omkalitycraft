@@ -1,0 +1,11 @@
+[Unit]
+Description=Check OmkalityCraft %i activity for native backups
+
+[Timer]
+OnCalendar=*-*-* *:*:15 UTC
+AccuracySec=1s
+RandomizedDelaySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

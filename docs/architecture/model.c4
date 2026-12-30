@@ -105,7 +105,7 @@ model {
       description 'Раздельные измерения, инвентари и данные WASM-мода в сохранении Horizon.'
     }
     archives = storage 'Архивы миров на VPS' {
-      description 'По умолчанию для DJ2 доступны 13 точек Restic. В адаптивном режиме глубина истории зависит от свободного места и заданного лимита. Отдельно хранятся до шести ZIP. Архивы CTE2 создаёт Simple Backups.'
+      description 'DJ2 хранит проверенные точки Restic с учётом места и настроенного предела, отдельно до шести ZIP. CTE2 хранит до 13 ZIP в пределах 12 ГБ. У Horizon лимит 13 ZIP действует только на автоматические копии.'
     }
 
     tui = container 'Терминал владельца' {
@@ -132,7 +132,7 @@ model {
         description 'Обращаются к консолям по loopback. Forge выполняет игровые команды, подтверждённые в TUI. DJ2 использует OmkalityCore, CTE2 использует Forge и KubeJS, Pumpkin использует MSMP, а Horizon обращается к API супервизора.'
       }
       backup = component 'Копирование миров' {
-        description 'Для DJ2 в гибридном режиме каждые полчаса проверяет восстановление Restic, а в 04:00 МСК дополнительно публикует ZIP из того же снимка. Подтверждённая остановка начинается после полной проверенной копии. Для вайпа адаптер готовит безопасный перенос, устанавливает сохранение и проверяет запуск.'
+        description 'Учитывает текущих игроков и недавние сеансы. Планирует копии через 30 минут при игре или шесть часов в простое. Для DJ2 проверяет восстановление Restic и дополнительно создаёт ZIP в 04:00 МСК. У CTE2 и Horizon меняет интервал встроенного планировщика. Подтверждённая остановка начинается после полной проверенной копии. Для вайпа адаптер готовит безопасный перенос, устанавливает сохранение и проверяет запуск.'
       }
       exports = component 'Выгрузка файлов владельца' {
         description 'Читает приватные краш-отчёты и проверяет SHA-256 завершённых ZIP из списка выбранного сервера. Для CTE2 сохраняет эталон после проверки содержимого ZIP.'
@@ -178,6 +178,7 @@ model {
   project.dj2 -> project.worlds 'Сохраняет мир DJ2'
   project.cte2 -> project.worlds 'Сохраняет мир CTE2'
   project.cte2 -> project.archives 'Создаёт архив Simple Backups'
+  project.horizon -> project.archives 'Супервизор создаёт автоматический ZIP'
 
   owner -> telegram 'Нажимает кнопки в личном чате'
   owner -> project.tui 'Открывает SSH-терминал'
@@ -205,9 +206,9 @@ model {
   project.control.forge -> project.horizon 'Вызывает API супервизора и управляет службой через systemd'
   project.control.forge -> project.horizon 'Передаёт ограничения игроков по UUID и сверяет подтверждение'
   project.control.backup -> project.control.forge 'Запрашивает сохранение или штатную копию'
-  project.control.backup -> project.worlds 'Снимает проверяемые копии Forge'
+  project.control.backup -> project.worlds 'Проверяет активность, настраивает интервал Simple Backups и снимает копии Forge'
   project.control.backup -> project.pumpkinWorlds 'Снимает проверяемую копию и обновляет сохранение после вайпа'
-  project.control.backup -> project.horizonWorlds 'Копирует только мир и меняет сохранения через общий вайп'
+  project.control.backup -> project.horizonWorlds 'Проверяет активность, копирует только мир и меняет сохранения через общий вайп'
   project.control.backup -> project.archives 'Проверяет и публикует завершённый архив'
   project.control.exports -> project.incidents 'Читает и выгружает выбранный отчёт'
   project.control.exports -> project.archives 'Проверяет целостность выбранного архива перед потоковой выдачей'

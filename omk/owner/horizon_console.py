@@ -15,6 +15,8 @@ ADAPTER = "horizon-http-v1"
 _TOKEN = re.compile(r"[0-9a-f]{32}")
 _DIMENSION = re.compile(r"[a-z0-9_.-]+:[a-z0-9_./-]+")
 _LIMIT = 256 * 1024
+_BACKUP_INTERVALS = {30: "30m", 360: "6h"}
+_BACKUP_KEEP = 13
 _DIMENSION_LABELS = {
     "minecraft:overworld": "Верхний мир",
     "minecraft:the_nether": "Незер",
@@ -65,6 +67,26 @@ def read_token(root: Path, endpoint: ConsoleConfig) -> str:
         raise ConsoleError("Horizon control credentials are unavailable") from None
 
 
+def _method(route, body):
+    if body is None:
+        return "GET"
+    if route != "config":
+        return "POST"
+    # Only the native automatic scheduler is writable through this adapter.
+    changes = body.get("changes") if isinstance(body, dict) else None
+    if (
+        not isinstance(changes, dict)
+        or not changes
+        or set(body) != {"changes"}
+        or not changes.keys() <= {"backups.every", "backups.keep"}
+        or changes.get("backups.every", "6h") not in _BACKUP_INTERVALS.values()
+        or type(changes.get("backups.keep", _BACKUP_KEEP)) is not int
+        or changes.get("backups.keep", _BACKUP_KEEP) != _BACKUP_KEEP
+    ):
+        raise ConsoleError("Invalid Horizon backup changes")
+    return "PATCH"
+
+
 def _request(endpoint, token, route, body=None, *, timeout=4):
     if (
         not is_horizon(endpoint)
@@ -81,7 +103,7 @@ def _request(endpoint, token, route, body=None, *, timeout=4):
     }
     try:
         connection.request(
-            "GET" if body is None else "POST",
+            _method(route, body),
             f"/api/v1/{route}",
             body=None if body is None else json.dumps(body).encode("utf-8"),
             headers=headers,
@@ -102,6 +124,51 @@ def _request(endpoint, token, route, body=None, *, timeout=4):
         ) from None
     finally:
         connection.close()
+
+
+def _backup_settings(endpoint, token):
+    config = _request(endpoint, token, "config").get("config")
+    values = config.get("backups") if isinstance(config, dict) else None
+    if (
+        not isinstance(values, dict)
+        or set(values) != {"every", "keep"}
+        or values["every"] not in ("24h", *_BACKUP_INTERVALS.values())
+        or type(values["keep"]) is not int
+        or values["keep"] not in (6, _BACKUP_KEEP)
+    ):
+        raise ConsoleError("Unexpected Horizon backup policy")
+    return values
+
+
+def set_backup_interval(endpoint, token, minutes: int) -> bool:
+    """Apply a managed native backup policy once and verify it, returning False if current."""
+    if type(minutes) is not int or minutes not in _BACKUP_INTERVALS:
+        raise ConsoleError("Invalid Horizon backup interval")
+    current = _backup_settings(endpoint, token)
+    desired = {"every": _BACKUP_INTERVALS[minutes], "keep": _BACKUP_KEEP}
+    changes = {
+        f"backups.{key}": value
+        for key, value in desired.items()
+        if current[key] != value
+    }
+    if not changes:
+        return False
+    reply = _request(endpoint, token, "config", {"changes": changes})
+    for key in ("saved", "applied"):
+        fields = reply.get(key)
+        if (
+            not isinstance(fields, list)
+            or len(fields) != len(changes)
+            or not all(name in fields for name in changes)
+        ):
+            raise ConsoleError("Horizon did not confirm the requested backup changes")
+    if (
+        reply.get("running") is not True
+        or reply.get("restart") != []
+        or _backup_settings(endpoint, token) != desired
+    ):
+        raise ConsoleError("Horizon did not apply the backup policy live")
+    return True
 
 
 def _game(endpoint, token):

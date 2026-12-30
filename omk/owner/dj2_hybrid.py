@@ -5,13 +5,15 @@ import re
 import sys
 import zipfile
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from omk.backups.backup_store import _sync_directory, read_snapshot_manifest
 from omk.owner.admin import AdminError, OperatorConfig, _read_json, _write_private
 from omk.owner.hourly_backup_schedule import hybrid_boundaries
 from omk.shared.fs import regular
+
+IDLE_LIMIT = timedelta(hours=6)
 
 
 def _initial_zip(config: OperatorConfig, folder: Path, cutoff: datetime) -> bool:
@@ -58,6 +60,7 @@ class HybridSlot:
         self.folder = folder
         self.slot, self.cutoff = hybrid_boundaries(now)
         self.daily: datetime | None = None
+        self.idle = False
 
     def _record(self, filename: str, stage: str, **fields) -> None:
         _write_private(
@@ -77,8 +80,25 @@ class HybridSlot:
             "hybrid.json", stage, daily=self.daily.isoformat() if self.daily else None
         )
 
-    def reserve(self) -> bool:
-        """Fence this slot before sending save-all, including ambiguous failures."""
+    def _recent_restic(self, previous: datetime) -> bool:
+        # Only a confirmed Restic snapshot resets the idle clock. Manual ZIPs
+        # and skipped slots are not evidence of a recent restore point.
+        try:
+            row = _read_json(self.folder / "restic-latest.json", self.config.private)
+            slot = datetime.fromisoformat(row["slot"])
+            return (
+                row["stage"] == "complete"
+                and bool(re.fullmatch(r"[a-f0-9]{64}", row["snapshot"]))
+                and slot.tzinfo is not None
+                and hybrid_boundaries(slot)[0] == slot
+                and slot <= previous
+                and self.slot - slot < IDLE_LIMIT
+            )
+        except AdminError, KeyError, OSError, TypeError, ValueError:
+            return False
+
+    def reserve(self, played_since: Callable[[datetime], bool] | None = None) -> bool:
+        """Fence a save or confirmed idle interval, treating unknown activity as played."""
         path = self.folder / "hybrid.json"
         if path.exists():
             last = _read_json(path, self.config.private)
@@ -88,13 +108,26 @@ class HybridSlot:
                     "Время меньше последнего интервала резервного копирования"
                 )
             if previous == self.slot:
-                if last["stage"] != "complete":
+                self.idle = last["stage"] == "idle"
+                if not self.idle and last["stage"] != "complete":
                     raise AdminError(
                         "Результат сохранения за этот интервал не подтверждён"
                     )
                 return False
             if last["daily"]:
                 self.daily = datetime.fromisoformat(last["daily"])
+            # A missed daily ZIP, an interrupted save or a stale receipt
+            # takes priority over activity checks on the next distinct slot.
+            if (
+                last["stage"] in ("complete", "idle")
+                and self.daily == self.cutoff
+                and self._recent_restic(previous)
+                and played_since is not None
+                and not played_since(previous)
+            ):
+                self.idle = True
+                self._checkpoint("idle")
+                return False
         elif _initial_zip(self.config, self.folder, self.cutoff):
             self.daily = self.cutoff
         self._checkpoint("started")

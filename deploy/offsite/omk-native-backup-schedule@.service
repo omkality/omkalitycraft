@@ -1,0 +1,14 @@
+[Unit]
+Description=Select the native backup interval for OmkalityCraft %i
+After=network.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/omkalitycraft-owner/current
+EnvironmentFile=/etc/omkalitycraft/console-metrics.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/env ${OMK_CONSOLE_METRICS_PYTHON} -m omk.owner.native_backup_schedule --config ${OMK_CONSOLE_METRICS_OPERATOR} --server %i
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+TimeoutStartSec=40s

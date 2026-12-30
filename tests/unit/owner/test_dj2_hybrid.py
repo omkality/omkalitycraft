@@ -35,15 +35,12 @@ def test_one_confirmed_save_per_slot_and_one_daily_zip(hybrid_job):
         assert job.run() is None
         assert job.read("restic-latest.json")["slot"] == job.now.isoformat()
         job.now += job.step
-    assert (
-        job.calls
-        == [
-            "say Начинается резервное копирование мира.",
-            "save-all flush",
-            "say Резервная копия мира сохранена.",
-        ]
-        * 48
-    )
+    assert [call for call in job.calls if call != "list uuids"] == [
+        "say Начинается резервное копирование мира.",
+        "save-all flush",
+        "say Резервная копия мира сохранена.",
+    ] * 48
+    assert job.calls.count("list uuids") == 47
     assert job.captures == [f"version {i}".encode() for i in range(48)]
     assert len(hourly._exports(job.folder)) == 1
     assert job.read("restic-latest.json")["count"] == 13
@@ -301,3 +298,191 @@ def test_mirror_preparation_error_does_not_discard_local_copy(hybrid_job):
     report = hourly.overview(job.settings, "dj2")
     assert "Не удалось подготовить зеркало Restic для Windows" in report
     assert "Передача Restic на Windows ещё не подтверждена" in report
+
+
+EMPTY = "There are 0/20 players online:"
+
+
+def test_idle_uses_last_restic_slot_not_last_probe_and_keeps_daily_zip(hybrid_job):
+    job = hybrid_job
+    online = job.roster
+    job.roster = EMPTY
+    assert job.run()  # Bootstrap both histories without an earlier receipt.
+    job.calls.clear()
+    job.logs.return_value = "[Server thread/INFO] Saving chunks"
+    for index in range(1, 97):
+        job.now += job.step
+        original = job.read("restic-latest.json"), job.read("latest.json")
+        if index % 12:
+            assert job.run() is None
+            assert job.run() is None
+            assert job.read("run.json")["stage"] == "idle"
+            assert original == (job.read("restic-latest.json"), job.read("latest.json"))
+        else:
+            assert job.run()
+            assert job.run() is None
+            assert job.read("restic-latest.json")["slot"] == job.now.isoformat()
+        assert len(job.captures) == 1 + index // 12
+        assert len(hourly._exports(job.folder)) == 1 + index // 48
+    assert job.calls.count("list uuids") == job.logs.call_count == 88
+    assert job.calls.count("save-all flush") == 8
+    assert len([c for c in job.calls if c.startswith("say ")]) == 16
+    job.now += job.step
+    assert job.run() is None
+    status = hourly.overview(job.settings, "dj2")
+    assert "с прошлой проверки никто не играл" in status and "6 часов" in status
+    job.roster = online
+    job.now += job.step
+    assert job.run()
+    assert len(job.captures) == 10 and len(hourly._exports(job.folder)) == 3
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "§eFixture§r joined the game",
+        "§eFixture§r left the game",
+        "Fixture logged in with entity id 21",
+        "Fixture joined the game\nFixture left the game",
+    ],
+)
+def test_short_session_after_gap_and_final_logout_are_saved(hybrid_job, entry):
+    job = hybrid_job
+    job.roster = EMPTY
+    assert job.run()
+    previous = job.now
+    job.now += 3 * job.step
+    job.logs.return_value = (
+        "2026-11-23T01:15:12.040Z [01:15:12] [Server thread/INFO] "
+        "[net.minecraft.server.dedicated.DedicatedServer]: " + entry
+    )
+    job.level.write_bytes(b"last logout")
+    assert job.run()
+    args = job.logs.call_args.args
+    assert args[0] == "logs" and args[-1] == "synthetic"
+    assert args[args.index("--since") + 1] == previous.isoformat()
+    assert job.captures[-1] == b"last logout"
+    job.logs.return_value = ""
+    job.now += job.step
+    assert job.run() is None
+    job.now = previous + timedelta(days=1, minutes=30)
+    assert job.run()
+    assert len(hourly._exports(job.folder)) == 2
+
+
+@pytest.mark.parametrize(
+    "failure", ["roster", "timeout", "docker", "truncated", "restart"]
+)
+def test_missing_activity_data_cannot_suppress_a_backup(hybrid_job, failure):
+    job = hybrid_job
+    job.roster = EMPTY
+    assert job.run()
+    job.now += job.step
+    if failure == "roster":
+        job.roster = "unknown"
+    elif failure == "timeout":
+        job.roster = TimeoutError()
+    elif failure == "docker":
+        job.logs.side_effect = hourly.AdminError("no log")
+    elif failure == "truncated":
+        job.logs.return_value = "irrelevant log\n" * 10000
+    else:
+        job.started = (job.now - timedelta(minutes=5)).isoformat()
+    assert job.run() and len(job.captures) == 2
+    assert job.run() is None
+    assert job.calls.count("save-all flush") == 2
+    assert job.calls.count("list uuids") <= 1
+
+
+def test_zip_is_due_at_0400_even_with_a_recent_restic_snapshot(hybrid_job):
+    job = hybrid_job
+    job.now -= job.step
+    assert job.run()
+    job.roster = EMPTY
+    job.now += job.step
+    assert job.run()
+    assert job.run() is None
+    assert job.calls.count("save-all flush") == 2
+    assert "list uuids" not in job.calls
+    assert len(job.captures) == len(hourly._exports(job.folder)) == 2
+    job.now += job.step
+    assert job.run() is None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "lost",
+        "failed",
+        "future",
+        "invalid_time",
+        "unaligned",
+        "missing_id",
+        "corrupt",
+        "stale",
+    ],
+)
+def test_idle_requires_a_recent_completed_restic_receipt(hybrid_job, failure):
+    job = hybrid_job
+    job.roster = EMPTY
+    assert job.run()
+    job.now += job.step
+    p = job.folder / "restic-latest.json"
+    row = job.read(p.name)
+    if failure == "lost":
+        p.unlink()
+    elif failure == "corrupt":
+        p.write_text("invalid json")
+    else:
+        if failure == "failed":
+            row["stage"] = "failed"
+        elif failure == "future":
+            row["slot"] = (job.now + job.step).isoformat()
+        elif failure == "invalid_time":
+            row["slot"] = "not a timestamp"
+        elif failure == "unaligned":
+            row["slot"] = (job.now - job.step - timedelta(seconds=1)).isoformat()
+        elif failure == "missing_id":
+            del row["snapshot"]
+        else:
+            row["slot"] = (job.now - timedelta(hours=7)).isoformat()
+        hourly._write(job.settings, p, **row)
+    assert job.run() and len(job.captures) == 2
+    assert "list uuids" not in job.calls
+    assert job.read(p.name)["slot"] == job.now.isoformat()
+    job.now += job.step
+    assert job.run() is None
+
+
+def test_manual_zip_does_not_consume_activity_or_bypass_idle_fence(hybrid_job):
+    job = hybrid_job
+    assert job.run()
+    job.now += job.step
+    assert job.run()
+    job.roster = EMPTY
+    job.now += job.step
+    assert job.run() is None
+    checkpoint = job.read("hybrid.json")
+    assert checkpoint["stage"] == "idle"
+    assert hourly.run(job.settings, "dj2", manual=True)
+    assert job.read("hybrid.json") == checkpoint and job.run() is None
+    job.now += job.step * 11
+    assert job.run() and len(job.captures) == 3
+    assert len(hourly._exports(job.folder)) == 2
+
+
+def test_ambiguous_save_recovers_next_interval_even_after_logout(hybrid_job):
+    job = hybrid_job
+    assert job.run()
+    job.now += job.step
+    job.reply = TimeoutError()
+    assert job.run() is False
+    job.reply = CONFIRMED
+    job.roster = EMPTY
+    assert job.run() is False
+    assert job.calls.count("save-all flush") == 2
+    job.now += job.step
+    assert job.run() and len(job.captures) == 2
+    assert job.calls.count("save-all flush") == 3
+    job.now += job.step
+    assert job.run() is None

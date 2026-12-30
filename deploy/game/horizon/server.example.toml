@@ -15,8 +15,8 @@ game_mode = "survival"
 difficulty = "hard"
 
 [backups]
-every = "24h"
-keep = 6
+every = "6h"
+keep = 13
 
 [api]
 bind = "127.0.0.1:8131"

@@ -32,6 +32,7 @@ from omk.owner.hourly_backup_schedule import (
     daily_due,
     had_players,
     hour_end,
+    session_logged,
 )
 from omk.owner.operation_windows import read_windows, record_window
 from omk.shared.fs import resolved
@@ -293,12 +294,40 @@ def _source(config, server):
         if maintenance.snapshot(target, binding) != identity:
             raise AdminError("Minecraft перезапущен во время копирования")
 
-    return target, verify_source
+    return target, verify_source, identity.get("started")
 
 
-def _reason(plan, manual, now, config, last, target, send):
+def _played_since(previous, target, started, send):
+    # A missing log interval, unreadable roster or restarted game is not a
+    # confirmed idle interval. Do not retry commands on ambiguous responses.
+    try:
+        if not started or datetime.fromisoformat(started) > previous:
+            return True
+        if online_players(send("list uuids")):
+            return True
+        limit = 10000
+        logs = backups.docker(
+            "logs",
+            "--timestamps",
+            "--since",
+            previous.isoformat(),
+            "--tail",
+            str(limit),
+            target["container"],
+        )
+        return len(logs.splitlines()) >= limit or session_logged(logs)
+    except OSError, RuntimeError, ValueError, TypeError:
+        print("DJ2 activity unknown, keeping scheduled backup", file=sys.stderr)
+        return True
+
+
+def _reason(plan, manual, now, config, last, target, started, send):
     if plan is not None:
-        return "hybrid" if plan.reserve() else "duplicate_half"
+        if plan.reserve(
+            lambda previous: _played_since(previous, target, started, send)
+        ):
+            return "hybrid"
+        return "idle" if plan.idle else "duplicate_half"
     if manual:
         return "manual"
     return _scheduled_reason(now, _read(config, last), target, send)
@@ -328,7 +357,7 @@ def run(config, server, *, manual=False, hybrid=False):
             if source is None:
                 stage("offline")
                 return
-            target, verify_source = source
+            target, verify_source, game_started = source
             now = datetime.now(UTC)
             plan = HybridSlot(config, folder, now) if hybrid else None
             endpoint, password = maintenance.credential(config, server)
@@ -341,7 +370,9 @@ def run(config, server, *, manual=False, hybrid=False):
                     timeout=DJ2_SAVE_TIMEOUT if text == DJ2_SAVE_COMMAND else 8,
                 )
 
-            reason = _reason(plan, manual, now, config, last, target, send)
+            reason = _reason(
+                plan, manual, now, config, last, target, game_started, send
+            )
             if reason in ("idle", "duplicate", "duplicate_half"):
                 stage(reason)
                 return
@@ -493,13 +524,15 @@ def overview(config, server):
     hybrid = server == "dj2" and (folder / "hybrid.json").is_file()
     lines = [
         "Резервные копии мира",
-        "Restic каждые 30 минут. Ежедневный ZIP к 04:00 МСК."
+        "Restic каждые 30 минут при игре, каждые 6 часов при простое. ZIP к 04:00 МСК."
         if hybrid
         else "После каждого часа с игроками. Ежедневная копия к 04:00 МСК.",
         "",
     ]
     if status:
         stage = STAGES[status["stage"]]
+        if hybrid and status["stage"] == "idle":
+            stage = "Пропущено — с прошлой проверки никто не играл"
         if status["stage"] == "failed":
             stage += " · " + STAGES[status["step"]]
         lines.append(_moscow(status["time"]) + "  " + stage)

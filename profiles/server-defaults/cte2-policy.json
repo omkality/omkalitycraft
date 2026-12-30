@@ -10,8 +10,8 @@
   "simplebackups": {
     "enabled": true,
     "backupType": "FULL_BACKUPS",
-    "backupsToKeep": 6,
-    "timer": 1440,
+    "backupsToKeep": 13,
+    "timer": 360,
     "maxDiskSize": "12 GB",
     "noPlayerBackups": true,
     "sendMessages": true,

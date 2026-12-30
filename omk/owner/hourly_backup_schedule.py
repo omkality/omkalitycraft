@@ -1,4 +1,4 @@
-"""Find played clock hours from the Forge connection log and current roster."""
+"""Find played intervals from the Forge connection log and current roster."""
 
 import re
 from datetime import UTC, datetime, timedelta, timezone
@@ -49,6 +49,17 @@ def had_players(boundary, logs, online):
             elif player not in recent_joins:
                 return True  # An already connected player left just after the hour.
     return any(name.casefold() not in recent_joins for name in online)
+
+
+def session_logged(logs: str) -> bool:
+    """Check a Docker time slice for sessions that ended before the roster query."""
+    # Also accept alternate Forge logger names, formatting and modded display names.
+    return bool(
+        re.search(
+            r"\b(?:(?:joined|left) the game|logged in with entity id)\b",
+            MINECRAFT_STYLE.sub("", logs),
+        )
+    )
 
 
 def hybrid_boundaries(when: datetime) -> tuple[datetime, datetime]:

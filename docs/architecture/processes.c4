@@ -77,6 +77,36 @@ views {
     project.control.backup -> project.archives 'Проверяет ZIP перед подтверждением'
     project.control.backup -> project.control.broker 'Возвращает время, размер и путь к архиву'
   }
+  dynamic view scheduledBackups {
+    title 'Плановые копии по активности игроков'
+    project.control.backup -> project.control.forge 'Проверяет список игроков выбранного сервера'
+    alt {
+      when 'DJ2. Проверка каждые полчаса' {
+        project.control.backup -> project.worlds 'Учитывает входы и выходы после предыдущей проверки'
+        opt 'Была игра, активность неизвестна или подошло время обязательной копии' {
+          project.control.backup -> project.control.forge 'Запрашивает сохранение мира'
+          project.control.forge -> project.dj2 'Передаёт одну команду сохранения'
+          project.dj2 -> project.control.forge 'DJ2Fix подтверждает сохранение'
+          project.control.backup -> project.archives 'Проверяет восстановление Restic, в 04:00 МСК создаёт и ZIP'
+        }
+      }
+      else 'CTE2 и Horizon. Проверка каждую минуту' {
+        project.control.backup -> project.archives 'Сверяет время последнего подходящего ZIP'
+        alt {
+          when 'CTE2' {
+            project.control.backup -> project.worlds 'Проверяет данные игроков и задаёт интервал Simple Backups'
+            project.cte2 -> project.archives 'По своему таймеру создаёт полный ZIP'
+          }
+          else 'Horizon' {
+            project.control.backup -> project.horizonWorlds 'Проверяет данные игроков'
+            project.control.backup -> project.control.forge 'Передаёт интервал для супервизора'
+            project.control.forge -> project.horizon 'Обновляет расписание через локальный API'
+            project.horizon -> project.archives 'По своему таймеру создаёт полный ZIP'
+          }
+        }
+      }
+    }
+  }
   dynamic view worldReset {
     title 'Подтверждённый вайп мира'
     alt {
