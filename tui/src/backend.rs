@@ -230,7 +230,7 @@ fn forward_progress(
     Ok(())
 }
 
-fn capture_limit(
+pub(super) fn capture_limit(
     mut command: Command,
     cancel: &AtomicBool,
     timeout: Duration,
