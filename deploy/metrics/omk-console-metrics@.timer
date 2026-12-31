@@ -1,10 +1,8 @@
 [Unit]
 Description=Collect OmkalityCraft game TPS (%i) every 15 seconds
+StopWhenUnneeded=yes
 
 [Timer]
-OnBootSec=15s
+OnActiveSec=30s
 OnUnitInactiveSec=15s
 AccuracySec=1s
-
-[Install]
-WantedBy=timers.target
