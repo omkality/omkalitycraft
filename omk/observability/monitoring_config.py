@@ -17,9 +17,25 @@ def setting(env, key, default, minimum, maximum):
     return int(value)
 
 
+def _game_tps(expiry, live, console):
+    exporter = f"clamp_max(rate(mc_server_tick_seconds_count[{expiry}s]),20)" + live
+    if not console:
+        return exporter
+    # Telegraf can keep serving an unchanged file. Age the observation itself,
+    # not its last successful scrape. Never join separate profiles or hosts.
+    labels = '{job="host",service=~"cte2|horizon|pumpkin"}'
+    reading = "omk_console_tps" + labels
+    age = "(time() - omk_console_sampled_seconds" + labels + ")"
+    recent = f"(({reading} >= 0) <= 20) and ({age} >= 0) and ({age} < 30)"
+    return f"({exporter}) or on(host,service) ({recent}{live})"
+
+
 def render(config, environment=None):
     env = os.environ if environment is None else environment
     interval = setting(env, "INTERVAL_SECONDS", 30, 5, 300)
+    console = setting(env, "CONSOLE_TPS", 0, 0, 1)
+    if console and interval != 5:
+        raise ValueError("Console TPS requires a five-second monitoring interval")
     days = setting(env, "RETENTION_DAYS", 180, 1, 730)
     mib = setting(env, "RETENTION_MIB", 1024, 256, 65536)
     sample_limit = setting(env, "SCRAPE_SAMPLE_LIMIT", 20000, 1, 100000)
@@ -159,6 +175,12 @@ def render(config, environment=None):
                 "web {\n    S:listen_address=0.0.0.0\n"
                 f"    I:listen_port={port}\n}}\n"
             )
+    if console:
+        agent += [
+            "[[inputs.file]]",
+            '  files=["/run/omk-console-tps/*.lp"]',
+            '  data_format="influx"',
+        ]
     agent += [
         "[[outputs.prometheus_client]]",
         '  listen=":9273"',
@@ -186,8 +208,7 @@ def render(config, environment=None):
                     },
                     {
                         "record": "omk_game_tps",
-                        "expr": f"clamp_max(rate(mc_server_tick_seconds_count[{expiry}s]),20)"
-                        + live,
+                        "expr": _game_tps(expiry, live, console),
                     },
                     {
                         "record": "omk_game_tick_mean_ms",

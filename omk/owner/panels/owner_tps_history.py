@@ -1,4 +1,4 @@
-"""Bounded TPS history. Missing points remain gaps."""
+"""Bounded TPS history from Prometheus for all games. Missing points remain gaps."""
 
 import math
 import time
@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from omk.owner.admin import load_operator_config
 from omk.owner.owner_result import ServerId
-from omk.owner.panels import console_tps_samples
 from omk.owner.panels.owner_metrics import load_settings, query
 
 STEP = 5
@@ -86,8 +85,7 @@ def run(path, server, window="5m"):
         config = load_operator_config(path)
         if server not in config.servers:
             raise ValueError("Server is not allowlisted")
-        standalone = server in config.game_consoles
-        settings = None if standalone else load_settings(config)
+        settings = load_settings(config)
     except Exception:
         return TpsHistory(
             **base,
@@ -96,7 +94,7 @@ def run(path, server, window="5m"):
             points=[],
             error="invalid_configuration",
         ).model_dump(mode="json")
-    if settings is None and not standalone:
+    if settings is None:
         return TpsHistory(
             **base,
             ok=True,
@@ -104,14 +102,6 @@ def run(path, server, window="5m"):
             points=project([], {}, server, start, end, step),
         ).model_dump(mode="json")
     try:
-        if standalone:
-            points = [
-                Point(timestamp=stamp, tps=value)
-                for stamp, value in console_tps_samples.history(
-                    config, server, start, end, step
-                )
-            ]
-            return _result(base, points)
         selector = (
             'omk_game_tps{host="' + settings["host"] + '",service="' + server + '"}'
         )

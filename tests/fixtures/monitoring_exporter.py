@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 METRICS = b"""mc_player_list{id="fake-a",name="FakeA"} 1
 mc_player_list{id="fake-b",name="FakeB"} 1
+mc_server_tick_seconds_count 40
 mc_dimension_tick_seconds_count{id="-11",name="spatial"} 10
 mc_dimension_tick_seconds_count{id="-27",name="orbit"} 20
 mc_dimension_chunks_loaded{id="-27",name="orbit"} 1

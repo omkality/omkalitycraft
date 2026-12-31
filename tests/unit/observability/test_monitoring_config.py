@@ -10,6 +10,30 @@ from tests.fixtures.unit.observability.monitoring_config import config
 __all__ = ["config"]
 
 
+def test_console_tps_changes_only_the_agent_and_rules(config):
+    env = {"OMK_METRICS_INTERVAL_SECONDS": "5"}
+    original = render(config, env)
+    console = render(config, {**env, "OMK_METRICS_CONSOLE_TPS": "1"})
+    assert {k for k in original if console[k] != original[k]} == {
+        "telegraf.conf",
+        "rules.json",
+    }
+    inputs = tomllib.loads(console["telegraf.conf"])["inputs"]
+    assert inputs["file"] == [
+        {"files": ["/run/omk-console-tps/*.lp"], "data_format": "influx"}
+    ]
+    assert "file" not in tomllib.loads(original["telegraf.conf"])["inputs"]
+    assert "omk_console" not in original["rules.json"]
+
+
+def test_console_tps_rejects_an_interval_too_slow_for_fresh_samples(config):
+    with pytest.raises(ValueError, match="five-second"):
+        render(
+            config,
+            {"OMK_METRICS_CONSOLE_TPS": "1", "OMK_METRICS_INTERVAL_SECONDS": "30"},
+        )
+
+
 def test_standard_tools_receive_valid_data_and_actual_dimension_mapping(config):
     files = render(config, {})
     prometheus = json.loads(files["prometheus.json"])

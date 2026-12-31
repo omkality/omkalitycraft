@@ -131,6 +131,9 @@ model {
       forge = component 'Игровые адаптеры' {
         description 'Обращаются к консолям по loopback. Forge выполняет игровые команды, подтверждённые в TUI. DJ2 использует OmkalityCore, CTE2 использует Forge и KubeJS, Pumpkin использует MSMP, а Horizon обращается к API супервизора.'
       }
+      tps = component 'Сбор TPS по таймеру' {
+        description 'Для CTE2, Horizon и Pumpkin systemd запускает таймер вместе с игрой. Сборщик заменяет файл последнего замера. В нём только профиль, TPS и время измерения.'
+      }
       backup = component 'Копирование миров' {
         description 'Плановые задания DJ2, CTE2 и Horizon разнесены на десять минут. Для каждого сервера служба предупреждает игроков в чате и каждые полчаса проверяет восстановление из Restic. Для DJ2 и CTE2 сверяет объявления с новыми записями Forge. Из тех же файлов создаёт ZIP для DJ2 в 06:00 и Horizon в 06:20 МСК. Подтверждённая остановка начинается после полной проверенной копии. Для вайпа адаптер готовит безопасный перенос, устанавливает сохранение и проверяет запуск.'
       }
@@ -139,8 +142,8 @@ model {
       }
     }
     metrics = container 'Метрики хоста и игр' {
-      technology 'Prometheus и сборщики'
-      description 'Хранит историю TPS, средней длительности тика и ресурсов. Пропущенный замер отделён от нулевого TPS.'
+      technology 'Prometheus и Telegraf'
+      description 'Prometheus хранит историю TPS всех четырёх серверов в omk_game_tps. Telegraf читает последние замеры из отдельного каталога. Сбор показателей хоста не зависит от работы игр.'
     }
   }
 
@@ -193,7 +196,7 @@ model {
   project.control.broker -> project.control.forge 'Открывает серверный раздел'
   project.control.broker -> project.control.backup 'Запрашивает архив'
   project.control.broker -> project.control.exports 'Открывает выбранный отчёт или ZIP'
-  project.control.broker -> project.metrics 'Читает текущие замеры и историю'
+  project.control.broker -> project.metrics 'Читает показатели хоста и историю TPS из Prometheus'
   project.control.profiles -> project.auth 'Получает игровые профили'
   project.control.profiles -> project.worlds 'Читает сохранённые события входа'
   project.control.profiles -> project.control.forge 'Проверяет текущий онлайн'
@@ -211,8 +214,11 @@ model {
   project.control.backup -> project.archives 'Проверяет и публикует ZIP и подтверждённые снимки Restic'
   project.control.exports -> project.incidents 'Читает и выгружает выбранный отчёт'
   project.control.exports -> project.archives 'Проверяет целостность выбранного архива перед потоковой выдачей'
-  project.metrics -> project.dj2 'Собирает измерения DJ2'
-  project.metrics -> project.cte2 'Собирает измерения CTE2'
+  project.metrics -> project.dj2 'Prometheus опрашивает экспортёр DJ2'
+  project.metrics -> project.control.tps 'Telegraf читает последний замер каждого профиля'
+  project.control.tps -> project.cte2 'Запрашивает TPS у Forge через RCON'
+  project.control.tps -> project.horizon 'Запрашивает TPS через API супервизора'
+  project.control.tps -> project.pumpkin 'Читает локальный замер TPS плагина'
   offsite -> project.archives 'Получает ZIP и объекты Restic для DJ2, CTE2 и Horizon, сверяет SHA-256 и подтверждает приём отдельно'
 
   project.launcher.catalog -> project.launcher.installer 'Выбирает профиль'

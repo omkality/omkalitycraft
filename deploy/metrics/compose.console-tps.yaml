@@ -1,0 +1,14 @@
+# Match the sampler's 30-second freshness bound. Only the numeric output
+# directory is visible to Telegraf, never the owner's private configuration.
+services:
+  configure:
+    environment:
+      OMK_METRICS_CONSOLE_TPS: "1"
+      OMK_METRICS_INTERVAL_SECONDS: "${OMK_METRICS_INTERVAL_SECONDS:-5}"
+  agent:
+    volumes:
+      - type: bind
+        source: ${OMK_METRICS_CONSOLE_TPS_DIR:-/var/lib/omk-console-tps}
+        target: /run/omk-console-tps
+        read_only: true
+        bind: {create_host_path: false}
