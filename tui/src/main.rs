@@ -7,6 +7,8 @@ mod file_download;
 mod game_console;
 mod invitations;
 mod moderation;
+#[cfg(not(windows))]
+mod owner_session;
 mod protocol;
 mod restrictions;
 mod save_world;
@@ -329,6 +331,10 @@ fn interactive(
     let mut background: Option<Pending> = None;
     let mut next_refresh = Instant::now() + Duration::from_secs(5);
     let mut next_section_refresh = next_refresh;
+    #[cfg(not(windows))]
+    let mut session = clipboard_socket
+        .filter(|_| cfg!(target_os = "linux"))
+        .map(owner_session::Session::new);
     #[cfg(windows)]
     let mut clipboard_copy: Option<ClipboardCopy> = None;
     loop {
@@ -633,6 +639,23 @@ fn interactive(
         #[cfg(not(windows))]
         if let Some(download) = &mut app.download {
             download.poll();
+        }
+        #[cfg(not(windows))]
+        if let Some(session) = &mut session {
+            let busy = pending.as_ref().is_some_and(|work| !work.overview)
+                || app
+                    .download
+                    .as_ref()
+                    .is_some_and(file_download::Download::in_progress);
+            match session.poll(busy) {
+                owner_session::State::Finished => return Ok(()),
+                owner_session::State::Paused => {
+                    // Drain replies above, but do not draw or start new requests.
+                    thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
+                owner_session::State::Active => {}
+            }
         }
         terminal.draw(|f| ui::draw(f, app))?;
         let mut request = None;
