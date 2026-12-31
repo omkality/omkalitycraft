@@ -1,9 +1,12 @@
 [Unit]
 Description=Sample OmkalityCraft game TPS (%i)
 After=docker.service
+PartOf=omk-console-metrics@%i.timer
 
 [Service]
 Type=oneshot
+# The timer cancels an in-flight sample on a game stop.
+SuccessExitStatus=SIGTERM
 EnvironmentFile=/etc/omkalitycraft/console-metrics.env
 ExecStart=/usr/bin/env ${OMK_CONSOLE_METRICS_PYTHON} -m omk.owner.panels.console_tps_samples --config ${OMK_CONSOLE_METRICS_OPERATOR} --server %i
 UMask=0077

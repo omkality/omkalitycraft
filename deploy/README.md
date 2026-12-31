@@ -123,3 +123,59 @@ sudo systemctl daemon-reload
 
 Порядок запуска и восстановления описан в
 [инструкции закрытого переноса](../docs/LAUNCH_READINESS.md#закрытый-перенос-на-vps).
+
+## Таймеры TPS
+
+Службы CTE2, Horizon и Pumpkin запускают свой таймер вместе с игрой.
+При остановке игры systemd останавливает таймер и отменяет текущий замер.
+У одноразового сборщика штатной отменой считается сигнал SIGTERM.
+Ошибка опроса работающей игры по-прежнему видна в журнале. Сборщик
+запрашивает первый замер через 30 секунд после включения таймера,
+последующие через 15 секунд после завершения предыдущего замера.
+
+| Профиль | Служба, управляющая таймером |
+| --- | --- |
+| cte2 | `omk-cte2-game.service` |
+| horizon | `omk-horizon@horizon.service` |
+| pumpkin | `omk-pumpkin@pumpkin.service` |
+
+Для обновления настроенного VPS из корня репозитория сохраните прежние
+шаблоны и дополнения systemd. Убедитесь, что все три игровые службы
+установлены, а приватные настройки сборщика в
+`/etc/omkalitycraft/console-metrics.env` и дополнения окружения сохранены.
+Снимите прежний автозапуск от `timers.target` до замены шаблонов.
+Игровые службы перезапускать не нужно.
+
+```bash
+set -eu
+for profile in cte2 horizon pumpkin; do
+    timer="omk-console-metrics@$profile.timer"
+    if test -L "/etc/systemd/system/timers.target.wants/$timer"; then
+        sudo systemctl disable --no-reload "$timer"
+    fi
+done
+cd deploy/metrics
+for file in omk-console-metrics@.service omk-console-metrics@.timer omk-*.d/70-*.conf; do
+    sudo install -D -m 0644 "$file" "/etc/systemd/system/$file"
+done
+sudo systemctl daemon-reload
+for profile in cte2 horizon pumpkin; do
+    game="omk-$profile@$profile.service"
+    if test "$profile" = cte2; then game=omk-cte2-game.service; fi
+    timer="omk-console-metrics@$profile.timer"
+    sudo systemd-analyze verify "$game" "$timer" "omk-console-metrics@$profile.service"
+    if systemctl is-active --quiet "$game"; then
+        sudo systemctl start "$timer"
+    else
+        sudo systemctl stop "$timer"
+    fi
+done
+systemctl list-timers --all 'omk-console-metrics@*'
+```
+
+Проверьте журнал каждого работающего профиля, например
+`journalctl -u omk-console-metrics@cte2.service -n 12`. Выключенный сервер
+не должен получать новых запросов. Таймеру не требуется отдельный
+`enable`. Для CTE2 выключайте игру через панель владельца. Прямая
+остановка контейнера может оставить игровую службу активной. DJ2 использует
+[общий Prometheus](../docs/RESOURCE_HISTORY.md), отдельного таймера TPS у него нет.

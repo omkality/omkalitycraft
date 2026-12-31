@@ -139,8 +139,8 @@ model {
       }
     }
     metrics = container 'Метрики хоста и игр' {
-      technology 'Prometheus и сборщики'
-      description 'Хранит историю TPS, средней длительности тика и ресурсов. Пропущенный замер отделён от нулевого TPS.'
+      technology 'Prometheus, Telegraf и таймеры systemd'
+      description 'Хранит историю TPS, средней длительности тика и ресурсов. Для CTE2, Horizon и Pumpkin таймеры сбора TPS запускаются и останавливаются вместе с игровыми службами. Пропуск замера оставляет пробел на графике.'
     }
   }
 
@@ -211,8 +211,10 @@ model {
   project.control.backup -> project.archives 'Проверяет и публикует ZIP и подтверждённые снимки Restic'
   project.control.exports -> project.incidents 'Читает и выгружает выбранный отчёт'
   project.control.exports -> project.archives 'Проверяет целостность выбранного архива перед потоковой выдачей'
-  project.metrics -> project.dj2 'Собирает измерения DJ2'
-  project.metrics -> project.cte2 'Собирает измерения CTE2'
+  project.metrics -> project.dj2 'Prometheus опрашивает экспортёр DJ2'
+  project.metrics -> project.cte2 'Запрашивает TPS у Forge через RCON'
+  project.metrics -> project.horizon 'Запрашивает TPS через API супервизора'
+  project.metrics -> project.pumpkin 'Читает локальный замер TPS плагина'
   offsite -> project.archives 'Получает ZIP и объекты Restic для DJ2, CTE2 и Horizon, сверяет SHA-256 и подтверждает приём отдельно'
 
   project.launcher.catalog -> project.launcher.installer 'Выбирает профиль'
