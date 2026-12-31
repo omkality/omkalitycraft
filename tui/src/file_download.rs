@@ -140,6 +140,10 @@ impl Download {
         });
     }
 
+    pub(super) fn in_progress(&self) -> bool {
+        !self.phase.terminal()
+    }
+
     pub fn poll(&mut self) {
         if self.phase.terminal() {
             return;
