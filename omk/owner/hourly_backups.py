@@ -241,12 +241,16 @@ def _capture(send, world, folder, stage, verify_source, *, plan=None):
     return copy_stable(world, folder, stage, verify_source, plan=plan)
 
 
-def copy_stable(world, folder, stage, verify_source, *, plan=None):
+def copy_stable(
+    world, folder, stage, verify_source, *, plan=None, read_input=inventory
+):
     """Retry unstable reads without resending the save command."""
     # Only the unpublished file capture can be retried, never the game command.
     for delay in (*WORLD_RETRY_DELAYS, None):
         try:
-            return _package(world, folder, stage, verify_source, plan=plan)
+            return _package(
+                world, folder, stage, verify_source, plan=plan, read_input=read_input
+            )
         except WorldChanged:
             if delay is None:
                 raise
@@ -331,7 +335,7 @@ def run(config, server, *, manual=False, hybrid=False):
     def stage(value):
         nonlocal checkpoint
         checkpoint = value
-        _write(config, status, value)
+        _write(config, status, value, hybrid=hybrid)
 
     try:
         with _wait_for_owner_lock(config):
@@ -428,6 +432,13 @@ def export_profiles(config, server, request, output):
         raise ValueError("Invalid export entry point")
     if request.startswith("profile "):
         _, profile, request = request.split(" ", 2)
+        if profile == "pumpkin":
+            folder = _path(config, profile)
+            if request == "restic-head" and _awaiting_first_snapshot(config, folder):
+                output.write(b"pending\n")
+                return
+            _export(config, profile, request, output)
+            return
         if profile not in ("cte2", "horizon"):
             raise ValueError("Invalid export profile")
         from omk.owner import native_daily  # noqa: PLC0415
@@ -435,6 +446,20 @@ def export_profiles(config, server, request, output):
         _export(config, profile, request, output, native=native_daily)
         return
     export(config, server, request, output)
+
+
+def _awaiting_first_snapshot(config, folder):
+    """Only a provisioned, empty Pumpkin repository may report a pending mirror."""
+    if any((folder / name).exists() for name in ("hybrid.json", "restic-latest.json")):
+        return False
+    ledger = _read_json(folder / "restic/ledger.json", config.private)
+    return (
+        ledger.get("profile") == "pumpkin"
+        and ledger["sequence"] == 0
+        and ledger["kept"] == []
+        and ledger["pending"] is None
+        and not (folder / "restic/mirror.json").exists()
+    )
 
 
 def export(config, server, request, output):
@@ -452,7 +477,7 @@ def _export(config, server, request, output, *, native=None):
             return _exports(folder)
         return native.listing(config, server, folder)
 
-    if (server == "dj2" or native is not None) and request.startswith("restic-"):
+    if request.startswith("restic-"):
         from omk.backups.dj2_mirror import export as mirror_export  # noqa: PLC0415
 
         mirror_export(_path(config, server) / "restic", request, output)
@@ -545,7 +570,11 @@ def overview(config, server):
     latest = _read(config, folder / "latest.json")
     transfer = _read(config, folder / "transfer.json")
     received = _read(config, folder / "received.json")
-    hybrid = (folder / "hybrid.json").is_file()
+    hybrid = (
+        (folder / "hybrid.json").is_file()
+        or status.get("hybrid", False)
+        or (server in HYBRID_MINUTES and server != "dj2" and bool(status))
+    )
     native = server in ("cte2", "horizon") and hybrid
     lines = ["Резервные копии мира", *_schedule(server, hybrid), ""]
     if status:
@@ -578,7 +607,7 @@ def overview(config, server):
     if transfer:
         lines.append(_moscow(transfer["time"]) + "  " + TRANSFER[transfer["stage"]])
     destination = WINDOWS_MIRROR if hybrid else WINDOWS_ROOT / server / "hourly"
-    if native:
+    if hybrid and server != "dj2":
         destination /= server
     if received:
         lines += [
@@ -615,7 +644,7 @@ def main():
                 f"Native archives with failed verification: {failures}", file=sys.stderr
             )
         return int(bool(failures))
-    if args.action == "hybrid" and args.server in ("cte2", "horizon"):
+    if args.action == "hybrid" and args.server in ("cte2", "horizon", "pumpkin"):
         from omk.owner import native_hybrid  # noqa: PLC0415
 
         return int(not native_hybrid.run(config, args.server))

@@ -95,9 +95,12 @@ views {
   }
   dynamic view scheduledBackups {
     title 'Полчасовые снимки и ежедневные ZIP'
-    project.control.backup -> project.control.forge 'Занимает блокировку и запрашивает сохранение выбранного сервера'
+    project.control.backup -> project.control.forge 'Под общей блокировкой проверяет состояние игры до резервирования интервала'
     alt {
-      when 'DJ2 в 00 и 30 минут' {
+      when 'DJ2, CTE2 или Horizon штатно остановлен' {
+        project.control.backup -> project.archives 'Отмечает пропуск в run.json без команды сохранения и объявлений в чате'
+      }
+      else 'DJ2 в 00 и 30 минут' {
         project.control.forge -> project.dj2 'Предупреждает в чате. При обрыве до ответа на запрос аутентификации RCON может подключиться ещё раз'
         project.control.forge -> project.dj2 'Один раз запрашивает сохранение и ждёт подтверждения DJ2Fix'
         project.control.backup -> project.worlds 'Сверяет снимок DJ2 с исходными файлами'
@@ -110,12 +113,18 @@ views {
         project.control.forge -> project.horizon 'Предупреждает в чате и ждёт ответа супервизора'
         project.control.backup -> project.horizonWorlds 'Сверяет снимок Horizon с исходными файлами'
       }
+      else 'Pumpkin в 25 и 55 минут при работающей службе' {
+        project.control.forge -> project.pumpkin 'Запрашивает сохранение без перезапуска игры'
+        project.control.backup -> project.pumpkinWorlds 'Включает в снимок мир, дома и приваты'
+      }
     }
-    opt 'Ежедневный ZIP для DJ2 или Horizon' {
+    opt 'Ежедневный ZIP после сохранения DJ2, Horizon или Pumpkin' {
       project.control.backup -> project.archives 'Проверяет и публикует ZIP из тех же файлов'
     }
-    project.control.backup -> project.archives 'Сохраняет снимок в Restic и проверяет отдельное восстановление'
-    project.control.backup -> project.control.forge 'Передаёт результат для игрового чата'
+    opt 'Игра подтвердила сохранение' {
+      project.control.backup -> project.archives 'Сохраняет снимок в Restic и проверяет отдельное восстановление'
+      project.control.backup -> project.control.forge 'Передаёт результат для игрового чата'
+    }
     opt 'Независимый таймер Simple Backups' {
       project.cte2 -> project.archives 'Создаёт ежедневный ZIP CTE2 с сообщениями в чате'
     }
@@ -128,9 +137,12 @@ views {
     title 'Проверка выкладки служб резервного копирования'
     owner -> project.control.backup 'Проверяет общий SHA в маркерах служб и фиксирует время переключения'
     project.control.backup -> project.archives 'По таймерам создаёт и проверяет новые снимки DJ2, CTE2 и Horizon'
-    owner -> project.control.backup 'Сверяет запуски по таймерам и подтверждения Restic. Проверяет 19 модулей по установленному коммиту и эталону'
-    opt 'Все три профиля прошли локальную проверку' {
+    owner -> project.control.backup 'Сверяет запуски по таймерам и подтверждения Restic. Проверяет модули по установленному коммиту и эталону'
+    opt 'Подтверждены новые снимки DJ2, CTE2 и Horizon' {
       owner -> github 'Регистрирует установленный SHA и сводные хеши в vps-prod'
+    }
+    opt 'Первый плановый снимок после запуска Pumpkin' {
+      owner -> project.control.backup 'Отдельно проверяет снимок Pumpkin и восстановление мира с данными плагина'
     }
   }
 

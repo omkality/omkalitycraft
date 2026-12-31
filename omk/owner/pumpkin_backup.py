@@ -117,7 +117,6 @@ def create_live(config, server, service, invocation, progress):
     """Verify a new save and archive without requesting a shutdown."""
     root = config.servers[server]
     world = root / "world"
-    level = world / "level.dat"
 
     def verify_running():
         if active_invocation(service, root) != invocation:
@@ -125,6 +124,17 @@ def create_live(config, server, service, invocation, progress):
 
     verify_running()
     endpoint, token = game_credential(config, server)
+    save_live(root, invocation, endpoint, token)
+    folder = hourly_backups._path(config, server)
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    return hourly_backups._package(
+        world, folder, progress, verify_running, read_input=_input
+    )
+
+
+def save_live(root, invocation, endpoint, token):
+    """Require a level.dat write and inspect the current invocation after one save."""
+    level = root / "world/level.dat"
     regular_file(level)
     previous_write = level.stat().st_mtime_ns
     previous_log = invocation_log(invocation).splitlines()
@@ -134,16 +144,17 @@ def create_live(config, server, service, invocation, progress):
         latest_log = latest_log.rpartition(previous_log[-1])[-1]
     if level.stat().st_mtime_ns <= previous_write or "ERROR" in latest_log:
         raise AdminError("Pumpkin не подтвердил сохранение мира.")
-    folder = hourly_backups._path(config, server)
-    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
-    return hourly_backups._package(
-        world, folder, progress, verify_running, read_input=_input
-    )
 
 
-def active_invocation(service, root):
-    """Identify the exact running instance of the managed server."""
+def active_invocation(service, root, *, allow_stopped=False):
+    """Identify the managed instance, optionally accepting a clean stop."""
     state = _state(service, root)
+    if (
+        allow_stopped
+        and state["ActiveState"] == "inactive"
+        and state["Result"] == "success"
+    ):
+        return None
     invocation = state["InvocationID"]
     if state["ActiveState"] != "active" or not re.fullmatch(
         r"[a-f0-9]{32}", invocation

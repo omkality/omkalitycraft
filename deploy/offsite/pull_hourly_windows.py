@@ -17,8 +17,10 @@ from pathlib import Path
 SNAPSHOT = re.compile(r"snapshot-[a-f0-9]{32}")
 SHA256 = re.compile(r"[a-f0-9]{64}")
 RETENTION = 6
-EXTRA_PROFILES = ("cte2", "horizon")
-ALL_PROFILES = b"OmkalityCraft Windows receiver v1: dj2 cte2 horizon\n"
+LEGACY_EXTRAS = ("cte2", "horizon")
+EXTRA_PROFILES = (*LEGACY_EXTRAS, "pumpkin")
+LEGACY_PROFILES = b"OmkalityCraft Windows receiver v1: dj2 cte2 horizon\n"
+ALL_PROFILES = b"OmkalityCraft Windows receiver v2: dj2 cte2 horizon pumpkin\n"
 
 
 def _remote(args, request, *, output=subprocess.PIPE, timeout=20):
@@ -137,14 +139,13 @@ def _prune(destination):
         path.rmdir()
 
 
-def sync(args, previous):
+def sync(args, previous, *, waiting=False):
     """Pull missing verified generations, then retire only this job's old pairs."""
     raw = _remote(args, "list")
     remote = json.loads(raw) if len(raw) <= 8192 else None
     if not isinstance(remote, list) or len(remote) > RETENTION:
         raise ValueError("Invalid backup listing")
-    if not remote and getattr(args, "profile", "dj2") in EXTRA_PROFILES:
-        raise ValueError("First verified ZIP is not available yet")
+    profile = getattr(args, "profile", "dj2")
     rows = sorted(map(_metadata, remote), key=lambda row: row["sequence"])
     for path in (args.destination, *args.destination.parents):
         _not_link(path)
@@ -154,6 +155,15 @@ def sync(args, previous):
             _remote(args, "failed " + row["snapshot"] + " " + row["sha256"])
         raise OSError("Backup drive is unavailable")
     args.destination.mkdir(parents=True, exist_ok=True)
+    if not remote and profile in EXTRA_PROFILES:
+        if (
+            waiting
+            and profile == "pumpkin"
+            and not previous
+            and not any(SNAPSHOT.fullmatch(p.name) for p in args.destination.iterdir())
+        ):
+            return []
+        raise ValueError("No verified ZIP is available")
     acked = set(previous)
     for row in rows:
         snapshot = row["snapshot"]
@@ -180,7 +190,10 @@ FAILURES = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError
 
 
 def _head(args):
-    generation = _remote(args, "restic-head").decode("ascii").removesuffix("\n")
+    raw = _remote(args, "restic-head")
+    if getattr(args, "profile", "dj2") == "pumpkin" and raw == b"pending\n":
+        return None
+    generation = raw.decode("ascii").removesuffix("\n")
     if not SHA256.fullmatch(generation):
         raise ValueError("Invalid Restic generation")
     return generation
@@ -399,7 +412,7 @@ def _mirror(args, root, generation):
 
 
 def sync_restic(args):
-    """Resume immutable object downloads and switch CURRENT only after readback."""
+    """Verify the mirror, or return None for Pumpkin awaiting its first snapshot."""
     generation = _head(args)
     root = args.destination / "restic"
     for path in (root, *root.parents):
@@ -419,38 +432,55 @@ def sync_restic(args):
             import fcntl  # noqa: PLC0415
 
             fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if generation is None:
+            if any(path != lock for path in root.iterdir()):
+                raise ValueError("Restic generation missing after an earlier transfer")
+            return None
         _mirror(args, root, generation)
     return generation
 
 
-def _pull(args, previous):
+def _pull(args, previous, *, last_generation=None):
     row = {
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "received": previous,
     }
     try:
-        row["restic"] = {"ok": True, "generation": sync_restic(args)}
+        generation = sync_restic(args)
+        if generation is None:
+            if last_generation is not None:
+                raise ValueError("Previously confirmed Restic generation missing")
+            row["restic"] = {"ok": False, "pending": True}
+        else:
+            row["restic"] = {"ok": True, "generation": generation}
     except FAILURES as error:
         row["restic"] = {"ok": False, "error": type(error).__name__}
+        if last_generation is not None:
+            row["restic"]["last_generation"] = last_generation
     try:
-        row.update(received=sync(args, previous), zip_ok=True)
+        waiting = row["restic"].get("pending", False)
+        received = sync(args, previous, waiting=waiting)
+        row.update(received=received, zip_ok=bool(received) or not waiting)
+        if waiting:
+            # A normal initial wait can finish the job without a backup receipt.
+            row["pending"] = True
     except FAILURES as error:
         row.update(zip_ok=False, error=type(error).__name__)
     row["ok"] = row["zip_ok"] and row["restic"]["ok"]
     return row
 
 
-def _marked(path, expected):
+def _marker(path, *expected):
     _not_link(path)
     if not path.exists():
-        return False
+        return None
     if (
         not path.is_file()
-        or path.stat().st_size != len(expected)
-        or path.read_bytes() != expected
+        or path.stat().st_size not in {len(entry) for entry in expected}
+        or (value := path.read_bytes()) not in expected
     ):
         raise ValueError("Unexpected receiver marker")
-    return True
+    return value
 
 
 def _profile_args(args, profile):
@@ -473,7 +503,7 @@ def _profile_args(args, profile):
             stream.write(expected)
             stream.flush()
             os.fsync(stream.fileno())
-    if not _marked(marker, expected):
+    if not _marker(marker, expected):
         raise ValueError("Unmanaged backup directory")
     return argparse.Namespace(
         ssh=args.ssh,
@@ -490,13 +520,20 @@ def _run_profile(args, profile):
         for path in (local.state, *local.state.parents):
             _not_link(path)
         previous = []
+        last_generation = None
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            saved = json.loads(local.state.read_bytes())["received"]
+            state = json.loads(local.state.read_bytes())
+            last = state.get("restic") if isinstance(state, dict) else None
+            if profile == "pumpkin" and isinstance(last, dict):
+                value = last.get("generation", last.get("last_generation"))
+                if isinstance(value, str) and SHA256.fullmatch(value):
+                    last_generation = value
+            saved = state["received"]
             if isinstance(saved, list) and all(SNAPSHOT.fullmatch(s) for s in saved):
                 previous = saved
-        row = _pull(local, previous)
+        row = _pull(local, previous, last_generation=last_generation)
         _atomic(local.state, json.dumps(row).encode())
-        return row["ok"]
+        return row["ok"] or row.get("pending", False)
     except FAILURES:
         # A missing drive, an occupied folder or a failed state write must
         # never cancel the other profiles or cause a write outside their roots.
@@ -505,16 +542,22 @@ def _run_profile(args, profile):
 
 def _run(args):
     marker = Path(__file__ + ".all-profiles")
-    if not args.all_profiles and not _marked(marker, ALL_PROFILES):
+    selected = (
+        ALL_PROFILES
+        if args.all_profiles
+        else _marker(marker, LEGACY_PROFILES, ALL_PROFILES)
+    )
+    if selected is None:
         return _run_profile(args, "dj2")
-    profiles = ("dj2", *EXTRA_PROFILES)
+    extras = LEGACY_EXTRAS if selected == LEGACY_PROFILES else EXTRA_PROFILES
+    profiles = ("dj2", *extras)
     state = Path(os.path.abspath(args.state))
     if any(
         state.is_relative_to(Path(os.path.abspath(args.destination / p)))
-        for p in EXTRA_PROFILES
+        for p in extras
     ):
         raise ValueError("Existing DJ2 state overlaps another profile")
-    # A slow first mirror must not keep the other two offline for an entire
+    # A slow first mirror must not keep other servers offline for an entire
     # scheduled interval. Each worker owns a separate root and receipt file.
     with ThreadPoolExecutor(max_workers=len(profiles)) as pool:
         pending = [pool.submit(_run_profile, args, p) for p in profiles]
@@ -522,7 +565,7 @@ def _run(args):
 
 
 def main():
-    """Run one scheduled synchronization, optionally covering all three worlds."""
+    """Run one scheduled synchronization, optionally covering all four worlds."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--ssh", type=Path, required=True)
     parser.add_argument("--ssh-config", type=Path, required=True)

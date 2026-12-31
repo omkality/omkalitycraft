@@ -20,6 +20,17 @@ from tests.fixtures.unit.owner.dj2_hybrid import (  # noqa: F401
 from tests.fixtures.unit.worlds.recovery_console import handshake_fixture  # noqa: F401
 
 
+def test_offline_does_not_consume_first_half_hour(hybrid_job):
+    job = hybrid_job
+    job.running = False
+    job.run()
+    assert job.read("run.json")["stage"] == "offline"
+    assert "Restic каждые 30 минут" in hourly.overview(job.settings, "dj2")
+    assert not job.calls and not job.captures and not job.read("hybrid.json")
+    job.running = True
+    assert job.run() and len(job.captures) == 1
+
+
 def test_cutoffs_cover_moscow_midnight_and_a_delayed_morning():
     slot, daily = hybrid_boundaries(datetime.fromisoformat("2026-03-04T00:31:25+03:00"))
     assert slot == datetime(2026, 3, 3, 21, 30, tzinfo=UTC)

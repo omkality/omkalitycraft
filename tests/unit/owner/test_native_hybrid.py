@@ -10,6 +10,8 @@ import pytest
 
 from omk.labs.recovery.recovery_console import BACKUP_CHAT
 from omk.owner import (
+    cte2_reset,
+    horizon_reset,
     hourly_backups as hb,
     native_hybrid as nh,
 )
@@ -190,3 +192,185 @@ def test_cte2_overlapping_rcon_needs_new_save_evidence(
         "save-all flush",
         BACKUP_CHAT["complete" if success else "failed"],
     ]
+
+
+@pytest.mark.parametrize("native_job", ["cte2"], indirect=True)
+def test_offline_empty_first_directory_is_distinct_from_corrupt_zip(native_job):
+    job = native_job
+    job.identity = None
+    job.source.unlink()
+    assert job.run()
+    job.source.parent.rmdir()
+    assert job.run()
+    job.source.parent.mkdir()
+    job.source.write_bytes(b"bad")
+    assert not job.run() and not job.commands
+    assert hb._read(job.cfg, job.folder / "run.json")["step"] == "daily"
+
+
+@pytest.mark.parametrize("native_job", ["cte2", "horizon", "pumpkin"], indirect=True)
+def test_confirmed_shutdown_skips_only_capture_and_resumes_in_same_slot(native_job):
+    job = native_job
+    job.identity = None
+    assert job.run()
+    assert not job.commands and not job.published
+    assert not (job.folder / "hybrid.json").exists()
+    assert not (job.folder / "restic-latest.json").exists()
+    report = owner_console._view(job.cfg, "backup-status", job.server)
+    assert "Пропущено" in report and "Restic каждые 30 минут" in report
+    if job.server != "pumpkin":
+        assert len(json.loads(_read(job, "list"))) == 1
+    job.identity = "fresh"
+    assert job.run() and len(job.published) == 1
+    latest = (job.folder / "restic-latest.json").read_bytes()
+    commands = job.commands.copy()
+    job.identity = None
+    job.now += timedelta(minutes=30)
+    assert job.run()
+    assert job.commands == commands
+    assert (job.folder / "restic-latest.json").read_bytes() == latest
+
+
+@pytest.mark.parametrize("native_job", ["cte2"], indirect=True)
+@pytest.mark.parametrize(
+    "exit_code,active,result,ok",
+    [
+        (0, "inactive", "success", True),
+        (143, "inactive", "success", True),
+        (137, "inactive", "success", False),
+        (0, "active", "success", False),
+        (0, "inactive", "exit-code", False),
+        (0, "failed", "exit-code", False),
+        (0, "deactivating", "success", False),
+    ],
+)
+def test_stopped_container_requires_matching_clean_unit(
+    native_job, monkeypatch, exit_code, active, result, ok
+):
+
+    job = native_job
+    monkeypatch.setattr(nh, "_identity", job.real_identity)
+    monkeypatch.setattr(nh.admin_backups, "local_engine", lambda: None)
+    monkeypatch.setattr(cte2_reset, "game_credential", lambda *_: (None, None))
+    monkeypatch.setattr(
+        cte2_reset.Forge120ResetAdapter,
+        "_snapshot",
+        lambda _: (
+            "id",
+            "cte2",
+            {"Running": False, "Status": "exited", "ExitCode": exit_code},
+        ),
+    )
+
+    def show(*args):
+        assert args[-1] == cte2_reset.GAME_UNIT
+        if "ExecStart" in args:
+            return "argv[]=/usr/bin/docker start cte2 ; argv[]=/usr/bin/docker stop --timeout 120 cte2 ;"
+        return f"LoadState=loaded\nResult={result}\nActiveState={active}\n"
+
+    monkeypatch.setattr(cte2_reset, "systemctl", show)
+    assert job.run() is ok
+    assert not job.commands and not (job.folder / "hybrid.json").exists()
+    assert hb._read(job.cfg, job.folder / "run.json")["stage"] == (
+        "offline" if ok else "failed"
+    )
+    with pytest.raises(nh.AdminError):
+        cte2_reset.Forge120ResetAdapter(job.cfg, job.server).invocation()
+
+
+@pytest.mark.parametrize("native_job", ["horizon", "pumpkin"], indirect=True)
+@pytest.mark.parametrize(
+    "active,result,ok",
+    [
+        ("inactive", "success", True),
+        ("inactive", "exit-code", False),
+        ("failed", "exit-code", False),
+        ("activating", "success", False),
+    ],
+)
+def test_service_must_have_clean_result(native_job, monkeypatch, active, result, ok):
+
+    job = native_job
+    monkeypatch.setattr(nh, "_identity", job.real_identity)
+    (job.root / "server.toml").write_text('[world]\nname="world"\n', encoding="utf-8")
+
+    def show(*args):
+        assert args[-1] == f"omk-{job.server}@{job.server}.service"
+        return (
+            f"WorkingDirectory={job.root}\nLoadState=loaded\nActiveState={active}\nResult={result}\nInvocationID=\n"
+            + ("ExecMainStartTimestampMonotonic=0\n" if job.server == "pumpkin" else "")
+        )
+
+    monkeypatch.setattr(horizon_reset, "systemctl", show)
+    monkeypatch.setattr(nh.pumpkin_backup, "_systemctl", show)
+    assert job.run() is ok
+    assert not job.commands and not (job.folder / "hybrid.json").exists()
+    assert hb._read(job.cfg, job.folder / "run.json")["stage"] == (
+        "offline" if ok else "failed"
+    )
+
+
+@pytest.mark.parametrize("native_job", ["pumpkin"], indirect=True)
+def test_pumpkin_daily_archive_and_restic_include_plugin_data(native_job):
+    job = native_job
+    folder = job.root / nh.pumpkin_backup.DATA
+    folder.mkdir(parents=True)
+    for name in ("claims.json", "homes.json", "project-moderation.json"):
+        (folder / name).write_bytes(b"{}")
+    assert job.run() and job.run()
+    assert [row[0] for row in job.commands] == [
+        "minecraft:server/system_message",
+        "minecraft:server/save",
+        "minecraft:server/system_message",
+    ]
+    assert job.commands[0][1][0]["message"]["literal"] == BACKUP_CHAT["started"][4:]
+    assert job.commands[2][1][0]["message"]["literal"] == BACKUP_CHAT["complete"][4:]
+    assert job.inventory == {
+        "world/level.dat",
+        f"{nh.pumpkin_backup.DATA}/claims.json",
+        f"{nh.pumpkin_backup.DATA}/homes.json",
+    }
+    rows = json.loads(_read(job, "list"))
+    assert len(rows) == 1
+    with ZipFile(io.BytesIO(_read(job, "get " + rows[0]["snapshot"]))) as z:
+        assert set(z.namelist()) == job.inventory
+        assert z.read("world/level.dat") == b"old"
+    report = owner_console._view(job.cfg, "backup-status", job.server)
+    assert (
+        ":25 и :55" in report and "06:25" in report and r"half-hourly\pumpkin" in report
+    )
+    job.now += timedelta(minutes=30)
+    assert job.run() and len(job.published) == 2
+    assert len(json.loads(_read(job, "list"))) == 1
+
+
+@pytest.mark.parametrize("native_job", ["pumpkin"], indirect=True)
+@pytest.mark.parametrize("reason", ["restart", "error"])
+def test_pumpkin_save_requires_fresh_write_and_same_instance(native_job, reason):
+    job = native_job
+    setattr(job, reason, True)
+    assert not job.run() and not job.run()
+    assert len(job.commands) == 3
+    assert job.commands[-1][1][0]["message"]["literal"] == BACKUP_CHAT["failed"][4:]
+    assert not job.published and not hb._exports(job.folder)
+
+
+@pytest.mark.parametrize("native_job", ["pumpkin"], indirect=True)
+def test_only_empty_provisioned_pumpkin_can_report_pending(native_job):
+    job = native_job
+    folder = job.folder / "restic"
+    folder.mkdir(parents=True, mode=0o700)
+    path = folder / "ledger.json"
+    with pytest.raises(nh.AdminError):
+        _read(job, "restic-head")
+    data = {"profile": "pumpkin", "sequence": 0, "kept": [], "pending": None}
+    hb._write_private(path, job.cfg.private, data)
+    assert _read(job, "restic-head") == b"pending\n"
+    for extra in (
+        {"sequence": 1},
+        {"pending": {"tag": "incomplete"}},
+        {"profile": "cte2"},
+    ):
+        hb._write_private(path, job.cfg.private, {**data, **extra})
+        with pytest.raises((OSError, ValueError, RuntimeError)):
+            _read(job, "restic-head")

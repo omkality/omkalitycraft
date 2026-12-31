@@ -205,7 +205,7 @@ def _require_commit(github: GitHub, commit: str) -> None:
 
 
 def verify_backups(github: GitHub, commit: str, proof: Path) -> Deployment:
-    """Verify all three backup profiles before recording their shared release."""
+    """Verify every included backup profile before recording the shared release."""
     installed, digests = verify_proof(commit, proof)
     _require_commit(github, installed)
     if commit != installed:
