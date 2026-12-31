@@ -174,10 +174,37 @@ class Forge120ResetAdapter:
     def _snapshot(self):
         return _snapshot(self.root, _properties(self.root), self.endpoint.port)
 
-    def invocation(self):
+    def invocation(self, *, allow_stopped=False):
+        """Return the active container generation, or a confirmed scheduled skip."""
         container, name, state = self._snapshot()
         _verify_unit(name)
-        if not state["Running"] or not _active(GAME_UNIT):
+        if (
+            allow_stopped
+            and state["Running"] is False
+            and state["Status"] == "exited"
+            and state["ExitCode"] in {0, 143}
+        ):
+            reply = systemctl(
+                "show",
+                "-p",
+                "LoadState",
+                "-p",
+                "ActiveState",
+                "-p",
+                "Result",
+                GAME_UNIT,
+            )
+            if sorted(reply.splitlines()) == [
+                "ActiveState=inactive",
+                "LoadState=loaded",
+                "Result=success",
+            ]:
+                return None
+        if (
+            not state["Running"]
+            or state["Status"] != "running"
+            or not _active(GAME_UNIT)
+        ):
             raise AdminError("CTE2 должен быть запущен через управляемую службу.")
         return container, state["StartedAt"]
 

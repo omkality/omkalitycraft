@@ -13,7 +13,7 @@ from omk.owner.admin import AdminError, OperatorConfig, _read_json, _write_priva
 from omk.owner.hourly_backup_schedule import MOSCOW, hybrid_boundaries
 from omk.shared.fs import regular
 
-HYBRID_MINUTES = {"dj2": 0, "cte2": 10, "horizon": 20}
+HYBRID_MINUTES = {"dj2": 0, "cte2": 10, "horizon": 20, "pumpkin": 25}
 
 
 def _initial_zip(config: OperatorConfig, folder: Path, cutoff: datetime) -> bool:

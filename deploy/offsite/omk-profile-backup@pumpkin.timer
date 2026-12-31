@@ -1,0 +1,9 @@
+[Unit]
+Description=OmkalityCraft half-hourly Pumpkin snapshot while the game is running
+PartOf=omk-pumpkin@pumpkin.service
+StopWhenUnneeded=yes
+
+[Timer]
+OnCalendar=*-*-* *:25,55:00 UTC
+AccuracySec=1s
+Unit=omk-profile-backup@pumpkin.service

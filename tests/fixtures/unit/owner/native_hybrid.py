@@ -1,5 +1,6 @@
 """Profile-specific capture harness with isolated roots and fake game transports."""
 
+import os
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -72,6 +73,7 @@ def native_job_fixture(tmp_path, request, monkeypatch):
     def publish(folder, snapshot, files, *, profile):
         assert profile == server and folder == job.folder / "restic"
         assert files["world/level.dat"]["bytes"] > 0
+        job.inventory = set(files)
         job.published.append((snapshot / "world/level.dat").read_bytes())
         return {
             "id": f"{len(job.published):064x}",
@@ -82,10 +84,13 @@ def native_job_fixture(tmp_path, request, monkeypatch):
         }
 
     monkeypatch.setattr(nh, "datetime", Clock)
+    job.real_identity = nh._identity
     monkeypatch.setattr(nh, "operations_clear", lambda *_: None)
     monkeypatch.setattr(nh, "_identity", lambda *_: job.identity)
     monkeypatch.setattr(nh, "game_credential", lambda *_: (endpoint, "fake"))
     monkeypatch.setattr(nh, "command", lambda e, t, text, **kw: send(text))
+    if server == "pumpkin":
+        _pumpkin(job, monkeypatch)
     monkeypatch.setattr(
         nh.horizon_console,
         "_request",
@@ -95,3 +100,20 @@ def native_job_fixture(tmp_path, request, monkeypatch):
     monkeypatch.setattr(hb, "POLICY", replace(hb.POLICY, reserve_bytes=1))
     job.run = lambda: nh.run(settings, server)
     return job
+
+
+def _pumpkin(job, monkeypatch):
+    world = job.world
+
+    def msmp(_endpoint, _secret, method, params, **kwargs):
+        job.commands.append((method, params))
+        if method == "minecraft:server/save":
+            if job.restart:
+                job.identity = "changed"
+            if not job.error:
+                before = (world / "level.dat").stat().st_mtime_ns
+                os.utime(world / "level.dat", ns=(before, before + 1_000_000_000))
+        return True
+
+    monkeypatch.setattr(nh.game_adapter, "_msmp", msmp)
+    monkeypatch.setattr(nh.pumpkin_backup, "invocation_log", lambda _: "")

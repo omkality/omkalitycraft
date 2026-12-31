@@ -1,4 +1,4 @@
-"""Collect the three systemd backup runtimes on the VPS and verify them against Git locally."""
+"""Collect scheduled backup receipts on the VPS and verify them against Git locally."""
 
 import argparse
 import hashlib
@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 PROFILES = {"dj2": 0, "cte2": 10, "horizon": 20}
+WITH_PUMPKIN = {**PROFILES, "pumpkin": 25}
 MODULES = (
     "omk.owner.hourly_backups",
     "omk.owner.native_hybrid",
@@ -30,6 +31,7 @@ MODULES = (
     "omk.backups.stopped_world_backup",
     "omk.owner.cte2_reset",
     "omk.owner.horizon_reset",
+    "omk.owner.pumpkin_backup",
     "omk.owner.operation_windows",
 )
 CONFIG = Path("/etc/omkalitycraft")
@@ -249,11 +251,12 @@ def _installed_revision(profiles: dict) -> str:
     return installed
 
 
-def collect(after: int) -> dict:
+def collect(after: int, *, include_pumpkin=False) -> dict:
     """Read systemd and private receipts without running a backup or game command."""
-    profiles = {name: _collect(name, after) for name in PROFILES}
+    expected = WITH_PUMPKIN if include_pumpkin else PROFILES
+    profiles = {name: _collect(name, after) for name in expected}
     _installed_revision(profiles)
-    for name in ("cte2", "horizon"):
+    for name in profiles.keys() - {"dj2"}:
         _require(
             profiles[name]["modules"] == profiles["dj2"]["modules"],
             f"Различаются хеши модулей DJ2 и {name}.",
@@ -296,8 +299,8 @@ def verify_proof(revision: str, proof: Path) -> tuple[str, dict[str, str]]:
         _require(
             data["schema"] == 2
             and isinstance(rows, dict)
-            and rows.keys() == PROFILES.keys(),
-            "Expected DJ2, CTE2 and Horizon",
+            and rows.keys() in (PROFILES.keys(), WITH_PUMPKIN.keys()),
+            "Expected DJ2, CTE2, Horizon and optionally Pumpkin",
         )
         _require(
             type(checked) is int
@@ -309,8 +312,8 @@ def verify_proof(revision: str, proof: Path) -> tuple[str, dict[str, str]]:
         installed = _installed_revision(rows)
         expected = _expected(installed)
         hashes = {}
-        for profile, offset in PROFILES.items():
-            row = rows[profile]
+        for profile, row in rows.items():
+            offset = WITH_PUMPKIN[profile]
             _require(
                 row["modules"] == expected,
                 f"Нарушена целостность модулей {profile} относительно установленного коммита.",
@@ -354,13 +357,14 @@ def verify_proof(revision: str, proof: Path) -> tuple[str, dict[str, str]]:
 def main() -> None:
     """Emit a private proof on the VPS only after successful scheduled snapshots."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--include-pumpkin", action="store_true")
     parser.add_argument(
         "--after", required=True, type=int, help="Unix time of activation on the VPS"
     )
     args = parser.parse_args()
     try:
         _require(0 < args.after <= time.time(), "Invalid activation time")
-        result = collect(args.after)
+        result = collect(args.after, include_pumpkin=args.include_pumpkin)
     except _CheckFailed as error:
         parser.exit(1, f"Проверка служб не пройдена. {error}\n")
     except (

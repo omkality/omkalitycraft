@@ -176,9 +176,9 @@ def _simple_backups(config, server):
 
 def _backup_status(config, server):
     endpoint = config.game_consoles.get(server)
-    if (
-        server in ("cte2", "horizon")
-        and (config.private / "hourly-backups" / server / "hybrid.json").is_file()
+    folder = config.private / "hourly-backups" / server
+    if server in ("cte2", "horizon", "pumpkin") and any(
+        (folder / name).is_file() for name in ("hybrid.json", "run.json")
     ):
         from omk.owner.hourly_backups import overview  # noqa: PLC0415
 

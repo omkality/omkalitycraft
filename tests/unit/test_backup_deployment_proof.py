@@ -235,3 +235,19 @@ def test_all_profiles_must_be_fresh_and_verifiable(tmp_path, monkeypatch, fault)
         )
     with pytest.raises(ValueError):
         check.verify_proof(SHA, proof)
+
+
+def test_pumpkin_report_requires_its_own_scheduled_slot(tmp_path, monkeypatch):
+    data = _proof()
+    row = data["profiles"]["pumpkin"] = data["profiles"]["horizon"].copy()
+    file = _installed(tmp_path, monkeypatch, data)
+    with pytest.raises(ValueError):
+        check.verify_proof(SHA, file)
+    for name in ("slot", "completed"):
+        row[name] += 300
+    for name in ("trigger", "start", "exit"):
+        row[name] += 300_000_000
+    data["checked"] += 300
+    file = _installed(tmp_path, monkeypatch, data)
+    monkeypatch.setattr(check.time, "time", lambda: data["checked"] + 1)
+    assert set(check.verify_proof(SHA, file)[1]) == set(check.WITH_PUMPKIN)

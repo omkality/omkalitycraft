@@ -8,7 +8,11 @@ import pytest
 from omk.backups import dj2_restic as dj
 from omk.backups.backup_store import _lock
 from omk.backups.offsite_process import OffsiteError
-from tests.fixtures.unit.backups.dj2_restic import dj2_repository
+from tests.fixtures.unit.backups.dj2_restic import (
+    UTILITIES,
+    dj2_repository,
+    pumpkin_files,
+)
 
 __all__ = ["dj2_repository"]
 
@@ -496,7 +500,67 @@ def test_initial_correction_requires_matching_clean_repo(dj2_repository, reason)
 def test_profile_switch_refused_even_before_first_snapshot(dj2_repository):
     lab = dj2_repository
     assert dj.initialize(lab.folder, profile="horizon")["profile"] == "horizon"
-    for other in ("cte2", "dj2", "other"):
+    for other in ("cte2", "dj2", "pumpkin", "other"):
         with pytest.raises(ValueError):
             dj.initialize(lab.folder, profile=other)
     assert "backup" not in lab.calls and "forget" not in lab.calls
+
+
+@pytest.mark.parametrize(
+    "names", [(), ("homes.json",), ("claims.json",), ("homes.json", "claims.json")]
+)
+def test_pumpkin_verified_world_and_optional_plugin_state(dj2_repository, names):
+    lab = dj2_repository
+    files = pumpkin_files(lab, names)
+    row = dj.publish(lab.folder, lab.source, files, profile="pumpkin")
+    sid = row["id"]
+    assert row["mirror_ready"] and lab.generation == [sid]
+    target = lab.root / "manual"
+    dj.restore(lab.folder, sid, target, profile="pumpkin")
+    assert (target / "world/level.dat").read_bytes() == lab.actual
+    for name in names:
+        assert (target / UTILITIES / name).read_bytes() == name.encode()
+    if names:
+        lab.images[sid][f"{UTILITIES}/{names[0]}"] = b"changed"
+        with pytest.raises(ValueError, match="differs"):
+            dj.restore(lab.folder, sid, lab.root / "changed", profile="pumpkin")
+        assert not (lab.root / "changed").exists()
+
+
+@pytest.mark.parametrize("profile", ["cte2", "horizon"])
+def test_plugin_state_is_exclusive_to_pumpkin(dj2_repository, profile):
+    lab = dj2_repository
+    files = pumpkin_files(lab, ["homes.json"])
+    with pytest.raises(ValueError):
+        dj.publish(lab.folder, lab.source, files, profile=profile)
+    assert not lab.calls
+
+
+@pytest.mark.parametrize("case", ["unlisted", "unexpected", "symlink", "oversize"])
+def test_pumpkin_rejects_unexpected_or_linked_state_before_backup(dj2_repository, case):
+    lab = dj2_repository
+    files = pumpkin_files(lab, ["claims.json"])
+    data = lab.source / UTILITIES
+    if case == "unlisted":
+        del files[f"{UTILITIES}/claims.json"]
+    if case == "unexpected":
+        (data / "token.json").write_bytes(b"other")
+    if case == "symlink":
+        data.rename(lab.root / "linked")
+        data.symlink_to(lab.root / "linked")
+    if case == "oversize":
+        with (data / "claims.json").open("wb") as stream:
+            stream.truncate(16 * 1024**2 + 1)
+    with pytest.raises(ValueError):
+        dj.publish(lab.folder, lab.source, files, profile="pumpkin")
+    assert not lab.calls
+
+
+def test_pumpkin_refuses_foreign_snapshot_roots(dj2_repository):
+    lab = dj2_repository
+    files = pumpkin_files(lab, ["homes.json"])
+    sid = dj.publish(lab.folder, lab.source, files, profile="pumpkin")["id"]
+    lab.snapshots[sid]["paths"][0] = str(lab.root / "other/plugins")
+    with pytest.raises(ValueError, match="Unexpected snapshot"):
+        dj.publish(lab.folder, lab.source, files, profile="pumpkin")
+    assert lab.calls.count("backup") == 1 and "forget" not in lab.calls

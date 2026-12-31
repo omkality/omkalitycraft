@@ -34,8 +34,8 @@ OPTIONS = {"max_expanded_bytes": 16 * GIB, "path_policy": "linux-server"}
 RETENTION = 13
 MAX_RETENTION = 673
 CHECK_INTERVAL = 12
-WORLDS = {"dj2": WORLD, "cte2": "world", "horizon": "world"}
-TAG = re.compile(r"omk-(?:dj2|cte2|horizon)-([a-f0-9]{64})-[a-f0-9]{32}")
+WORLDS = {"dj2": WORLD, "cte2": "world", "horizon": "world", "pumpkin": "world"}
+TAG = re.compile(r"omk-(?:dj2|cte2|horizon|pumpkin)-([a-f0-9]{64})-[a-f0-9]{32}")
 
 
 def _world(profile):
@@ -46,6 +46,43 @@ def _world(profile):
 def _require(ok, reason):
     if not ok:
         raise ValueError(reason)
+
+
+def _valid_roots(paths, profile):
+    names = sorted(path.name for path in paths)
+    return len({path.parent for path in paths}) == 1 and (
+        names == [_world(profile)]
+        or (profile == "pumpkin" and names == ["plugins", "world"])
+    )
+
+
+def _utilities(root, profile):
+    # Only a staged or restored Pumpkin tree may contain a second root.
+    paths = list(root.iterdir())
+    _require(
+        _valid_roots(paths, profile)
+        and all(not p.is_symlink() and p.is_dir() for p in paths),
+        "Expected a staged world for this profile",
+    )
+    if len(paths) == 1:
+        return {}
+    folder = root / "plugins"
+    for child in ("data", "omkality-utilities"):
+        _require(list(folder.iterdir()) == [folder / child], "Unexpected plugin tree")
+        folder /= child
+        _require(not folder.is_symlink() and folder.is_dir(), "Linked plugin data")
+    files = {}
+    for path in folder.iterdir():
+        _require(path.name in {"homes.json", "claims.json"}, "Unexpected plugin file")
+        size = regular_file(path)
+        _require(size <= 16 * 1024**2, "Pumpkin utilities file too large")
+        with path.open("rb") as stream:
+            files[path.relative_to(root).as_posix()] = {
+                "bytes": size,
+                "sha256": hashlib.file_digest(stream, "sha256").hexdigest(),
+            }
+    _require(files, "Empty plugin tree")
+    return files
 
 
 def _private(path):
@@ -220,8 +257,7 @@ class _Repo:
                 and sid not in result
                 and row["hostname"] == f"omk-{self.profile}"
                 and self.valid_tag(tag)
-                and len(row["paths"]) == 1
-                and Path(row["paths"][0]).name == _world(self.profile),
+                and _valid_roots([Path(p) for p in row["paths"]], self.profile),
                 "Unexpected snapshot in dedicated DJ2 repository",
             )
             result[sid] = tag
@@ -321,8 +357,11 @@ class _Repo:
     def verify(self, sid, expected, target):
         self.cli("restore", sid, "--target", str(target))
         world = _world(self.profile)
-        _require(list(target.iterdir()) == [target / world], "Unexpected restore root")
+        utilities = _utilities(target, self.profile)
         files = inventory(target / world, world_name=world, **OPTIONS)
+        if utilities:
+            files.update(utilities)
+            validate_inventory(files, **OPTIONS)
         _require(_digest(files) == expected, "DJ2 restore differs from captured files")
         return sum(v["bytes"] for v in files.values())
 
@@ -443,17 +482,18 @@ def _mirror(folder, kept):
 
 
 def publish(folder: Path, source: Path, files: dict, *, profile="dj2") -> dict:
-    """Verify one DJ2 capture and rotate only above the confirmed retention limit."""
+    """Verify a profile capture and rotate only above the confirmed retention limit."""
     world = _world(profile)
     validate_inventory(files, **OPTIONS)
     _private(source)
+    utilities = _utilities(source, profile)
     _require(
-        list(source.iterdir()) == [source / world]
-        and not (source / world).is_symlink()
-        and world + "/level.dat" in files
-        and all(k.startswith(world + "/") for k in files),
-        "Expected a staged DJ2 capture",
+        world + "/level.dat" in files
+        and {k: v for k, v in files.items() if not k.startswith(world + "/")}
+        == utilities,
+        "Unexpected files in staged world",
     )
+    sources = (world, "plugins") if utilities else (world,)
     size = sum(v["bytes"] for v in files.values())
     digest = _digest(files)
     with _locked(folder, profile) as repo:
@@ -480,7 +520,7 @@ def publish(folder: Path, source: Path, files: dict, *, profile="dj2") -> dict:
                 f"omk-{profile}",
                 "--tag",
                 tag,
-                world,
+                *sources,
                 cwd=source,
             )
         )
