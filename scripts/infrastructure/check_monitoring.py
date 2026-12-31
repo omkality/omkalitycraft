@@ -112,7 +112,51 @@ def service_labels(query, parent):
     return labels
 
 
-def exercise_runtime(compose, query, wait, target_is, start_game, parent):
+def _console_sample(folder, service, tps, offset=0):
+    pending = folder / f"{service}.tmp"
+    pending.write_text(
+        f"omk_console,service={service} tps={tps},sampled_seconds={int(time.time()) + offset}\n",
+        encoding="ascii",
+    )
+    pending.chmod(0o644)
+    pending.replace(folder / f"{service}.lp")
+
+
+def _console_tps(query, at=None):
+    rows = query('omk_game_tps{job="host"}', at)
+    values = {row["metric"]["service"]: float(row["value"][1]) for row in rows}
+    assert len(rows) == len(values)
+    return values
+
+
+def _exercise_tps(query, wait, samples):
+    print("Monitoring smoke: shared TPS including genuine zero", flush=True)
+    wait(
+        lambda: (
+            len(rows := query('omk_game_tps{job="dj2"}')) == 1
+            and rows[0]["value"][1] == "0"
+        )
+    )
+    fresh = {"cte2": 0.0, "horizon": 17.5, "pumpkin": 20.0}
+    for service, tps in fresh.items():
+        _console_sample(samples, service, tps)
+    wait(lambda: _console_tps(query) == fresh)
+    at = time.time()
+    hosts = query("count by (host) (omk_game_tps)", at)
+    assert len(hosts) == 1 and hosts[0]["metric"].get("host")
+    assert int(hosts[0]["value"][1]) == 4
+    assert _console_tps(query, at) == fresh
+    print("Monitoring smoke: stale and future files leave gaps", flush=True)
+    _console_sample(samples, "cte2", 7.0, offset=-120)
+    _console_sample(samples, "pumpkin", 8.0, offset=120)
+    _console_sample(samples, "horizon", 19.5)
+    wait(lambda: _console_tps(query) == {"horizon": 19.5})
+    return at, fresh
+
+
+def exercise_runtime(compose, query, wait, target_is, start_game, parent, samples):
+    samples.mkdir()
+    samples.chmod(0o755)
     compose("up", "-d", "--build", "--wait", "--wait-timeout", "90")
     check_health_policy(compose)
     print("Monitoring smoke: host metrics", flush=True)
@@ -136,27 +180,32 @@ def exercise_runtime(compose, query, wait, target_is, start_game, parent):
         assert query("mc_dimension_chunks_loaded") == []
         wait(
             lambda: (
-                bool(rows := query("omk_game_online")) and rows[0]["value"][1] == "2"
+                len(rows := query("omk_game_online")) == 1
+                and rows[0]["value"][1] == "2"
             )
         )
         wait(lambda: service_labels(query, parent))
         binding = service_labels(query, parent)
         assert binding
-        at = time.time()
+        at, fresh = _exercise_tps(query, wait, samples)
         before = query("mem_total", at)
         assert before and float(before[0]["value"][1]) > 0
         compose("up", "-d", "--no-deps", "--force-recreate", "prometheus")
         print("Monitoring smoke: historical sample after recreate", flush=True)
         wait(lambda: query("mem_total", at) == before)
+        assert _console_tps(query, at) == fresh
         compose("stop", "agent")
         print("Monitoring smoke: stopped source", flush=True)
         wait(lambda: target_is("host", "0"))
         # Raw/recording history can survive restart before the next good scrape.
         wait(lambda: query("mem_total and on(job,instance) (up == 1)") == [])
+        wait(lambda: not _console_tps(query))
         compose("up", "-d", "--wait", "--wait-timeout", "90")
         check_health_policy(compose)
         print("Monitoring smoke: recovered source", flush=True)
         wait(lambda: bool(query("mem_total")))
+        _console_sample(samples, "cte2", 18.0)
+        wait(lambda: _console_tps(query) == {"cte2": 18.0})
     print("Monitoring smoke: no game or service sample between containers", flush=True)
     wait(lambda: target_is("dj2", "0"))
     wait(lambda: query("omk_game_online") == [])
@@ -237,12 +286,14 @@ def check_runtime(source, subnets):
     network = project + "-game"
     game_subnet, metrics_subnet, admin_subnet = subnets or (None, None, None)
     overlay = runtime_overlay(source.parent, metrics_subnet, admin_subnet)
+    samples = source.parent / "console-tps"
     origin = None
     environment = {
         **os.environ,
         "OMK_METRICS_CONFIG": str(source),
         "OMK_METRICS_GAME_NETWORK": network,
         "OMK_METRICS_INTERVAL_SECONDS": "5",
+        "OMK_METRICS_CONSOLE_TPS_DIR": str(samples),
         "OMK_METRICS_HEALTH_SECONDS": "2",
         "OMK_METRICS_HEALTH_TIMEOUT_SECONDS": "1",
         "OMK_METRICS_HEALTH_RETRIES": "1",
@@ -254,6 +305,8 @@ def check_runtime(source, subnets):
         project,
         "-f",
         str(ROOT / "deploy/metrics/compose.yaml"),
+        "-f",
+        str(ROOT / "deploy/metrics/compose.console-tps.yaml"),
         "-f",
         str(overlay),
     ]
@@ -317,6 +370,7 @@ def check_runtime(source, subnets):
             target_is,
             lambda: mock_game(network, project, parent),
             parent,
+            samples,
         )
     except Exception as error:
         raise RuntimeError(runtime_error(error, compose, opener, origin)) from error
