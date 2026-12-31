@@ -126,6 +126,48 @@ sudo systemctl daemon-reload
 
 ## Таймеры TPS
 
+Общий источник [истории TPS](../docs/RESOURCE_HISTORY.md#история-tps-игровых-серверов)
+для панели и Telegram — Prometheus. Для перехода сохраните исходную
+конфигурацию, старую версию панели и два файла из тома конфигурации
+мониторинга (`telegraf.conf`, `rules.json`). Не удаляйте том с историей.
+Проверьте на стенде командой `uv run python -m scripts.check_monitoring`.
+
+### Подключение замеров к Telegraf
+
+В приватном env укажите `OMK_METRICS_INTERVAL_SECONDS=5`. Задайте
+`METRICS_PROJECT` и `METRICS_ENV` по действующему проекту Compose.
+Каталог последних замеров принадлежит root, группе Telegraf доступно
+только чтение. В него не должны попадать конфигурации и данные игроков.
+Из корня репозитория выполните команды для уже работающего мониторинга.
+Сохраните все ранее подключённые дополнения Compose, включая
+`compose.bounded.yaml`, если оно используется.
+
+```bash
+set -eu
+sudo install -d -o root -g 10001 -m 0750 /var/lib/omk-console-tps
+metrics() {
+    sudo docker compose -p "$METRICS_PROJECT" --env-file "$METRICS_ENV" \
+        -f deploy/metrics/compose.yaml -f deploy/metrics/compose.console-tps.yaml "$@"
+}
+metrics config --quiet
+metrics run --rm --build --no-deps configure
+metrics exec -T prometheus promtool check config /etc/omk-metrics/prometheus.json
+metrics up --no-deps --wait -d agent
+metrics kill -s SIGHUP prometheus
+```
+
+Для будущих запусков используйте тот же набор файлов Compose. Проверьте
+`prometheus_config_last_reload_successful == 1` и доступность целей
+`up{job="host"}`, `up{job="dj2"}`. Обновите общий код владельца
+для `console_tps_samples` и `owner_tps_history` из одной ревизии.
+Проверьте `omk_game_tps` по меткам `host` и `service` и графики работающих
+игр в панели. После остановки опросов значение устареет за 30 секунд
+с момента замера. Старые JSON не импортируются и остаются на диске.
+Для отката верните прежний код, конфигурацию и набор файлов Compose,
+обновите только агент и перечитайте правила Prometheus через SIGHUP.
+
+### Связь с игровыми службами
+
 Службы CTE2, Horizon и Pumpkin запускают свой таймер вместе с игрой.
 При остановке игры systemd останавливает таймер и отменяет текущий замер.
 У одноразового сборщика штатной отменой считается сигнал SIGTERM.
