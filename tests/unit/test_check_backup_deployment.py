@@ -275,3 +275,15 @@ def test_systemd_timer_must_target_the_checked_unit(monkeypatch, target):
             check._timer_run("omk-profile-backup@cte2.service")
     else:
         assert check._timer_run(target) == {"trigger": 10, "start": 12, "exit": 14}
+
+
+def test_fourth_timer_requires_its_own_success(monkeypatch):
+    def collect_one(profile, after):
+        if profile == "pumpkin":
+            raise ValueError("No matching live receipt")
+        return {"revision": "a" * 40, "modules": {}}
+
+    monkeypatch.setattr(check, "_collect", collect_one)
+    assert set(check.collect(123)["profiles"]) == set(check.PROFILES)
+    with pytest.raises(ValueError, match="live receipt"):
+        check.collect(123, include_pumpkin=True)

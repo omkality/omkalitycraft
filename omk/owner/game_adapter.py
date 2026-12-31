@@ -10,6 +10,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 from omk.labs.recovery.recovery_console import (
+    BACKUP_CHAT,
     ConsoleConfig,
     ConsoleError,
     online_players,
@@ -85,6 +86,21 @@ def _msmp(endpoint: ConsoleConfig, secret: str, method: str, params=None, *, tim
     except OSError, ValueError, WebSocketException:
         pass
     raise ConsoleError("Pumpkin management operation did not return a valid result")
+
+
+def pumpkin_backup_notice(endpoint, secret, state):
+    """Request a public backup announcement through the local management API."""
+    message = BACKUP_CHAT[state].removeprefix("say ")
+    if (
+        _msmp(
+            endpoint,
+            secret,
+            "minecraft:server/system_message",
+            [{"message": {"literal": message}, "overlay": False}],
+        )
+        is not True
+    ):
+        raise ConsoleError("Pumpkin did not confirm the backup announcement")
 
 
 def _players(rows, id_key="id") -> dict[str, str]:

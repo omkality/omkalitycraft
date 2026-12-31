@@ -50,6 +50,7 @@ def dj2_repository(tmp_path, monkeypatch):
         world=world,
         calls=[],
         snapshots={},
+        images={},
         fail=None,
         actual=b"synthetic level",
         last=0,
@@ -99,11 +100,19 @@ def dj2_repository(tmp_path, monkeypatch):
             lab.last += 1
             sid = f"{lab.last:064x}"
             assert args[0] == "--force" and kwargs["directory"] == source
+            roots = [source / name for name in args[args.index("--tag") + 2 :]]
+            image = {
+                path.relative_to(source).as_posix(): path.read_bytes()
+                for tree in roots
+                for path in tree.rglob("*")
+                if path.is_file()
+            }
+            lab.images[sid] = image
             lab.snapshots[sid] = {
                 "id": sid,
                 "tags": [args[args.index("--tag") + 1]],
-                "hostname": dj.HOST,
-                "paths": [str(world)],
+                "hostname": args[args.index("--host") + 1],
+                "paths": sorted(str(path) for path in roots),
             }
             if lab.fail == "partial":
                 raise OffsiteError("exit 3")
@@ -111,14 +120,17 @@ def dj2_repository(tmp_path, monkeypatch):
                 {
                     "message_type": "summary",
                     "snapshot_id": sid,
-                    "total_bytes_processed": len(b"synthetic level"),
-                    "total_files_processed": 1,
+                    "total_bytes_processed": sum(map(len, image.values())),
+                    "total_files_processed": len(image),
                 }
             ).encode()
         if op == "restore":
-            dest = Path(args[2]) / dj.WORLD
-            dest.mkdir()
-            (dest / "level.dat").write_bytes(lab.actual)
+            for name, data in lab.images[args[0]].items():
+                dest = Path(args[2]) / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(
+                    lab.actual if name == dj.WORLD + "/level.dat" else data
+                )
         if op == "forget":
             for item in args:
                 del lab.snapshots[item]
@@ -130,3 +142,23 @@ def dj2_repository(tmp_path, monkeypatch):
 
     monkeypatch.setattr(dj, "bounded", invoke)
     return lab
+
+
+UTILITIES = "plugins/data/omkality-utilities"
+
+
+def pumpkin_files(lab, names):
+    """Create an independent Pumpkin capture with the requested utility files."""
+    world = lab.world.rename(lab.source / "world")
+    files = dj.inventory(world, world_name="world", **dj.OPTIONS)
+    for name in names:
+        relative = f"{UTILITIES}/{name}"
+        path = lab.source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = name.encode()
+        path.write_bytes(data)
+        files[relative] = {
+            "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+    return files

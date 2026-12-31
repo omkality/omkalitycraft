@@ -89,8 +89,15 @@ class HorizonResetAdapter:
             for index, (key, title) in DIMENSIONS.items()
         }
 
-    def invocation(self):
+    def invocation(self, *, allow_stopped=False):
+        """Identify the running service, optionally accepting a clean stop."""
         state = _state(self.service, self.root)
+        if (
+            allow_stopped
+            and state["ActiveState"] == "inactive"
+            and state["Result"] == "success"
+        ):
+            return None
         invocation = state["InvocationID"]
         if state["ActiveState"] != "active" or not re.fullmatch(
             r"[a-f0-9]{32}", invocation
