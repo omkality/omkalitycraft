@@ -47,7 +47,7 @@ def test_startup_progress_follows_the_client_without_timing_assumptions():
         "[jei]: Starting JEI...",
         "[jei]: Building ingredient filter...",
         "[jei]: Starting JEI took 30.12 s",
-        "[Universal Tweaks]: The game loaded in approximately 254.564 seconds",
+        "[VintageFix]: Game launch took 254.564 seconds",
     ]
     assert len(messages) == len(STAGES)
     for step, message in enumerate(messages, 1):
@@ -73,6 +73,7 @@ def test_no_chat_audio_or_unrelated_fatal_log_can_dismiss_the_display():
         PREFIX
         + "[net.minecraft.client.Minecraft]: [CHAT] [VintageFix]: Game launch took 2 seconds",
         "[12:34:56] [Server thread/INFO] [jei]: Starting JEI...",
+        PREFIX + "[Universal Tweaks]: The game loaded in approximately 254.564 seconds",
         "Unrelated output [redacted] [jei]: Starting JEI...",
     ]:
         startup.observe(line)

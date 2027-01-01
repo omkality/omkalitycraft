@@ -10,6 +10,7 @@ from launcher.controller import InstallationResult
 from launcher.game import GameProcess
 from launcher.pack.dj2_startup import Dj2Startup
 from launcher.ui import game_loading
+from launcher.ui.macos_game_window import GameFrame
 from tests.fixtures.ui.catalog.game_launch import game_launch_window
 
 __all__ = ["game_launch_window"]
@@ -23,8 +24,8 @@ def test_loading_follows_game_only_and_cleans_up(
     process = Mock(pid=1234)
     process.poll.return_value = None
     game = GameProcess(process, tmp_path / "log", tmp_path, startup=Dj2Startup())
-    frame = Mock(return_value=QRect(0, 33, 1512, 862))
-    monkeypatch.setattr(game_loading, "front_game_rect", frame)
+    frame = Mock(return_value=GameFrame(QRect(0, 61, 1512, 834)))
+    monkeypatch.setattr(game_loading, "front_game_frame", frame)
     result = InstallationResult(SimpleNamespace(version="2.23.4"), tmp_path, game)
     window.installation.completed.emit("dj2", result)
     indicator = window._game_loading
@@ -41,11 +42,14 @@ def test_loading_follows_game_only_and_cleans_up(
     indicator._sync()
     assert indicator.isHidden() and not indicator._animation.isActive()
     game.observe("[00:00:01] [Client thread/INFO] [jei]: Starting JEI...")
-    frame.return_value = QRect(0, 32, 490, 300)
+    change = Mock()
+    monkeypatch.setattr(game_loading, "follow_exclusive_display", change)
+    frame.return_value = GameFrame(QRect(0, 32, 490, 272), True)
     indicator._sync()
     assert (
         indicator.isVisible() and indicator.width() <= 490 and indicator.height() <= 272
     )
+    change.assert_called_once_with(int(indicator.winId()), True)
     assert indicator._stage == game.startup.stage > 0
     if finish == "menu":
         game.observe(
@@ -66,13 +70,17 @@ def test_loading_follows_game_only_and_cleans_up(
 
 def _check_animation(indicator, monkeypatch):
     assert indicator._animation.isActive() and indicator._animation.interval() <= 17
-    assert not indicator.grab().isNull()
+    frame = indicator.grab().toImage()
+    assert indicator.width() == 1512 and indicator.height() == 834
+    assert frame.pixelColor(8, 8).name() == "#000000"
+    assert frame.pixelColor(frame.width() - 9, frame.height() - 9).name() == "#000000"
     dirty = []
     with monkeypatch.context() as patch:
         patch.setattr(indicator, "update", lambda *args: dirty.append(QRect(*args)))
         indicator._animate()
-        assert any(rect.contains(350, 115) for rect in dirty)
-        assert any(rect.contains(350, 329) for rect in dirty)
+        icon, bar = dirty
+        assert icon.contains(indicator.width() // 2, indicator.height() // 2 - 95)
+        assert bar.contains(indicator.width() // 2, indicator.height() // 2 + 119)
     now = indicator._start
     with monkeypatch.context() as patch:
         patch.setattr(game_loading, "time", SimpleNamespace(monotonic=lambda: now))

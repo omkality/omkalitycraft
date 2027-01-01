@@ -24,9 +24,9 @@ _MILESTONES = (
 )
 STAGES: tuple[str, ...] = ("Запускаем игру", *(label for _, label in _MILESTONES))
 
+# Universal Tweaks logs completion while the client is still clearing the window.
 # Mouse Tweaks logs FATAL on successful startup. Match explicit exit messages only.
 _FINISHED = (
-    "[Universal Tweaks]: The game loaded in approximately ",
     "[Ender's Modpack Tweaks]: Startup took:",
     "[VintageFix]: Game launch took ",
     "[net.minecraft.client.multiplayer.GuiConnecting]: Connecting to ",

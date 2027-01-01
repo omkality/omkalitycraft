@@ -5,13 +5,21 @@ import time
 from typing import override
 
 from PySide6.QtCore import QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPixmap, QRadialGradient
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QPainter,
+    QPaintEvent,
+    QPixmap,
+    QRadialGradient,
+    QTransform,
+)
 from PySide6.QtWidgets import QWidget
 
 from launcher.game import GameProcess
 from launcher.pack.dj2_startup import STAGES
 from launcher.paths import DJ2_GAME_ICON
-from launcher.ui.macos_game_window import front_game_rect
+from launcher.ui.macos_game_window import follow_exclusive_display, front_game_frame
 
 _WIDTH, _HEIGHT = 700, 420
 # A changed game log must never leave the indicator over the menu indefinitely.
@@ -40,6 +48,7 @@ class GameLoading(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
+        self._exclusive = False
         self._icon = QPixmap(str(DJ2_GAME_ICON))
         self._game = game
         self._start = time.monotonic()
@@ -71,43 +80,44 @@ class GameLoading(QWidget):
         if stage >= len(STAGES):
             self.stop()
             return
-        rect = front_game_rect(self._game.process.pid)
-        if not rect or rect.width() < 320 or rect.height() < 240:
+        frame = front_game_frame(self._game.process.pid)
+        if not frame or frame.content.width() < 320 or frame.content.height() < 200:
             self._animation.stop()
             self.hide()
             return
-        # Keep the title bar accessible. Cocoa and Qt both use points on Retina.
-        frame = rect.adjusted(0, 28, 0, 0)
-        scale = min(1.0, frame.width() / _WIDTH, frame.height() / _HEIGHT)
-        target = QRect(0, 0, int(_WIDTH * scale), int(_HEIGHT * scale))
-        target.moveCenter(frame.center())
-        if self.geometry() != target:
-            self.setGeometry(target)
-        if not self.isVisible():
+        if self.geometry() != frame.content:
+            self.setGeometry(frame.content)
+        show = not self.isVisible()
+        if show:
             self.show()
             self._animation.start(16)
+        if self._exclusive != frame.exclusive or (show and frame.exclusive):
+            follow_exclusive_display(int(self.winId()), frame.exclusive)
+            self._exclusive = frame.exclusive
         seconds = int(time.monotonic() - self._start)
         if (self._stage, self._seconds) != (stage, seconds):
             self._stage, self._seconds = stage, seconds
             self.update()
 
-    def _animate(self) -> None:
-        # Paint the block and the pulsing stage together without querying Cocoa per frame.
-        scale = self.width() / _WIDTH
-        self.update(
-            int(304 * scale), int(60 * scale), round(92 * scale), round(116 * scale)
-        )
+    def _layout(self) -> QTransform:
+        scale = min(1.0, self.width() / _WIDTH, self.height() / _HEIGHT)
+        x = (self.width() - _WIDTH * scale) / 2
+        y = (self.height() - _HEIGHT * scale) / 2
+        return QTransform.fromTranslate(x, y).scale(scale, scale)
 
-        self.update(
-            int(142 * scale), int(323 * scale), round(416 * scale), round(12 * scale)
-        )
+    def _animate(self) -> None:
+        # Keep both animated areas on the same clock. Do not query Cocoa per frame.
+        layout = self._layout()
+        self.update(layout.mapRect(QRect(304, 60, 92, 116)))
+        self.update(layout.mapRect(QRect(142, 323, 416, 12)))
 
     @override
     def paintEvent(self, event: QPaintEvent) -> None:
         elapsed = time.monotonic() - self._start
         with QPainter(self) as painter:
-            painter.setWindow(0, 0, _WIDTH, _HEIGHT)
-            painter.fillRect(QRect(0, 0, _WIDTH, _HEIGHT), Qt.GlobalColor.black)
+            # Minecraft changes its clear color midway through startup.
+            painter.fillRect(self.rect(), Qt.GlobalColor.black)
+            painter.setWorldTransform(self._layout())
             glow = QRadialGradient(350, 179, 172)
             glow.setColorAt(0, QColor("#17293c"))
             glow.setColorAt(0.65, QColor("#050a10"))
