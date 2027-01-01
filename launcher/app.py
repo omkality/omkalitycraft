@@ -58,6 +58,7 @@ from launcher.skins import MAX_SKIN_BYTES, SkinError, decode_skin
 from launcher.storage import FileSessionStore
 from launcher.tasks import Task
 from launcher.ui.crash_dialog import CrashDialog
+from launcher.ui.game_loading import GameLoading
 from launcher.ui.macos_dock import set_launcher_dock_visible
 from launcher.ui.nickname import NicknameField
 from launcher.ui.privacy import PrivacyDialog
@@ -229,6 +230,7 @@ class LauncherWindow(QMainWindow):
         self.installation: InstallController | None = None
         self.game: GameProcess | None = None
         self.game_pack: str | None = None
+        self._game_loading: GameLoading | None = None
         self.discord_presence = (
             DiscordPresence(self, discord_application_id, VERSION)
             if discord_application_id
@@ -540,6 +542,8 @@ class LauncherWindow(QMainWindow):
                 self.discord_presence.start(pid, lambda: game.presence.activity(pid))
             self.game_timer.start()
             self._hide_for_game()
+            if game.startup is not None:
+                self._game_loading = GameLoading(self, game)
         if self._close_after_install:
             self.close()
 
@@ -567,6 +571,10 @@ class LauncherWindow(QMainWindow):
             # AppKit can refuse the initial change during an activation transition.
             set_launcher_dock_visible(False)
             return
+        if self._game_loading is not None:
+            self._game_loading.stop()
+            self._game_loading.deleteLater()
+            self._game_loading = None
         if self.discord_presence is not None:
             self.discord_presence.stop()
         if not game.diagnostics_done.is_set():

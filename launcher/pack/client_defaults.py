@@ -115,24 +115,35 @@ def _replace(folder: Path, filename: str, data: bytes) -> None:
     atomic_write(path, data)
 
 
-def _macos_fullscreen(release: Release, folder: Path) -> None:
-    # FullscreenWindowed 1.6.0 calls LWJGL 2 setResizable on the client
-    # thread after window creation. AppKit aborts the process. Leave F11
-    # and options.txt's fullscreen preference to Minecraft on macOS.
-    if not (
-        release.platform.startswith("macos-")
+def _needs_macos_window_fix(release: Release) -> bool:
+    return (
+        release.pack_id == "dj2"
+        and release.platform.startswith("macos-")
         and release.minecraft == "1.12.2"
         and any(
             item.path == "mods/FullscreenWindowed-1.12-1.6.0-1.jar"
             for item in release.files
         )
-    ):
-        return
+    )
+
+
+def disables_forge_splash(release: Release) -> bool:
+    """Return whether the launcher disables Forge's loading screen for this pack."""
+    return _needs_macos_window_fix(release) and any(
+        item.path == "config/splash.properties" for item in release.files
+    )
+
+
+def _macos_fullscreen(release: Release, folder: Path) -> None:
     # Forge's shared splash context breaks Retina scaling in fullscreen.
     # Apply the override after the installer has checked the signed template.
-    if any(item.path == "config/splash.properties" for item in release.files):
+    if disables_forge_splash(release):
         _disable_forge_splash(folder)
-    _disable_borderless(folder)
+    # FullscreenWindowed 1.6.0 calls LWJGL 2 setResizable on the client
+    # thread after window creation. AppKit aborts the process. Leave F11
+    # and options.txt's fullscreen preference to Minecraft on macOS.
+    if _needs_macos_window_fix(release):
+        _disable_borderless(folder)
 
 
 def _disable_forge_splash(folder: Path) -> None:
