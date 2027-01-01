@@ -91,6 +91,9 @@ def _stage_macos_app(dist: Path, bundle: Path, platform: str, version: str) -> N
         CFBundleShortVersionString=Version(version).base_version,
         CFBundleVersion=Version(version).base_version,
         OmkalityCraftVersion=version,
+        # A Finder reopen can otherwise give the PyInstaller parent a Dock tile.
+        # Only the Qt child promotes itself after acquiring the launcher lock.
+        LSUIElement=True,
     )
     plist.write_bytes(plistlib.dumps(info))
     executable = bundle / bundle_entrypoint(platform)

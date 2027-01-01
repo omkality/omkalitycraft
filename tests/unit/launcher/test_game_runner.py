@@ -160,6 +160,60 @@ def test_mac_duplicate_game_with_an_application_name_is_detected(tmp_path, monke
         runner.ensure_stopped(release)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="macOS requires POSIX symlinks")
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_dj2_mac_dock_name_lives_until_the_game_exits(tmp_path, monkeypatch, exit_code):
+    folder, release, session = fixture(tmp_path)
+    release = replace(
+        release, pack_id="dj2", platform="macos-arm64", version="2.23.4-omk.18"
+    )
+    runner = GameRunner(tmp_path)
+    title = "OmkalityCraft · Divine Journey 2 · 2.23.4"
+    java = folder / "runtime/bin/java"
+    java.parent.mkdir(parents=True)
+    java.touch()
+    popen = subprocess.Popen
+
+    def spawn(command, *args, **kwargs):
+        assert f"-Xdock:name={title}" in command
+        alias = Path(command[0])
+        assert alias.name == title
+        assert alias.parent.parent == tmp_path / "userdata/tmp"
+        assert alias.is_symlink() and alias.resolve() == java
+        return popen(
+            [
+                sys.executable,
+                "-c",
+                "import os,sys; sys.exit(int(sys.argv[2]) if os.path.islink(sys.argv[1]) else 2)",
+                str(alias),
+                str(exit_code),
+            ],
+            stdout=subprocess.PIPE,
+        )
+
+    monkeypatch.setattr("launcher.game.subprocess.Popen", spawn)
+    result = runner.start(release, folder, session)
+    assert result.diagnostics_done.wait(10)
+    assert result.poll() == exit_code
+    assert java.is_file() and not list((tmp_path / "userdata/tmp").glob("dock-*"))
+
+
+@pytest.mark.parametrize("version", ["2.23.4-omk.18", "../unsafe"])
+def test_dj2_mac_falls_back_to_java_without_a_safe_link(tmp_path, version):
+    folder, release, session = fixture(tmp_path)
+    release = replace(release, pack_id="dj2", platform="macos-arm64", version=version)
+    runner = GameRunner(tmp_path)
+    with (
+        patch.object(Path, "symlink_to", side_effect=OSError) as link,
+        patch("launcher.game.subprocess.Popen", side_effect=OSError) as start,
+        pytest.raises(OSError),
+    ):
+        runner.start(release, folder, session)
+    assert link.called == (version == "2.23.4-omk.18")
+    assert start.call_args.args[0][0] == str(folder / "runtime/bin/java")
+    assert not list((tmp_path / "userdata/tmp").glob("dock-*"))
+
+
 def test_selected_heap_reaches_java_arguments(tmp_path: Path):
     folder, release, session = fixture(tmp_path)
     command = GameRunner(tmp_path).command(release, folder, session, memory_mb=5120)
