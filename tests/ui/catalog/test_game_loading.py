@@ -1,0 +1,71 @@
+"""Loading feedback shares one game process and never takes focus or clicks."""
+
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from PySide6.QtCore import QRect, Qt
+
+from launcher.controller import InstallationResult
+from launcher.game import GameProcess
+from launcher.pack.dj2_startup import Dj2Startup
+from launcher.ui import game_loading
+from tests.fixtures.ui.catalog.game_launch import game_launch_window
+
+__all__ = ["game_launch_window"]
+
+
+@pytest.mark.parametrize("finish", ["menu", "exit", "timeout"])
+def test_loading_follows_game_only_and_cleans_up(
+    game_launch_window, tmp_path, monkeypatch, finish
+):
+    window = game_launch_window
+    process = Mock(pid=1234)
+    process.poll.return_value = None
+    game = GameProcess(process, tmp_path / "log", tmp_path, startup=Dj2Startup())
+    frame = Mock(return_value=QRect(0, 33, 1512, 862))
+    monkeypatch.setattr(game_loading, "front_game_rect", frame)
+    result = InstallationResult(SimpleNamespace(version="2.23.4"), tmp_path, game)
+    window.installation.completed.emit("dj2", result)
+    indicator = window._game_loading
+    assert indicator is not None
+    indicator._sync()
+    assert indicator.isVisible() and window.isHidden()
+    assert indicator.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
+    assert indicator.windowFlags() & Qt.WindowType.WindowTransparentForInput
+    assert indicator.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    frame.assert_called_with(1234)
+    assert indicator._animation.isActive() and indicator._animation.interval() <= 17
+    assert not indicator.grab().isNull()
+    now = indicator._start
+    with monkeypatch.context() as patch:
+        patch.setattr(game_loading, "time", SimpleNamespace(monotonic=lambda: now))
+        still = indicator.grab().toImage()
+        patch.setattr(game_loading.time, "monotonic", lambda: now + 0.5)
+        assert still != indicator.grab().toImage()
+
+    frame.return_value = None
+    indicator._sync()
+    assert indicator.isHidden() and not indicator._animation.isActive()
+    game.observe("[00:00:01] [Client thread/INFO] [jei]: Starting JEI...")
+    frame.return_value = QRect(0, 32, 490, 300)
+    indicator._sync()
+    assert (
+        indicator.isVisible() and indicator.width() <= 490 and indicator.height() <= 272
+    )
+    assert indicator._stage == game.startup.stage > 0
+    if finish == "menu":
+        game.observe(
+            "[00:00:02] [Client thread/INFO] [VintageFix]: Game launch took 220 seconds"
+        )
+    elif finish == "exit":
+        process.poll.return_value = 1
+    else:
+        indicator._start -= game_loading._MAX_SECONDS
+    indicator._sync()
+    assert indicator.isHidden() and not indicator._timer.isActive()
+    assert window.isHidden()
+    process.poll.return_value = 0
+    game.diagnostics_done.set()
+    window._poll_game()
+    assert window._game_loading is None and window.isVisible()
