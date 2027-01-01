@@ -44,6 +44,7 @@ class GameLoading(QWidget):
         self._game = game
         self._start = time.monotonic()
         self._stage = 0
+        self._seconds = 0
         self._animation = QTimer(self)
         self._animation.setTimerType(Qt.TimerType.PreciseTimer)
         self._animation.timeout.connect(self._animate)
@@ -70,7 +71,6 @@ class GameLoading(QWidget):
         if stage >= len(STAGES):
             self.stop()
             return
-        self._stage = stage
         rect = front_game_rect(self._game.process.pid)
         if not rect or rect.width() < 320 or rect.height() < 240:
             self._animation.stop()
@@ -86,13 +86,20 @@ class GameLoading(QWidget):
         if not self.isVisible():
             self.show()
             self._animation.start(16)
-        self.update()
+        seconds = int(time.monotonic() - self._start)
+        if (self._stage, self._seconds) != (stage, seconds):
+            self._stage, self._seconds = stage, seconds
+            self.update()
 
     def _animate(self) -> None:
-        # Keep the moving block smooth without polling other windows per frame.
+        # Paint the block and the pulsing stage together without querying Cocoa per frame.
         scale = self.width() / _WIDTH
         self.update(
             int(304 * scale), int(60 * scale), round(92 * scale), round(116 * scale)
+        )
+
+        self.update(
+            int(142 * scale), int(323 * scale), round(416 * scale), round(12 * scale)
         )
 
     @override

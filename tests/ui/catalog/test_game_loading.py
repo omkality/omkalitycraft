@@ -35,14 +35,7 @@ def test_loading_follows_game_only_and_cleans_up(
     assert indicator.windowFlags() & Qt.WindowType.WindowTransparentForInput
     assert indicator.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     frame.assert_called_with(1234)
-    assert indicator._animation.isActive() and indicator._animation.interval() <= 17
-    assert not indicator.grab().isNull()
-    now = indicator._start
-    with monkeypatch.context() as patch:
-        patch.setattr(game_loading, "time", SimpleNamespace(monotonic=lambda: now))
-        still = indicator.grab().toImage()
-        patch.setattr(game_loading.time, "monotonic", lambda: now + 0.5)
-        assert still != indicator.grab().toImage()
+    _check_animation(indicator, monkeypatch)
 
     frame.return_value = None
     indicator._sync()
@@ -69,3 +62,20 @@ def test_loading_follows_game_only_and_cleans_up(
     game.diagnostics_done.set()
     window._poll_game()
     assert window._game_loading is None and window.isVisible()
+
+
+def _check_animation(indicator, monkeypatch):
+    assert indicator._animation.isActive() and indicator._animation.interval() <= 17
+    assert not indicator.grab().isNull()
+    dirty = []
+    with monkeypatch.context() as patch:
+        patch.setattr(indicator, "update", lambda *args: dirty.append(QRect(*args)))
+        indicator._animate()
+        assert any(rect.contains(350, 115) for rect in dirty)
+        assert any(rect.contains(350, 329) for rect in dirty)
+    now = indicator._start
+    with monkeypatch.context() as patch:
+        patch.setattr(game_loading, "time", SimpleNamespace(monotonic=lambda: now))
+        still = indicator.grab().toImage()
+        patch.setattr(game_loading.time, "monotonic", lambda: now + 0.5)
+        assert still != indicator.grab().toImage()
