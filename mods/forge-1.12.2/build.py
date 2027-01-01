@@ -159,7 +159,9 @@ if args.target in {"all", "dj2"}:
             raise ValueError("Duplicate Core/Fix classes or resources")
     controls = build / "groovy-log-controls"
     controls.mkdir(exist_ok=True)
-    test_classpath = os.pathsep.join([str(fix), str(args.log4j_api)])
+    test_classpath = os.pathsep.join(
+        [str(fix), str(args.log4j_api), str(args.mixinbooter.resolve())]
+    )
     subprocess.run(
         [
             str(args.java.resolve()),
@@ -176,6 +178,8 @@ if args.target in {"all", "dj2"}:
             str(project / "tests/java/net/omkality/BoundedModLogControlsTest.java"),
             str(project / "tests/java/net/omkality/GroovyLogReloadControlsTest.java"),
             str(project / "tests/java/net/omkality/DisconnectDropControlsTest.java"),
+            str(project / "abi/net/minecraft/entity/item/EntityItem.java"),
+            str(project / "tests/java/net/omkality/patches/PlantDropControlsTest.java"),
             str(
                 project
                 / "tests/java/net/omkality/patches/DimensionCapsControlsTest.java"
@@ -192,6 +196,7 @@ if args.target in {"all", "dj2"}:
         "DisconnectDropControlsTest",
         "patches.DimensionCapsControlsTest",
         "patches.PortalScaleControlsTest",
+        "patches.PlantDropControlsTest",
     ):
         with tempfile.TemporaryDirectory(prefix="omk-forge-controls-") as directory:
             subprocess.run(
