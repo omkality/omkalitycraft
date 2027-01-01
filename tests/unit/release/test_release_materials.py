@@ -1,4 +1,5 @@
 import json
+import plistlib
 import zipfile
 from importlib import metadata
 from pathlib import Path
@@ -10,7 +11,7 @@ from launcher.install import current_platform
 from launcher.releases import ReleaseError
 from launcher.version import VERSION
 from scripts.release import release_materials as materials
-from scripts.release.build_launcher import _windows_version_file
+from scripts.release.build_launcher import _stage_macos_app, _windows_version_file
 from tests.fixtures.unit.release.release_materials import bundle
 
 __all__ = ["bundle"]
@@ -229,6 +230,24 @@ def test_launcher_license_covers_exact_shared_sources_and_public_version(bundle)
     } == {"omk/" + s for s in materials.SHARED_SOURCES}
     assert "omk" in materials.FIRST_PARTY
     assert "omk.owner" not in materials.FIRST_PARTY
+
+
+def test_finder_reopen_cannot_give_the_bootloader_its_own_dock_icon(
+    tmp_path, monkeypatch
+):
+    dist = tmp_path / "dist"
+    bundle = tmp_path / "bundle"
+    contents = Path("OmkalityCraft.app/Contents")
+    (dist / contents / "MacOS").mkdir(parents=True)
+    (dist / contents / "MacOS/OmkalityCraft").touch()
+    (dist / contents / "Info.plist").write_bytes(plistlib.dumps({}))
+    monkeypatch.setattr(
+        "scripts.release.build_launcher.subprocess.run", lambda *a, **k: None
+    )
+    _stage_macos_app(dist, bundle, "macos-arm64", VERSION)
+    info = plistlib.loads((bundle / contents / "Info.plist").read_bytes())
+    assert info["LSUIElement"] is True
+    assert info["OmkalityCraftVersion"] == VERSION
 
 
 def test_windows_version_resource_matches_build_and_does_not_claim_a_signer(tmp_path):

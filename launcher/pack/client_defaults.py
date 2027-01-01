@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -112,6 +113,72 @@ def _replace(folder: Path, filename: str, data: bytes) -> None:
         if not backup.exists():
             atomic_write(backup, old)
     atomic_write(path, data)
+
+
+def _macos_fullscreen(release: Release, folder: Path) -> None:
+    # FullscreenWindowed 1.6.0 calls LWJGL 2 setResizable on the client
+    # thread after window creation. AppKit aborts the process. Leave F11
+    # and options.txt's fullscreen preference to Minecraft on macOS.
+    if not (
+        release.platform.startswith("macos-")
+        and release.minecraft == "1.12.2"
+        and any(
+            item.path == "mods/FullscreenWindowed-1.12-1.6.0-1.jar"
+            for item in release.files
+        )
+    ):
+        return
+    # Forge's shared splash context breaks Retina scaling in fullscreen.
+    # Apply the override after the installer has checked the signed template.
+    if any(item.path == "config/splash.properties" for item in release.files):
+        _disable_forge_splash(folder)
+    _disable_borderless(folder)
+
+
+def _disable_forge_splash(folder: Path) -> None:
+    name = "config/splash.properties"
+    path = local_file(folder, name)
+    if path.stat().st_size > 65536:
+        raise ValueError("Unexpected Forge splash configuration size")
+    data = path.read_bytes()
+    updated, count = re.subn(
+        rb"(?im)^([ \t]*enabled[ \t]*[=:][ \t]*)(?:true|false)(?=[ \t]*\r?$)",
+        rb"\1false",
+        data,
+    )
+    if not count:
+        raise ValueError("Missing Forge splash switch")
+    _replace(folder, name, updated)
+
+
+def _disable_borderless(folder: Path) -> None:
+    name = "config/fw.cfg"
+    path = local_file(folder, name)
+    if path.exists() and path.stat().st_size > 65536:
+        raise ValueError("Unexpected FullscreenWindowed configuration size")
+    data = path.read_bytes() if path.exists() else b""
+    newline = b"\r\n" if b"\r\n" in data else b"\n"
+    flag = b"    B:enableFullscreenWindowed=false"
+    lines = data.splitlines(keepends=True)
+    for index in range(len(lines)):
+        if re.fullmatch(rb'(?:"general"|general)\s*\{', lines[index].strip()):
+            break
+    else:
+        prefix = newline if data and not data.endswith(b"\n") else b""
+        _replace(
+            folder, name, data + prefix + newline.join([b"general {", flag, b"}", b""])
+        )
+        return
+    for pos in range(index + 1, len(lines)):
+        if lines[pos].strip() == b"}":
+            lines.insert(pos, flag + newline)
+            break
+        if re.match(rb"^\s*B:enableFullscreenWindowed\s*=", lines[pos]):
+            lines[pos] = re.sub(rb"(=[ \t]*)[^\s#]*", rb"\1false", lines[pos], count=1)
+            break
+    else:
+        raise ValueError("Unclosed FullscreenWindowed general section")
+    _replace(folder, name, b"".join(lines))
 
 
 def _previous_keys(record: Path) -> set[str]:
@@ -362,6 +429,7 @@ def prepare_client_defaults(release: Release, folder: Path) -> None:
             else None
         )
         if release.pack_id == "dj2":
+            _macos_fullscreen(release, folder)
             # The signed presets still supply the server identity and address.
             defaults = replace(
                 defaults,

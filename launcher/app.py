@@ -235,7 +235,6 @@ class LauncherWindow(QMainWindow):
         )
         if self.discord_presence is not None:
             QApplication.instance().aboutToQuit.connect(self.discord_presence.stop)
-        self._hidden_for_game = False
         self._close_after_install = False
         self._busy_button: BusyButton | None = None
         self.busy = False
@@ -336,6 +335,10 @@ class LauncherWindow(QMainWindow):
         self.game_timer = QTimer(self)
         self.game_timer.setInterval(1500)
         self.game_timer.timeout.connect(self._poll_game)
+        if QApplication.platformName() == "cocoa":
+            QApplication.instance().applicationStateChanged.connect(
+                self._mac_activation
+            )
         if installer is not None and runner is not None:
             self.installation = InstallController(installer, self.service, runner, self)
             self.installation.progress.connect(self._install_progress)
@@ -533,9 +536,7 @@ class LauncherWindow(QMainWindow):
                 pid = game.process.pid
                 self.discord_presence.start(pid, lambda: game.presence.activity(pid))
             self.game_timer.start()
-            self._hidden_for_game = self.isVisible() and not self._close_after_install
-            if self._hidden_for_game:
-                self._hide_for_game()
+            self._hide_for_game()
         if self._close_after_install:
             self.close()
 
@@ -560,6 +561,8 @@ class LauncherWindow(QMainWindow):
             return
         code = game.poll()
         if code is None:
+            # AppKit can refuse the initial change during an activation transition.
+            set_launcher_dock_visible(False)
             return
         if self.discord_presence is not None:
             self.discord_presence.stop()
@@ -578,14 +581,12 @@ class LauncherWindow(QMainWindow):
             self.status.setText(
                 "Не удалось записать журнал игры. Проверьте свободное место и доступ к папке лаунчера."
             )
-        if self._hidden_for_game:
-            self._hidden_for_game = False
-            set_launcher_dock_visible(True)
-            self.show()
-        elif self.isHidden():
+        if self._close_after_install and self.isHidden():
             self.close()
             QApplication.instance().quit()
             return
+        set_launcher_dock_visible(True)
+        self.show()
         self._show_launcher_presence()
         if crash_directory is not None:
             CrashDialog(
@@ -851,9 +852,20 @@ class LauncherWindow(QMainWindow):
         self.hide()
         set_launcher_dock_visible(False)
 
+    def _mac_activation(self, state: Qt.ApplicationState) -> None:
+        # Finder may activate the existing app without starting a second process.
+        if (
+            state == Qt.ApplicationState.ApplicationActive
+            and self.game is not None
+            and self.isHidden()
+            and self.game.poll() is None
+        ):
+            self.show_existing_window()
+
     def show_existing_window(self) -> None:
         """Restore the window so the guide is available during a game."""
-        set_launcher_dock_visible(True)
+        # A player may reopen the guide without leaving the running game.
+        set_launcher_dock_visible(self.game is None)
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
         self.server_status.refresh()
