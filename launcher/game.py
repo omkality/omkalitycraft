@@ -2,8 +2,10 @@
 
 import contextlib
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -104,6 +106,46 @@ def _game_environment(root: Path) -> dict[str, str]:
     if sys.platform.startswith("linux"):
         environment["XDG_CACHE_HOME"] = str(root / "userdata/cache")
     return environment
+
+
+def _dj2_dock_title(release: Release) -> str | None:
+    """Match the Ender Modpack Tweaks window title without using arbitrary paths."""
+    if release.pack_id != "dj2" or not release.platform.startswith("macos-"):
+        return None
+    version = release.version.partition("-omk.")[0]
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        return None
+    return f"OmkalityCraft · Divine Journey 2 · {version}"
+
+
+def _dock_alias(root: Path, release: Release, executable: str) -> Path | None:
+    # Java 8 honours -Xdock:name in the menu, but Dock reads the executable name.
+    # Use a private, fresh directory and never rename the signed Java binary.
+    title = _dj2_dock_title(release)
+    if title is None:
+        return None
+    directory = None
+    try:
+        directory = Path(tempfile.mkdtemp(dir=root / "userdata/tmp", prefix="dock-"))
+        alias = directory / title
+        alias.symlink_to(Path(executable).absolute())
+    except OSError:
+        # Portable volumes such as exFAT can lack symlink support.
+        if directory is not None:
+            with contextlib.suppress(OSError):
+                directory.rmdir()
+        return None
+    return alias
+
+
+def _remove_dock_alias(
+    alias: Path | None, process: subprocess.Popen | None = None
+) -> None:
+    # AppKit still needs the executable path after Popen returns.
+    if alias is not None and (process is None or process.poll() is not None):
+        with contextlib.suppress(OSError):
+            alias.unlink()
+            alias.parent.rmdir()
 
 
 def _game_output(process: subprocess.Popen) -> Callable[[int], bytes]:
@@ -311,7 +353,8 @@ class GameRunner:
                 if release.pack_id == "dj2"
                 else BRAND_ICON
             )
-            command.extend(["-Xdock:name=OmkalityCraft", f"-Xdock:icon={dock_icon}"])
+            title = _dj2_dock_title(release) or "OmkalityCraft"
+            command.extend([f"-Xdock:name={title}", f"-Xdock:icon={dock_icon}"])
         command.extend(
             [
                 "-cp",
@@ -342,13 +385,13 @@ class GameRunner:
         command: list[str],
         folder: Path,
         session: Session,
-        native: bool,
-        *,
-        presence_server: str | None = None,
-    ) -> subprocess.Popen:
+        release: Release,
+    ) -> tuple[subprocess.Popen, Path | None]:
         env = _game_environment(self.root)
+        native = release.pack_id == HORIZON.id
         if native:
             env = horizon_game.environment(env, session)
+            presence_server = release.launch["server"]
             if presence_server is not None:
                 env["HORIZON_OMKALITY_PRESENCE_SERVER"] = presence_server
             if sys.platform.startswith("linux"):
@@ -356,9 +399,10 @@ class GameRunner:
                 if (audio / "alsa.conf").is_file():
                     env["ALSA_CONFIG_DIR"] = str(audio)
                     env["ALSA_CONFIG_PATH"] = str(audio / "alsa.conf")
+        alias = _dock_alias(self.root, release, command[0])
         try:
-            return subprocess.Popen(
-                command,
+            process = subprocess.Popen(
+                [str(alias), *command[1:]] if alias is not None else command,
                 cwd=folder,
                 env=env,
                 shell=False,
@@ -368,8 +412,10 @@ class GameRunner:
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
         except OSError as error:
+            _remove_dock_alias(alias)
             failure(self.root, "horizon_start" if native else "java_start", error)
             raise
+        return process, alias
 
     def start(
         self,
@@ -396,13 +442,7 @@ class GameRunner:
         started_at = time.time()
         baseline = crash_fingerprints(self.root, folder)
         presence = GamePresence(release)
-        process = self._spawn(
-            command,
-            folder,
-            session,
-            native,
-            presence_server=release.launch["server"] if native else None,
-        )
+        process, alias = self._spawn(command, folder, session, release)
         result = GameProcess(process, log, folder, presence=presence)
         run_id = uuid4().hex
         watcher = RunningCrashWatcher(
@@ -499,6 +539,7 @@ class GameRunner:
                 result.logging_failed.set()
                 failure(self.root, "game_log", error)
             finally:
+                _remove_dock_alias(alias, process)
                 with contextlib.suppress(OSError):
                     watcher.stop()
                 result.diagnostics_done.set()

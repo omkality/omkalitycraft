@@ -22,6 +22,7 @@ from launcher.install import Installer, Progress, ReleaseClient, current_platfor
 from launcher.paths import default_data_dir
 from launcher.pumpkin_preview import PUMPKIN, check_preview
 from launcher.storage import FileSessionStore
+from launcher.ui.macos_dock import set_launcher_dock_visible
 from launcher.ui.startup import StartupWindow
 from launcher.ui.theme import ASSETS, install_font
 from launcher.update.portable import bootstrap_processes
@@ -213,6 +214,7 @@ def main() -> int:
         return 2
     cleanup = None
     try:
+        set_launcher_dock_visible(True)
         config = json.loads((ASSETS / "deployment.json").read_text(encoding="utf-8"))
         updater = LauncherUpdater(
             root, config["api_url"], (ASSETS / "tuf-root.json").read_bytes(), VERSION
@@ -239,9 +241,8 @@ def main() -> int:
                 app.quit()
 
         timer = QTimer()
-        timer.setInterval(500)
         timer.timeout.connect(maybe_quit)
-        timer.start()
+        timer.start(500)
         return app.exec()
     except OSError, ValueError, KeyError:
         QMessageBox.warning(

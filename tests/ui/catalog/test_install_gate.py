@@ -247,7 +247,10 @@ def test_previous_game_blocks_pack_changes_after_restart(qtbot, tmp_path):
     assert controller.pool.waitForDone(5000)
 
 
-def test_launcher_dock_follows_the_hidden_game_lifecycle(qtbot, tmp_path, monkeypatch):
+@pytest.mark.parametrize(("exit_code", "visible"), [(0, True), (1, False)])
+def test_launcher_dock_follows_the_hidden_game_lifecycle(
+    qtbot, tmp_path, monkeypatch, exit_code, visible
+):
     service = AccountService(FakeDrasl(), FileSessionStore(tmp_path / "session.json"))
     window = LauncherWindow(service, runner=GameRunner(tmp_path), auto_restore=False)
     qtbot.addWidget(window)
@@ -260,23 +263,28 @@ def test_launcher_dock_follows_the_hidden_game_lifecycle(qtbot, tmp_path, monkey
         logging_failed=threading.Event(),
         log_path=tmp_path / "game.log",
         crash_report=None,
+        crash_report_received=False,
     )
-    window.show()
+    if visible:
+        window.show()
     window._installed(
         "dj2", SimpleNamespace(game=game, release=SimpleNamespace(version="2.23.4"))
     )
     assert window.isHidden() and seen == [False]
-    result = 0
+    result = exit_code
     game.diagnostics_done.set()
     window._poll_game()
     assert window.isVisible() and seen == [False, True]
 
 
+@pytest.mark.parametrize("reopen", ["ipc", "finder"])
 def test_reopening_during_play_shows_the_guide_without_another_game(
-    qtbot, tmp_path, monkeypatch
+    qtbot, tmp_path, monkeypatch, reopen
 ):
     endpoint = f"omk-activation-test-{uuid4().hex}"
     monkeypatch.setattr("launcher.activation._endpoint", lambda: endpoint)
+    dock = []
+    monkeypatch.setattr("launcher.app.set_launcher_dock_visible", dock.append)
     service = AccountService(FakeDrasl(), FileSessionStore(tmp_path / "session.json"))
     installer = SimpleNamespace(local_state=lambda _: {"state": "not_installed"})
     window = LauncherWindow(
@@ -295,8 +303,15 @@ def test_reopening_during_play_shows_the_guide_without_another_game(
         "dj2", SimpleNamespace(game=game, release=SimpleNamespace(version="2.23.4"))
     )
     assert window.isHidden()
-    assert activate_existing()
+    if reopen == "ipc":
+        assert activate_existing()
+    else:
+        window._mac_activation(Qt.ApplicationState.ApplicationInactive)
+        assert window.isHidden()
+        window._mac_activation(Qt.ApplicationState.ApplicationActive)
     qtbot.waitUntil(window.isVisible)
+    window._poll_game()
+    assert dock and not any(dock)
     assert window.game is game
     assert all(not card.action.isEnabled() for card in window.home_page.cards.values())
     window.home_page.guide_button.click()
