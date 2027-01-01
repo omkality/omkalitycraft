@@ -47,6 +47,7 @@ from launcher.controller import InstallationResult, InstallController
 from launcher.dashboard import Dashboard
 from launcher.discord_presence import DiscordPresence
 from launcher.game import GameProcess, GameRunner
+from launcher.game_window import observe_screen
 from launcher.install import Installer, ReleaseClient
 from launcher.memory import MIN_MB, Preferences
 from launcher.releases import ReleaseError
@@ -497,6 +498,8 @@ class LauncherWindow(QMainWindow):
             card.action.setEnabled(False)
             card.memory.setEnabled(False)
         pack_card.action.set_busy(True, "Подготавливаем…")
+        if pack_card.installed:
+            observe_screen(QApplication.instance())
         self.installation.start(pack_id, play=pack_card.installed, memory_mb=memory_mb)
 
     def _install_progress(self, pack_id: str, progress) -> None:
