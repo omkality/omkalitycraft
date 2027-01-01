@@ -17,7 +17,7 @@
     <td width="50%" valign="top">
       <img src="docs/readme/dj2.png" alt="Divine Journey 2 RU, 2.23.4 · Minecraft 1.12.2">
       <p>Кооперативная сборка с квестами и цепочками производств.</p>
-      <p><a href="docs/DJ2_WORLDS.md">Лимиты монстров и порталы по мирам DJ2</a></p>
+      <p><a href="docs/DJ2_WORLDS.md">Лимиты монстров, порталы и растения в мирах DJ2</a></p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/readme/cte2.png" alt="Craft to Exile 2 RU, 2.1.4 · Minecraft 1.20.1">
