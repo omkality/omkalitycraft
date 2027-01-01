@@ -258,6 +258,7 @@ def test_launcher_dock_follows_the_hidden_game_lifecycle(
     monkeypatch.setattr("launcher.app.set_launcher_dock_visible", seen.append)
     result = None
     game = SimpleNamespace(
+        startup=None,
         poll=lambda: result,
         diagnostics_done=threading.Event(),
         logging_failed=threading.Event(),
@@ -298,7 +299,7 @@ def test_reopening_during_play_shows_the_guide_without_another_game(
     window.show()
     qtbot.waitUntil(window.home_page.cards["dj2"].action.isEnabled)
     window._install("dj2")
-    game = SimpleNamespace(poll=lambda: None)
+    game = SimpleNamespace(poll=lambda: None, startup=None)
     window._installed(
         "dj2", SimpleNamespace(game=game, release=SimpleNamespace(version="2.23.4"))
     )

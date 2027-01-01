@@ -19,6 +19,7 @@ import psutil
 from launcher import game_window, horizon_game
 from launcher.game_presence import GamePresence
 from launcher.horizon_profile import HORIZON, HORIZON_BINARIES
+from launcher.pack import dj2_startup
 from launcher.pack.client_defaults import prepare_client_defaults, use_work_area
 from launcher.pack.client_policy import ClientDefaults
 from launcher.pack.log_policy import prepare_logging, prune_game_logs
@@ -185,6 +186,13 @@ class GameProcess:
     crash_report: Path | None = None
     crash_report_received: bool = False
     presence: GamePresence = field(default_factory=GamePresence, repr=False)
+    startup: dj2_startup.Dj2Startup | None = field(default=None, repr=False)
+
+    def observe(self, line: str) -> None:
+        """Share redacted output between the game session and its startup indicator."""
+        self.presence.observe(line)
+        if self.startup is not None:
+            self.startup.observe(line)
 
     def poll(self) -> int | None:
         """Return the game exit code when the child has stopped."""
@@ -464,7 +472,13 @@ class GameRunner:
         baseline = crash_fingerprints(self.root, folder)
         presence = GamePresence(release)
         process, alias = self._spawn(command, folder, session, release)
-        result = GameProcess(process, log, folder, presence=presence)
+        result = GameProcess(
+            process,
+            log,
+            folder,
+            presence=presence,
+            startup=dj2_startup.for_release(release),
+        )
         run_id = uuid4().hex
         watcher = RunningCrashWatcher(
             self.root,
@@ -506,7 +520,7 @@ class GameRunner:
                     writer,
                     (session.access_token, session.client_token),
                     on_error=result.logging_failed.set,
-                    on_line=presence.observe,
+                    on_line=result.observe,
                     read=_game_output(process),
                 )
                 code = process.wait()
