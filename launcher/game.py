@@ -16,10 +16,10 @@ from uuid import UUID, uuid4
 
 import psutil
 
-from launcher import horizon_game
+from launcher import game_window, horizon_game
 from launcher.game_presence import GamePresence
 from launcher.horizon_profile import HORIZON, HORIZON_BINARIES
-from launcher.pack.client_defaults import prepare_client_defaults
+from launcher.pack.client_defaults import prepare_client_defaults, use_work_area
 from launcher.pack.client_policy import ClientDefaults
 from launcher.pack.log_policy import prepare_logging, prune_game_logs
 from launcher.pack.mod_policy import clean_extra_mods, verify_mods
@@ -201,6 +201,24 @@ def _signed_pumpkin_server(release: Release) -> tuple[str, int] | None:
             if target.hostname is not None:
                 return target.hostname, target.port or 25565
     return None
+
+
+def _size_window(command: list[str], release: Release, folder: Path) -> bool:
+    """Append window arguments after migration. Return whether the OS must maximize."""
+    if not use_work_area(release, folder):
+        return False
+    if any(
+        arg.partition("=")[0]
+        in {"--fullscreen", "--width", "--height", "--earlywindow.maximized"}
+        for arg in command
+    ):
+        return False
+    if release.pack_id == "cte2" and release.minecraft == "1.20.1":
+        # Forge passes its early display's native handle on to Minecraft.
+        command.append("--earlywindow.maximized")
+        return False
+    command.extend(game_window.window_arguments(release))
+    return True
 
 
 class GameRunner:
@@ -399,6 +417,7 @@ class GameRunner:
                 if (audio / "alsa.conf").is_file():
                     env["ALSA_CONFIG_DIR"] = str(audio)
                     env["ALSA_CONFIG_PATH"] = str(audio / "alsa.conf")
+        maximize = _size_window(command, release, folder)
         alias = _dock_alias(self.root, release, command[0])
         try:
             process = subprocess.Popen(
@@ -415,6 +434,8 @@ class GameRunner:
             _remove_dock_alias(alias)
             failure(self.root, "horizon_start" if native else "java_start", error)
             raise
+        if maximize:
+            game_window.maximize_game_window(process, release)
         return process, alias
 
     def start(

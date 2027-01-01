@@ -51,7 +51,7 @@ _CTE2_OPTIONS = {
     "soundCategory_ambient": "0.75",
     "soundCategory_record": "0.5",
 }
-_DISPLAY_OPTIONS = {"fullscreen": "true", "fov": "0.25"}  # (80 - 70) / 40
+_DISPLAY_OPTIONS = {"fullscreen": "false", "fov": "0.25"}  # (80 - 70) / 40
 _CTE2_DISPLAY_OPTIONS = {**_DISPLAY_OPTIONS, "guiScale": "3"}
 _CTE2_OPTIONS_DATA_VERSION = "3465"  # Minecraft 1.20.1 uses names for key codes.
 _CTE2_PREVIOUS_OPTIONS = {
@@ -236,6 +236,31 @@ def macos_shortcut_changes(options: dict[str, str]) -> dict[str, str]:
     return changes
 
 
+def _window_migration(
+    folder: Path,
+    defaults: dict[str, str],
+    current: dict[str, str],
+    changes: dict[str, str],
+) -> Path | None:
+    if "fullscreen" not in defaults:
+        return None
+    record = local_file(folder, ".omk-windowed-v1")
+    if record.exists():
+        return None
+    # Migrate each existing instance once. Later F11 choices win.
+    changes["fullscreen"] = defaults["fullscreen"]
+    for key in ("overrideWidth", "overrideHeight"):
+        if key in current:
+            changes[key] = "0"
+    return record
+
+
+def _record_migrations(*records: Path | None) -> None:
+    for record in records:
+        if record is not None:
+            atomic_write(record, b"1\n")
+
+
 def _options(
     folder: Path,
     defaults: ClientDefaults,
@@ -289,6 +314,7 @@ def _options(
         for key, value in platform_options.items()
         if not exists or key not in options
     )
+    window_record = _window_migration(folder, platform_options, options, changed)
     if cte2_first_use is not None:
         changed.update(_cte2_options(options, first_use=cte2_first_use))
     migration_record = None
@@ -308,8 +334,25 @@ def _options(
         ).encode()
         if not key_record.exists() or key_record.read_bytes() != data:
             atomic_write(key_record, data)
-    if migration_record is not None:
-        atomic_write(migration_record, b"1\n")
+    _record_migrations(migration_record, window_record)
+
+
+def use_work_area(release: Release, folder: Path) -> bool:
+    """Keep fullscreen and explicit game size overrides after the migration."""
+    if "fullscreen" not in initial_platform_options(release):
+        return False
+    path = local_file(folder, "options.txt")
+    try:
+        if path.stat().st_size > MAX_BYTES:
+            return False
+        lines = path.read_text(encoding="utf-8").splitlines()
+        options = dict(line.split(":", 1) for line in lines if ":" in line)
+        return options.get("fullscreen") == "false" and not all(
+            int(options.get(key, "0")) > 0
+            for key in ("overrideWidth", "overrideHeight")
+        )
+    except OSError, ValueError:
+        return False
 
 
 def _remember_platform_keys(folder: Path, options: dict[str, str]) -> None:

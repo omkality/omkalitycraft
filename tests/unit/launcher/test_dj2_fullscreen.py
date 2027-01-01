@@ -18,11 +18,11 @@ def _mac(release):
 
 
 @pytest.mark.parametrize("platform", ["macos-arm64", "macos-x64"])
-def test_first_launch_keeps_native_fullscreen(tmp_path, platform):
+def test_first_launch_uses_a_window_and_native_f11(tmp_path, platform):
     folder, release = setup(tmp_path)
     release = replace(_mac(release), platform=platform)
     prepare_client_defaults(release, folder)
-    assert "fullscreen:true" in (folder / "options.txt").read_text().splitlines()
+    assert "fullscreen:false" in (folder / "options.txt").read_text().splitlines()
     cfg = folder / "config/fw.cfg"
     assert cfg.read_bytes() == b"general {\n    B:enableFullscreenWindowed=false\n}\n"
     old = cfg.stat().st_mtime_ns
@@ -36,6 +36,7 @@ def test_preserve_other_settings_and_fullscreen_preference(tmp_path, enabled):
     release = _mac(release)
     cfg = folder / "config/fw.cfg"
     cfg.parent.mkdir()
+    (folder / ".omk-windowed-v1").write_bytes(b"1\n")
     original = (
         b"advanced {\r\n B:enableFullscreenWindowed=true\r\n}\r\n"
         b"general {\r\n    # old setting\r\n    B:enableFullscreenWindowed=true\r\n"
