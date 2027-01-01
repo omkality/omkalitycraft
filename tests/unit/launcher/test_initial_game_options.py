@@ -132,7 +132,7 @@ def test_cte2_uses_scale_three_over_old_template_only(tmp_path, platform):
     prepare_client_defaults(release, folder)
     initial = path.read_text(encoding="utf-8")
     assert initial.count("guiScale:") == 1 and "guiScale:3\n" in initial
-    assert "fullscreen:true\n" in initial and "fov:0.25\n" in initial
+    assert "fullscreen:false\n" in initial and "fov:0.25\n" in initial
     assert "guiScale:2" in template.read_text(encoding="utf-8")
     for scale in ("0", "1", "2", "4"):
         personal = initial.replace("guiScale:3", f"guiScale:{scale}")
