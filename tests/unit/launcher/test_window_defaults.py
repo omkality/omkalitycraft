@@ -7,6 +7,7 @@ import pytest
 
 from launcher.game import _size_window
 from launcher.pack.client_defaults import prepare_client_defaults, use_work_area
+from launcher.releases import Artifact
 from tests.fixtures.unit.launcher.client_defaults import setup
 
 
@@ -85,3 +86,46 @@ def test_unknown_pack_does_not_opt_in(tmp_path):
     prepare_client_defaults(release, folder)
     assert not (folder / ".omk-windowed-v1").exists()
     assert not use_work_area(release, folder)
+
+
+@pytest.mark.parametrize(
+    "platform,options,expected",
+    [
+        ("macos-arm64", "fullscreen:true", True),
+        ("macos-arm64", "fullscreen:true\noverrideWidth:0\noverrideHeight:0", True),
+        (
+            "macos-arm64",
+            "fullscreen:true\noverrideWidth:1200\noverrideHeight:700",
+            False,
+        ),
+        ("macos-arm64", "fullscreen:unknown", False),
+        ("windows-x64", "fullscreen:true", False),
+        ("linux-x64", "fullscreen:true", False),
+    ],
+)
+def test_dj2_retina_sizes_the_window_behind_saved_fullscreen(
+    tmp_path, monkeypatch, platform, options, expected
+):
+    folder, release = setup(tmp_path)
+    release = replace(
+        release,
+        pack_id="dj2",
+        minecraft="1.12.2",
+        platform=platform,
+        files=(
+            Artifact("mods/FullscreenWindowed-1.12-1.6.0-1.jar", "a" * 64, 1),
+            Artifact("config/splash.properties", "b" * 64, 1),
+        ),
+    )
+    saved = folder / "options.txt"
+    saved.write_text(options)
+    size = ["--width", "1512", "--height", "834"]
+    monkeypatch.setattr("launcher.game_window.window_arguments", lambda _: size.copy())
+    command = ["java"]
+    _size_window(command, release, folder)
+    assert command[1:] == (size if expected else [])
+    for arg in ("--fullscreen", "--width=1280", "--height=720"):
+        command = ["java", arg]
+        assert not _size_window(command, release, folder)
+        assert command == ["java", arg]
+    assert saved.read_text() == options
