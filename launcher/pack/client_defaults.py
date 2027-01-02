@@ -349,7 +349,7 @@ def _options(
 
 
 def use_work_area(release: Release, folder: Path) -> bool:
-    """Keep fullscreen and explicit game size overrides after the migration."""
+    """Size the initial window without overwriting a player's saved dimensions."""
     if "fullscreen" not in initial_platform_options(release):
         return False
     path = local_file(folder, "options.txt")
@@ -358,7 +358,15 @@ def use_work_area(release: Release, folder: Path) -> bool:
             return False
         lines = path.read_text(encoding="utf-8").splitlines()
         options = dict(line.split(":", 1) for line in lines if ":" in line)
-        return options.get("fullscreen") == "false" and not all(
+        fullscreen = options.get("fullscreen")
+        # DJ2 creates a window before applying saved fullscreen at the menu.
+        # This is also the drawable LWJGL 2 returns to after F11 on Retina.
+        restore = (
+            fullscreen == "true"
+            and release.platform == "macos-arm64"
+            and disables_forge_splash(release)
+        )
+        return (fullscreen == "false" or restore) and not all(
             int(options.get(key, "0")) > 0
             for key in ("overrideWidth", "overrideHeight")
         )
