@@ -17,9 +17,9 @@
       "sha256": "8b5b5a8ce107c1325fc0069bf205fb7e49a750fe542459532d62d6369c8cd5a6"
     },
     "client": {
-      "version": "0.1.17",
-      "file": "OmkalityClient-0.1.17.jar",
-      "sha256": "97c37b1c2b9b5db371386b0c647ecbcba32484f470c246f3336bf2b97f14f907"
+      "version": "0.1.18",
+      "file": "OmkalityClient-0.1.18.jar",
+      "sha256": "f0f7e4c51c8da9a6f9c21eb966519b93abde9de0629390643efa6cfc3b4a97e6"
     }
   }
 }
