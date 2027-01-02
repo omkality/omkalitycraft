@@ -93,6 +93,30 @@ views {
     project.control.backup -> project.archives 'Проверяет ZIP перед подтверждением'
     project.control.backup -> project.control.broker 'Возвращает время, размер и путь к архиву'
   }
+  dynamic view plannedDj2Restart {
+    title 'Плановый перезапуск DJ2'
+    owner -> project.control.backup 'Запрашивает ручную копию текущего запуска'
+    project.control.backup -> project.archives 'Проверяет ZIP и его SHA-256'
+    owner -> project.control.forge 'Начинает обслуживание с подтверждённой копией'
+    opt 'Соединение оборвалось до первого байта ответа на вход в RCON' {
+      project.control.forge -> project.dj2 'При достаточном запасе времени подключается ещё раз до отправки команды'
+    }
+    project.control.forge -> project.dj2 'Проверяет запуск Core и запрашивает предупреждения за 300, 180, 60, 30 и 10 секунд'
+    project.dj2 -> player 'Показывает отсчёт в чате'
+    project.dj2 -> project.control.forge 'Подтверждает каждую отправку и число получателей'
+    project.control.forge -> project.dj2Notice 'Проверяет статус и сообщение при входе'
+    project.control.forge -> project.dj2Ingress 'Переключает маршрут и проверяет ответ игрового порта'
+    opt 'Игрок пробует подключиться во время работ' {
+      player -> project.dj2Ingress 'Запрашивает подключение'
+      project.dj2Ingress -> project.dj2Notice 'Передаёт запрос'
+      project.dj2Notice -> player 'Сообщает о плановом обслуживании'
+    }
+    project.control.forge -> project.dj2 'Останавливает игру, выполняет работы и один раз запускает контейнер'
+    project.control.forge -> project.dj2 'Проверяет готовность с паузой в две секунды. По умолчанию ждёт до 10 минут'
+    opt 'Готовность подтверждена' {
+      project.control.forge -> project.dj2Ingress 'Возвращает и проверяет маршрут на Forge'
+    }
+  }
   dynamic view scheduledBackups {
     title 'Полчасовые снимки и ежедневные ZIP'
     project.control.backup -> project.control.forge 'Под общей блокировкой проверяет состояние игры до резервирования интервала'

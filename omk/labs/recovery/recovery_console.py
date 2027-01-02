@@ -24,6 +24,11 @@ FORGE_ACTIONS = {
     "simplebackups backup start",
     "kubejs reload server_scripts",
 }
+MAINTENANCE_READS = {"list omk-maintenance probe", "list omk-maintenance operators"}
+MAINTENANCE_WARN = (
+    r"list omk-maintenance warn [a-f0-9]{32} [a-f0-9]{32} "
+    r"(?:[1-9][0-9]{0,2}|[12][0-9]{3}|3[0-5][0-9]{2}|3600)"
+)
 FORGE_KICK = re.compile(r"kick [A-Za-z0-9_]{1,16} [^\x00-\x1f\x7f§]{1,128}")
 
 
@@ -189,8 +194,7 @@ def command(config, password, text, *, timeout=8):
             *GAME_COMMANDS,
             *BACKUP_CHAT.values(),
             "list omk-recovery version",
-            "list omk-maintenance probe",
-            "list omk-maintenance operators",
+            *MAINTENANCE_READS,
             "list omk-moderation project",
         }
         and not any(
@@ -200,8 +204,7 @@ def command(config, password, text, *, timeout=8):
                 r"list omk-moderation (?:kick|ban|mute|unban) [a-f0-9]{32} [a-f0-9-]{36} "
                 r"[A-Za-z0-9_]{1,16} (?:0|[1-9][0-9]{0,7}) [A-Za-z0-9_-]{1,684} v1",
                 r"list omk-recovery (?:inspect|drain) [a-f0-9-]{36} [A-Za-z0-9_]{3,16}",
-                r"list omk-maintenance warn [a-f0-9]{32} [a-f0-9]{32} "
-                r"(?:[1-9][0-9]{0,2}|[12][0-9]{3}|3[0-5][0-9]{2}|3600)",
+                MAINTENANCE_WARN,
             )
         )
     ):
@@ -227,8 +230,11 @@ def _authenticate(stream, password, deadline):
 def _session(config, password, text, deadline) -> Generator[socket.socket]:
     address = (config.host, config.port)
     notice = text in BACKUP_CHAT.values()
-    dj2_backup = config.adapter == "omk-core112-rcon-v1" and (
-        notice or text in {"save-all flush", "list uuids"}
+    retry_login = config.adapter == "omk-core112-rcon-v1" and (
+        notice
+        or text in {"save-all flush", "list uuids"}
+        or text in MAINTENANCE_READS
+        or re.fullmatch(MAINTENANCE_WARN, text) is not None
     )
     for attempt in range(2):
         try:
@@ -242,7 +248,7 @@ def _session(config, password, text, deadline) -> Generator[socket.socket]:
                     _authenticate(stream, password, deadline)
                 except _HandshakeClosed as error:
                     # The 1.12 RCON worker can exit at startup before reading input.
-                    if not dj2_backup or attempt or deadline - time.monotonic() < 3.5:
+                    if not retry_login or attempt or deadline - time.monotonic() < 3.5:
                         raise ConsoleError(str(error)) from None
                     print(
                         "DJ2 RCON disconnected before command, reconnecting once",

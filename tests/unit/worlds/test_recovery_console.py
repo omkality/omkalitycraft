@@ -187,9 +187,17 @@ def test_untrusted_frame_length_rejected_without_allocating_payload(body):
         module._receive(Stream(), float("inf"))
 
 
+DJ2_WARN = f"list omk-maintenance warn {'a' * 32} {'b' * 32} 300"
+
+
 @pytest.mark.parametrize(
     ("text", "attempts"),
-    [(module.BACKUP_CHAT["started"], 2), ("save-all flush", 1), ("list uuids", 1)],
+    [
+        (module.BACKUP_CHAT["started"], 2),
+        ("save-all flush", 1),
+        ("list uuids", 1),
+        (DJ2_WARN, 1),
+    ],
 )
 def test_only_notice_connect_can_retry_before_writing(monkeypatch, text, attempts):
     calls = []
@@ -244,7 +252,15 @@ def _requests(peer):
 
 
 @pytest.mark.parametrize(
-    "text", ["save-all flush", "list uuids", *module.BACKUP_CHAT.values()]
+    "text",
+    [
+        "save-all flush",
+        "list uuids",
+        *module.BACKUP_CHAT.values(),
+        "list omk-maintenance probe",
+        "list omk-maintenance operators",
+        DJ2_WARN,
+    ],
 )
 def test_dj2_early_eof_reconnects_before_command_only(handshake, text, capsys):
     responses, peers = handshake
@@ -262,14 +278,15 @@ def test_dj2_early_eof_reconnects_before_command_only(handshake, text, capsys):
     assert "before command" in log and secret not in log and text not in log
 
 
-def test_dj2_repeated_handshake_eof_stops_after_two_connections(handshake):
+@pytest.mark.parametrize("text", ["save-all flush", DJ2_WARN])
+def test_dj2_repeated_handshake_eof_stops_after_two_connections(handshake, text):
     responses, peers = handshake
     responses.extend([b"", b""])
     with pytest.raises(module.ConsoleError):
         module.command(
             module.ConsoleConfig(25665, "test.json"),
             "private-test-password",
-            "save-all flush",
+            text,
         )
     assert len(peers) == 2
     assert all(_requests(peer) == [(1, 3, "private-test-password")] for peer in peers)
@@ -325,6 +342,7 @@ def test_dj2_notice_shares_connect_and_login_retry_budget(monkeypatch, handshake
     assert _requests(peers[0]) == [(1, 3, "fixture-password")]
 
 
+@pytest.mark.parametrize("text", ["save-all flush", DJ2_WARN])
 @pytest.mark.parametrize(
     ("response", "sent"),
     [
@@ -336,14 +354,16 @@ def test_dj2_notice_shares_connect_and_login_retry_budget(monkeypatch, handshake
         (module._packet(1, 2, "") + module._packet(2, 0, "done"), True),
     ],
 )
-def test_dj2_never_retries_rejected_partial_or_post_dispatch(handshake, response, sent):
+def test_dj2_never_retries_rejected_partial_or_post_dispatch(
+    handshake, response, sent, text
+):
     responses, peers = handshake
     responses.append(response)
     with pytest.raises(module.ConsoleError):
         module.command(
             module.ConsoleConfig(25665, "test.json"),
             "private-test-password",
-            "save-all flush",
+            text,
         )
     assert len(peers) == 1
     assert sum(
@@ -357,6 +377,8 @@ def test_dj2_never_retries_rejected_partial_or_post_dispatch(handshake, response
         ("forge120-rcon-v1", "save-all flush", 8),
         ("omk-core112-rcon-v1", "forge tps", 8),
         ("omk-core112-rcon-v1", "save-all flush", 1),
+        ("omk-core112-rcon-v1", DJ2_WARN, 1),
+        ("omk-core112-rcon-v1", "list omk-recovery version", 8),
     ],
 )
 def test_no_early_retry_for_other_commands_or_short_deadlines(
