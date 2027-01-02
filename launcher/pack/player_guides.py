@@ -163,6 +163,7 @@ def _chunk_server_guide(*, home_limit: int, request_seconds: int) -> PackGuide:
 PACK_GUIDES = {
     "dj2": PackGuide(
         quest_key="key.betterquesting.quests",
+        quest_default_key="Ё / `",
         inventory_key="key.inventory",
         quest_team_steps=(
             (

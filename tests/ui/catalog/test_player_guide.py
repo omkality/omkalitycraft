@@ -107,6 +107,7 @@ def test_commands_live_in_the_command_section_and_rules_have_no_commands(
             assert tool in screenshot.accessibleName()
     assert any("Присоединиться" in text for text in dj2)
     assert any("поле Username" in text for text in dj2)
+    assert any("По умолчанию Ё / `" in text for text in dj2)
     assert "Create a Party" in cte2
     assert any("галочку в приглашении" in text for text in cte2)
 

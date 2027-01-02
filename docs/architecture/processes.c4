@@ -32,7 +32,7 @@ views {
     project.launcher.installer -> project.launcher.runner 'Передаёт сборку после проверки подписи и SHA-256 файлов'
     alt {
       when 'Divine Journey 2 RU' {
-        project.launcher.runner -> project.dj2 'Запускает Minecraft 1.12.2 с сохранённым режимом поиска МЭ'
+        project.launcher.runner -> project.dj2 'Задаёт клавиши только в новом профиле и запускает Minecraft 1.12.2 с сохранённым режимом поиска МЭ'
         project.dj2 -> project.auth 'Проверяет игровую сессию'
       }
       else 'Craft to Exile 2 RU' {
