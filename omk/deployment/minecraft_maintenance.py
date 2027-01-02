@@ -42,7 +42,7 @@ def _message(path):
     try:
         with path.open("r", encoding="utf-8") as stream:
             reason = stream.read(80).strip()
-    except OSError, UnicodeError:
+    except (OSError, UnicodeError):  # fmt: skip
         reason = "offline"
     return maintenance_message(reason)
 
@@ -93,7 +93,7 @@ async def listen(path=Path(MAINTENANCE_SOCKET), reason=Path(MAINTENANCE_REASON))
     async def client(reader, writer):
         try:
             await asyncio.wait_for(_respond(reader, writer, reason), 3)
-        except OSError, ValueError, asyncio.IncompleteReadError:
+        except (OSError, ValueError, asyncio.IncompleteReadError):  # fmt: skip
             pass
         finally:
             writer.close()

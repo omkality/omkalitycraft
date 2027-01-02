@@ -1,11 +1,13 @@
+import ast
 import asyncio
 import sys
 from pathlib import Path
 
 import pytest
 
-from omk.deployment import minecraft_maintenance, planned_gate
+from omk.deployment import ingress_template, minecraft_maintenance, planned_gate
 from omk.deployment.ingress_template import MAINTENANCE_SOCKET
+from omk.game import minecraft_status
 
 CONFIG = b"""global
     maxconn 128
@@ -64,3 +66,11 @@ def test_responder_both_handshakes_and_frontend_status(tmp_path, monkeypatch):
             await planned_gate.verify_closed(*server.sockets[0].getsockname())
 
     asyncio.run(probe())
+
+
+def test_standalone_responder_supports_the_host_interpreter():
+    # The unprivileged listener runs with the host's Python 3.12. Its three
+    # stdlib-only modules must also parse without the owner environment.
+    for module in (ingress_template, minecraft_status, minecraft_maintenance):
+        source = Path(module.__file__).read_text(encoding="utf-8")
+        ast.parse(source, feature_version=(3, 12))
