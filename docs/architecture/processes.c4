@@ -98,6 +98,9 @@ views {
     owner -> project.control.backup 'Запрашивает ручную копию текущего запуска'
     project.control.backup -> project.archives 'Проверяет ZIP и его SHA-256'
     owner -> project.control.forge 'Начинает обслуживание с подтверждённой копией'
+    opt 'Соединение оборвалось до первого байта ответа на вход в RCON' {
+      project.control.forge -> project.dj2 'При достаточном запасе времени подключается ещё раз до отправки команды'
+    }
     project.control.forge -> project.dj2 'Проверяет запуск Core и запрашивает предупреждения за 300, 180, 60, 30 и 10 секунд'
     project.dj2 -> player 'Показывает отсчёт в чате'
     project.dj2 -> project.control.forge 'Подтверждает каждую отправку и число получателей'
