@@ -121,9 +121,13 @@ class ManagedPower:
 
     def start(self, original):
         """Start the allowlisted service or the same stopped container once."""
+        limit, interval = 240, 0.5
         if self.unit:
             systemctl("start", self.unit, timeout=160)
         else:
+            if self.server == "dj2":
+                limit = admin_maintenance.settings()["start_timeout_seconds"]
+                interval = 2
             container = original.generation.split("/", 1)[0]
             admin_backups.docker("start", container)
 
@@ -139,14 +143,14 @@ class ManagedPower:
                 player_roster(endpoint, token, command)
             return True
 
-        wait_until(ready, 240)
+        wait_until(ready, limit, interval=interval)
         if self.unit:
             systemctl("enable", self.unit)
         if self.gates:
             systemctl("enable", "--now", self.gates[0])
 
 
-def wait_until(read, limit):
+def wait_until(read, limit, *, interval=0.5):
     """Wait for a state observation without repeating a mutation."""
     deadline = time.monotonic() + limit
     while time.monotonic() < deadline:
@@ -155,7 +159,7 @@ def wait_until(read, limit):
                 return
         except RuntimeError, OSError, ValueError:
             pass
-        time.sleep(0.5)
+        time.sleep(interval)
     raise AdminError("Служба не подтвердила состояние. Проверьте статус.")
 
 

@@ -111,7 +111,8 @@ views {
       project.dj2Ingress -> project.dj2Notice 'Передаёт запрос'
       project.dj2Notice -> player 'Сообщает о плановом обслуживании'
     }
-    project.control.forge -> project.dj2 'Останавливает игру, выполняет работы и проверяет новый запуск'
+    project.control.forge -> project.dj2 'Останавливает игру, выполняет работы и один раз запускает контейнер'
+    project.control.forge -> project.dj2 'Проверяет готовность с паузой в две секунды. По умолчанию ждёт до 10 минут'
     opt 'Готовность подтверждена' {
       project.control.forge -> project.dj2Ingress 'Возвращает и проверяет маршрут на Forge'
     }
