@@ -13,7 +13,8 @@
     "fov": 0.25
   },
   "initial_keybindings": {
-    "key.betterquesting.quests": 37,
+    "key.betterquesting.quests": 41,
+    "oreexcavation.key.excavate": 37,
     "Переключить режим Очков с сенсорами": 88,
     "Toggle Sensor Goggles Mode": 88
   },

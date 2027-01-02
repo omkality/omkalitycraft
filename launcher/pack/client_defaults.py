@@ -9,6 +9,7 @@ from pathlib import Path
 from launcher.files import atomic_write, local_file
 from launcher.nbt import MAX_BYTES, Tag, read_nbt, write_nbt
 from launcher.pack.client_policy import ClientDefaults, DefaultServer
+from launcher.pack.dj2_controls import initial_controls
 from launcher.releases import Release, ReleaseError, inside
 
 DJ2_MACOS_OPTIONS = {
@@ -33,16 +34,6 @@ DJ2_MACOS_OPTIONS = {
     "key_key.plustic_fruit_salad.desc": "12:CONTROL",
     "key_key.plustic_mots.desc": "13:CONTROL",
 }
-
-# Bindings from the previously shipped DJ2 DefaultOptions profile.
-_DJ2_MACOS_LEGACY_SHORTCUTS = {
-    "key_roots.keybinds.spell_library": "24:SHIFT",
-    "key_key.open_wireless_terminal.desc": "20:SHIFT",
-    "key_key.open_wireless_crafting_terminal.desc": "18:SHIFT",
-    "key_key.open_wireless_pattern_terminal.desc": "19:SHIFT",
-    "key_key.open_wireless_fluid_terminal.desc": "33:SHIFT",
-}
-
 
 _CTE2_OPTIONS = {
     "skipMultiplayerWarning": "true",
@@ -218,12 +209,9 @@ def initial_platform_options(release: Release) -> dict[str, str]:
         if release.pack_id in {"dj2", "cte2", "horizon", "pumpkin"}
         else {}
     )
-    if (
-        release.pack_id == "dj2"
-        and release.minecraft == "1.12.2"
-        and release.platform.startswith("macos-")
-    ):
-        return display | DJ2_MACOS_OPTIONS
+    if release.pack_id == "dj2" and release.minecraft == "1.12.2":
+        platform = DJ2_MACOS_OPTIONS if release.platform.startswith("macos-") else {}
+        return display | platform | initial_controls(release)
     if release.pack_id == "pumpkin" and release.minecraft == "26.3":
         # The vanilla first-run dialog otherwise takes precedence over quick play.
         return display | {"version": "5023", "onboardAccessibility": "false"}
@@ -234,17 +222,6 @@ def initial_platform_options(release: Release) -> dict[str, str]:
             "skipMultiplayerWarning": "true",
         }
     return dict(display)
-
-
-def macos_shortcut_changes(options: dict[str, str]) -> dict[str, str]:
-    """Return replacements for shipped Shift combinations with a free Command slot."""
-    occupied = {value for key, value in options.items() if key.startswith("key_")}
-    changes = {}
-    for key, legacy in _DJ2_MACOS_LEGACY_SHORTCUTS.items():
-        replacement = DJ2_MACOS_OPTIONS[key]
-        if options.get(key) == legacy and replacement not in occupied:
-            changes[key] = replacement
-    return changes
 
 
 def _window_migration(
@@ -264,12 +241,6 @@ def _window_migration(
         if key in current:
             changes[key] = "0"
     return record
-
-
-def _record_migrations(*records: Path | None) -> None:
-    for record in records:
-        if record is not None:
-            atomic_write(record, b"1\n")
 
 
 def _options(
@@ -313,27 +284,26 @@ def _options(
     previous_keys = set()
     if defaults.initial_keybindings and exists:
         previous_keys = _previous_keys(key_record)
-    changed.update(
-        ("key_" + binding, str(code))
-        for binding, code in defaults.initial_keybindings
-        if binding not in previous_keys and "key_" + binding not in options
-    )
+    # When a DJ2 layout is available, treat even a partial set of key_ lines
+    # as personal. A saved zero, a reused shortcut or a missing alias is valid.
+    layout = {key for key in platform_options if key.startswith("key_")}
+    preserve_keys = bool(layout) and any(key.startswith("key_") for key in options)
+    if not preserve_keys:
+        changed.update(
+            ("key_" + binding, str(code))
+            for binding, code in defaults.initial_keybindings
+            if binding not in previous_keys and "key_" + binding not in options
+        )
     # A shipped DefaultOptions template may still specify the old scale. Only
     # an existing player's options.txt takes precedence over display defaults.
     changed.update(
         (key, value)
         for key, value in platform_options.items()
-        if not exists or key not in options
+        if (not exists or key not in options) and not (preserve_keys and key in layout)
     )
     window_record = _window_migration(folder, platform_options, options, changed)
     if cte2_first_use is not None:
         changed.update(_cte2_options(options, first_use=cte2_first_use))
-    migration_record = None
-    if any(key.startswith("key_") for key in platform_options):
-        record = local_file(folder, ".omk-dj2-macos-shortcuts-v1")
-        if not record.exists():
-            changed.update(macos_shortcut_changes(options))
-            migration_record = record
     if not exists or any(options.get(key) != value for key, value in changed.items()):
         output = [line for line in lines if line.split(":", 1)[0] not in changed]
         output.extend(f"{key}:{value}" for key, value in changed.items())
@@ -345,7 +315,17 @@ def _options(
         ).encode()
         if not key_record.exists() or key_record.read_bytes() != data:
             atomic_write(key_record, data)
-    _record_migrations(migration_record, window_record)
+    if layout:
+        # DefaultOptions also restores unrelated mod bindings when its index
+        # disappears. Protect every saved entry, even a player's explicit zero.
+        keys = {
+            key
+            for key in options.keys() | changed.keys()
+            if key.startswith("key_") and 4 < len(key) <= 164 and key.isprintable()
+        }
+        _remember_platform_keys(folder, keys)
+    if window_record is not None:
+        atomic_write(window_record, b"1\n")
 
 
 def use_work_area(release: Release, folder: Path) -> bool:
@@ -374,19 +354,17 @@ def use_work_area(release: Release, folder: Path) -> bool:
         return False
 
 
-def _remember_platform_keys(folder: Path, options: dict[str, str]) -> None:
+def _remember_platform_keys(folder: Path, keys: set[str]) -> None:
     # DefaultOptions 9.2.8 resets any binding it has not seen in knownkeys.txt,
     # even when options.txt already contains a value for that binding.
+    if len(keys) > 4096:
+        raise ValueError("Too many key bindings")
     path = local_file(folder, "knownkeys.txt")
     if path.exists() and path.stat().st_size > MAX_BYTES:
         raise ValueError("Known keys file too large")
     old = path.read_bytes() if path.exists() else b""
     seen = set(old.splitlines())
-    bindings = (
-        key.removeprefix("key_").encode("ascii")
-        for key in options
-        if key.startswith("key_")
-    )
+    bindings = (key.removeprefix("key_").encode("utf-8") for key in sorted(keys))
     additions = [binding for binding in bindings if binding not in seen]
     if additions:
         separator = b"\n" if old and not old.endswith(b"\n") else b""
@@ -528,8 +506,6 @@ def prepare_client_defaults(release: Release, folder: Path) -> None:
             )
             if first_use and cte2_record is not None:
                 atomic_write(cte2_record, b"1\n")
-        if any(key.startswith("key_") for key in platform_options):
-            _remember_platform_keys(folder, platform_options)
         _servers(folder, defaults)
         for config in defaults.initial_configs:
             path = local_file(folder, config.path)
