@@ -178,6 +178,17 @@ if args.target in {"all", "dj2"}:
             str(project / "tests/java/net/omkality/BoundedModLogControlsTest.java"),
             str(project / "tests/java/net/omkality/GroovyLogReloadControlsTest.java"),
             str(project / "tests/java/net/omkality/DisconnectDropControlsTest.java"),
+            str(project / "abi/appeng/util/inv/IInventoryDestination.java"),
+            str(project / "abi/com/rwtema/extrautils2/machine/ItemBlockMachine.java"),
+            str(project / "abi/crafttweaker/api/item/IIngredient.java"),
+            str(project / "abi/crafttweaker/api/item/IItemStack.java"),
+            str(project / "abi/net/minecraft/item/Item.java"),
+            str(project / "abi/net/minecraft/item/ItemStack.java"),
+            str(project / "abi/net/minecraft/nbt/NBTTagCompound.java"),
+            str(
+                project
+                / "tests/java/net/omkality/patches/MachineRecipeControlsTest.java"
+            ),
             str(project / "abi/net/minecraft/entity/item/EntityItem.java"),
             str(project / "tests/java/net/omkality/patches/PlantDropControlsTest.java"),
             str(
@@ -196,6 +207,7 @@ if args.target in {"all", "dj2"}:
         "DisconnectDropControlsTest",
         "patches.DimensionCapsControlsTest",
         "patches.PortalScaleControlsTest",
+        "patches.MachineRecipeControlsTest",
         "patches.PlantDropControlsTest",
     ):
         with tempfile.TemporaryDirectory(prefix="omk-forge-controls-") as directory:
