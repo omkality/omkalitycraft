@@ -79,6 +79,14 @@ model {
       description 'Хранит ограниченное число клиентских отчётов с ограниченным сроком хранения.'
     }
 
+    dj2Ingress = container 'Игровой вход DJ2' {
+      technology 'HAProxy / TCP'
+      description 'Обычно передаёт соединения Forge. Владелец явно переключает новые подключения на ответ о работах до остановки и возвращает их после проверки запуска.'
+    }
+    dj2Notice = container 'Ответ на время обслуживания DJ2' {
+      technology 'Python / Minecraft 1.12.2'
+      description 'Через частный Unix-сокет отвечает на запрос статуса и попытку входа, даже когда игра выключена.'
+    }
     dj2 = container 'Divine Journey 2 RU' {
       technology 'Minecraft 1.12.2 / Forge'
       description 'Игровой сервер DJ2. OmkalityCore обслуживает серверные правила и операции управления этой версией Forge. DJ2Fix сохраняет мир по запросу владельца в основном потоке. Universal Tweaks задаёт общий порог 170. DJ2Fix применяет потолки 28 измерений перед пересчётом по чанкам, учитывает границы при поиске рамки и сохраняет обратную привязку в данных игрока. Платформы проверяют приваты FTB до переноса. DJ2Fix отменяет урон выпавшим предметам при контакте с двумя кактусами Better Nether и эндер-лилией Extra Utilities 2. DJ2Fix сверяет тип машин Extra Utilities 2 при проверке рецептов CraftTweaker и выборе предметов из инвентаря для МЭ-терминала через JEI. В DJ2 2.23.4-omk.23 отдельный OmkTerminalKey проверяет приват FTB и хранит привязку на части AE2. Клиент с тем же модом отображает ник у экрана. В пакете 2.23.4-omk.25 OmkalityClient 0.1.17 восстанавливает высоту шага брони тени на клиенте после синхронизации экипировки и скорости.'
@@ -202,6 +210,11 @@ model {
   project.control.profiles -> project.control.forge 'Проверяет текущий онлайн'
   project.control.access -> project.auth 'Выдаёт приглашения и меняет постоянные блокировки'
   project.control.access -> project.control.forge 'Передаёт серверные ограничения и кик'
+  player -> project.dj2Ingress 'Запрашивает статус и входит в DJ2'
+  project.dj2Ingress -> project.dj2 'Передаёт игровые подключения'
+  project.dj2Ingress -> project.dj2Notice 'На время работ направляет новые подключения на Unix-сокет'
+  project.control.forge -> project.dj2Ingress 'Переключает и проверяет маршрут при обслуживании DJ2'
+  project.control.forge -> project.dj2Notice 'До переключения проверяет ответы на статус и вход'
   project.control.forge -> project.dj2 'Обращается к адаптеру OmkalityCore'
   project.control.forge -> project.cte2 'Обращается к консоли Forge и адаптеру KubeJS'
   project.control.forge -> project.pumpkin 'Вызывает MSMP и запускает штатную остановку через systemd'
