@@ -224,7 +224,7 @@ def test_mac_personal_graphics_and_keys_survive_repair(tmp_path):
     assert len(seen) == len(set(seen))
 
 
-def test_previous_mac_install_migrates_shipped_shortcuts_once(tmp_path):
+def test_previous_mac_install_keeps_shift_even_without_a_migration_marker(tmp_path):
     folder, release = setup(tmp_path)
     release = replace(release, pack_id="dj2", platform="macos-arm64")
     path = folder / "options.txt"
@@ -238,18 +238,10 @@ def test_previous_mac_install_migrates_shipped_shortcuts_once(tmp_path):
     )
     path.write_text(original, encoding="utf-8")
     prepare_client_defaults(release, folder)
-    migrated = path.read_text(encoding="utf-8")
-    assert "key_key.inventory:18:NONE\n" in migrated
-    assert "key_key.chat:20:NONE\n" in migrated
-    assert "key_key.open_wireless_crafting_terminal.desc:18:CONTROL\n" in migrated
-    assert "key_key.open_wireless_terminal.desc:34:CONTROL\n" in migrated
-    assert "key_key.open_wireless_pattern_terminal.desc:23:SHIFT\n" in migrated
-    assert "key_key.open_wireless_fluid_terminal.desc:33:SHIFT\n" in migrated
-    assert "key_custom.action:38:CONTROL\n" in migrated
-    restored = migrated.replace("18:CONTROL", "18:SHIFT")
-    path.write_text(restored, encoding="utf-8")
+    first = path.read_text(encoding="utf-8")
+    assert first.startswith(original)
     prepare_client_defaults(release, folder)
-    assert path.read_text(encoding="utf-8") == restored
+    assert path.read_text(encoding="utf-8") == first
 
 
 @pytest.mark.parametrize(

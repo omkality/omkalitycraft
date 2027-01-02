@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "net.omkality.patches.mixin",
   "compatibilityLevel": "JAVA_8",
-  "mixins": ["ZenUtilsFileLogMixin"],
+  "mixins": ["ZenUtilsFileLogMixin", "MachineIngredientMixin"],
   "injectors": {"defaultRequire": 1}
 }
