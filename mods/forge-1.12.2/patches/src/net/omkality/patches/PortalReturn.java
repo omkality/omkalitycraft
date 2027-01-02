@@ -1,11 +1,13 @@
 package net.omkality.patches;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /** Last confirmed passage for each player and portal family, stored by Forge across reconnects. */
 final class PortalReturn {
     private static Class<?> player;
     private static Method data, getString, setString;
+    private static NetherMovement movement;
     private static final ThreadLocal<PortalReturn> PENDING = new ThreadLocal<>();
 
     private final Object entity, world;
@@ -16,6 +18,7 @@ final class PortalReturn {
 
     static void install(Class<?> entity) throws ReflectiveOperationException {
         player = Class.forName("net.minecraft.entity.player.EntityPlayerMP");
+        movement = new NetherMovement(player);
         data = entity.getMethod("getEntityData");
         Class<?> tag = data.getReturnType();
         getString = tag.getMethod("func_74779_i", String.class);
@@ -72,8 +75,34 @@ final class PortalReturn {
         if (route == null || route.entity != actor || route.world != target) return;
         double[] end = PortalFrame.nearest(target, route.portal, x, y, z, route.horizontal);
         if (end != null) {
+            movement.arrived(actor, route.portal);
             setString.invoke(data.invoke(actor), route.key(),
                 reference(route.dst, end) + "/" + reference(route.src, route.entry));
+        }
+    }
+
+    /**
+     * A Nether transfer can happen inside the player update. The enclosing network tick
+     * then restores its pre-update coordinates in the new world, where WorldBorder can
+     * move the player again before the client acknowledges the actual destination.
+     */
+    static final class NetherMovement {
+        private final Field connection, owner;
+        private final Method capture;
+
+        NetherMovement(Class<?> playerType) throws ReflectiveOperationException {
+            connection = playerType.getField("field_71135_a");
+            Class<?> handler = connection.getType();
+            owner = handler.getField("field_147369_b");
+            capture = handler.getDeclaredMethod("func_184342_d");
+            capture.setAccessible(true);
+        }
+
+        /** Recapture both movement baselines without changing the pending teleport or its ID. */
+        void arrived(Object actor, String portal) throws ReflectiveOperationException {
+            if (!"minecraft:portal".equals(portal)) return;
+            Object handler = connection.get(actor);
+            if (handler != null && owner.get(handler) == actor) capture.invoke(handler);
         }
     }
 }

@@ -1,6 +1,6 @@
 package net.omkality.patches;
 
-/** For each block, a round trip must invert the projection even at the edge of a shifted border. */
+/** Portal projection and the movement snapshot restored by the enclosing network tick. */
 public final class PortalScaleControlsTest {
     private static void close(double observed, double expected) {
         if (!(Math.abs(observed - expected) < 1E-7)) throw new AssertionError(observed + " != " + expected);
@@ -19,8 +19,40 @@ public final class PortalScaleControlsTest {
         close(last, b + smaller - Math.min(320, smaller / 8.0));
     }
 
-    /** Exercise both directions, the unchanged equal-size case, and the saturated fringe. */
-    public static void main(String[] args) {
+    private static final class Traveler {
+        public Handler field_71135_a;
+        double z;
+    }
+
+    private static final class Handler {
+        public Traveler field_147369_b;
+        double first, last;
+        private void func_184342_d() { first = last = field_147369_b.z; }
+    }
+
+    private static void movement() throws ReflectiveOperationException {
+        PortalReturn.NetherMovement sync = new PortalReturn.NetherMovement(Traveler.class);
+        Traveler actor = new Traveler();
+        sync.arrived(actor, "minecraft:portal");
+        Handler handler = new Handler();
+        actor.field_71135_a = handler;
+        handler.field_147369_b = actor;
+        actor.z = -10151.5;
+        handler.func_184342_d();
+        actor.z = -1268.5;
+        sync.arrived(actor, "divinerpg:eden_portal");
+        close(handler.first, -10151.5);
+        sync.arrived(actor, "minecraft:portal");
+        close(handler.first, actor.z);
+        close(handler.last, actor.z);
+        handler.field_147369_b = new Traveler();
+        sync.arrived(actor, "minecraft:portal");
+        close(handler.first, -1268.5);
+    }
+
+    /** Exercise projection, unchanged equal-size worlds and a transfer within a player tick. */
+    public static void main(String[] args) throws ReflectiveOperationException {
+        movement();
         check(0, 0, 16384, 4096);
         check(-120, 970, 4969, 800);
         close(PortalScale.convert(-10200, -16384, 16384, -4096, 4096), -2550);

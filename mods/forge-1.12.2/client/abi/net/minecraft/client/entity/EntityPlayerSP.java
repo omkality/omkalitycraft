@@ -8,7 +8,7 @@ import net.minecraft.inventory.Container;
 import net.minecraft.inventory.EntityEquipmentSlot;
 import net.minecraft.item.ItemStack;
 
-public class EntityPlayerSP {
+public class EntityPlayerSP extends net.minecraft.entity.player.EntityPlayer {
     public float field_70138_W;
     public IAttributeInstance func_110148_a(IAttribute attribute) { throw new UnsupportedOperationException("ABI only"); }
     public InventoryPlayer field_71071_by;
