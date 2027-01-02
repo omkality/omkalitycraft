@@ -27,7 +27,13 @@ public final class OmkalityClientLoader implements IFMLLoadingPlugin, IEarlyMixi
         if (Boolean.getBoolean("omkality.appearance.forge112")) configs.add("mixins.omkalityclient.appearance.json");
         if (Boolean.getBoolean("omkality.itemviews.locale.forge112")) configs.add("mixins.omkalityclient.itemviews.json");
         if (Boolean.getBoolean("omkality.guide.chat.forge112")) configs.add("mixins.omkalityclient.guides.json");
+        if (isDj2()) configs.add("mixins.omkalityclient.chisel.json");
         return configs;
+    }
+
+    // The signed 1.12.2 locale bundle already identifies the reviewed pack at JVM startup.
+    static boolean isDj2() {
+        return "dj2-2.23.4".equals(System.getProperty("omkality.itemviews.profile"));
     }
 
     private static void verifyMinecraft() {
